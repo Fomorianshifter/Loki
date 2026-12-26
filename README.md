@@ -111,6 +111,23 @@ python3 -m unittest discover -s tests
 python3 main.py
 ```
 
+## CLI commands
+
+| Task | Command |
+|------|---------|
+| Run Loki manually | `/opt/loki/.venv/bin/python3 /opt/loki/main.py` |
+| Run with a custom config | `LOKI_CONFIG_PATH=/etc/loki/config.toml /opt/loki/.venv/bin/python3 /opt/loki/main.py` |
+| Start / stop / restart service | `sudo systemctl start|stop|restart loki.service` |
+| View live service logs | `sudo journalctl -u loki.service -f` |
+| Check dashboard status API | `curl -s http://127.0.0.1:8082/api/status` |
+| Check dragon growth status | `python3 -m dragon.demo --status` |
+| Feed / play / talk / rest (CLI) | `python3 -m dragon.demo --care feed play talk rest` |
+| Export dragon PNG / animated GIF | `python3 -m dragon.demo --png loki.png --gif loki.gif` |
+| Regenerate C headers from `config.toml` | `python3 tools/gen_config.py` |
+| Build C firmware (debug / release) | `make` / `make DEBUG=0` |
+| Run Raspberry Pi diagnostics | `bash diagnose.sh` |
+| Run unit test suite | `python3 -m unittest discover -s tests` |
+
 ## Runtime
 
 `main.py` is the entry point:
