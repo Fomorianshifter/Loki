@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import struct
 from typing import Any, BinaryIO
 
 try:

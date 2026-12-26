@@ -5,7 +5,6 @@ animator is intentionally isolated from display hardware so frames can be
 generated headlessly for PNG/GIF previews and unit-tested without a Pi.
 
 Pixel format note
------------------
 ``render()`` returns a Pillow ``Image`` in ``"RGB"`` mode (3 bytes/pixel).
 Most Raspberry Pi framebuffers (e.g. ``/dev/fb1`` for SPI TFT screens) expect
 ``RGB565`` (2 bytes/pixel, 16-bit).  ``display.py`` handles the conversion via
@@ -72,9 +71,7 @@ class DragonAnimator:
 
         return img
 
-    # ------------------------------------------------------------------
     # Private helpers
-    # ------------------------------------------------------------------
 
     def _draw_background(self, draw: ImageDraw.ImageDraw, frame: int) -> None:
         # A softly shaded cave wall gives the dragon some depth without

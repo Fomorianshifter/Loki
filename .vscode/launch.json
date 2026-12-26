@@ -8,8 +8,8 @@
       "args": [],
       "stopAtEntry": false,
       "externalConsole": true,
-      "cwd": "c:/Users/nlane/Documents/GitHub/Loki.worktrees/agents-continental-panther",
-      "program": "c:/Users/nlane/Documents/GitHub/Loki.worktrees/agents-continental-panther/build/Debug/outDebug",
+      "cwd": "${workspaceFolder}",
+      "program": "${workspaceFolder}/build/debug/loki_app",
       "MIMode": "gdb",
       "miDebuggerPath": "gdb",
       "setupCommands": [

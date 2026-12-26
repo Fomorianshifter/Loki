@@ -9,7 +9,6 @@ Run with:
 """
 
 import json
-import os
 import sys
 import tempfile
 import time
@@ -29,13 +28,10 @@ from dragon.state import (
     _DEFAULT_XP_THRESHOLDS,
     _DEFAULT_MOOD_DELTA,
     _DEFAULT_XP_PER_INTERACTION,
-    _DEFAULT_MOOD_THRESHOLDS,
 )
 
 
-# ---------------------------------------------------------------------------
 # DragonConfig: config merging
-# ---------------------------------------------------------------------------
 
 class TestDragonConfig(unittest.TestCase):
     def test_empty_config_uses_defaults(self):
@@ -100,9 +96,7 @@ class TestDragonConfig(unittest.TestCase):
         self.assertEqual(cfg.thresholds["hatchling"], _DEFAULT_XP_THRESHOLDS["hatchling"])
 
 
-# ---------------------------------------------------------------------------
 # DragonState: stage transitions
-# ---------------------------------------------------------------------------
 
 class TestDragonStateStages(unittest.TestCase):
     def _make_state_with_cfg(self, thresholds=None):
@@ -218,9 +212,7 @@ class TestDragonStateStages(unittest.TestCase):
         self.assertEqual(state.energy, 100)
 
 
-# ---------------------------------------------------------------------------
 # DragonState: mood names
-# ---------------------------------------------------------------------------
 
 class TestDragonMoodNames(unittest.TestCase):
     def _state_at_mood(self, mood_val):
@@ -244,9 +236,7 @@ class TestDragonMoodNames(unittest.TestCase):
         self.assertEqual(self._state_at_mood(29).mood_name, "grumpy")
 
 
-# ---------------------------------------------------------------------------
 # DragonState: time decay
-# ---------------------------------------------------------------------------
 
 class TestTimeDecay(unittest.TestCase):
     def test_no_decay_within_threshold(self):
@@ -300,9 +290,7 @@ class TestTimeDecay(unittest.TestCase):
         self.assertEqual(state.mood, 0)
 
 
-# ---------------------------------------------------------------------------
 # DragonStateStore: persistence
-# ---------------------------------------------------------------------------
 
 class TestDragonStateStore(unittest.TestCase):
     def test_save_and_load_roundtrip(self):
@@ -393,9 +381,7 @@ class TestDragonStateStore(unittest.TestCase):
             self.assertFalse(path.with_suffix(".tmp").exists())
 
 
-# ---------------------------------------------------------------------------
 # DragonState: serialisation
-# ---------------------------------------------------------------------------
 
 class TestDragonStateSerialization(unittest.TestCase):
     def test_to_dict_contains_all_fields(self):

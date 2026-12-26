@@ -40,9 +40,7 @@ except Exception:
             pass
 
 
-# ---------------------------------------------------------------------------
 # Internal helpers
-# ---------------------------------------------------------------------------
 
 def _resolve_dragon_config(config) -> dict:
     """Resolve dragon config from the already parsed plugin config payload."""
@@ -124,9 +122,7 @@ def _get_display(dragon_anim_cfg: dict, display_cfg: dict | None = None):
         return None
 
 
-# ---------------------------------------------------------------------------
 # Plugin
-# ---------------------------------------------------------------------------
 
 class LokiAnimationPlugin(Plugin):
     """Dragon growth and animation plugin.
@@ -149,9 +145,7 @@ class LokiAnimationPlugin(Plugin):
         self._lock = threading.Lock()
         self._frame_index = 0
 
-    # ------------------------------------------------------------------
     # Plugin lifecycle
-    # ------------------------------------------------------------------
 
     def on_start(self, loki) -> None:
         try:
@@ -215,9 +209,7 @@ class LokiAnimationPlugin(Plugin):
 
         logger.info("[LokiAnimation] stopped")
 
-    # ------------------------------------------------------------------
     # Public interaction API
-    # ------------------------------------------------------------------
 
     def interact(self, kind: str) -> dict | None:
         """Award XP and mood for *kind* interaction.  Thread-safe.
@@ -241,9 +233,7 @@ class LokiAnimationPlugin(Plugin):
         logger.debug("[LokiAnimation] interact=%s result=%s", kind, result)
         return result
 
-    # ------------------------------------------------------------------
     # State snapshot (exposed to main loop via shared_state)
-    # ------------------------------------------------------------------
 
     @property
     def state(self) -> dict | None:
@@ -260,9 +250,7 @@ class LokiAnimationPlugin(Plugin):
                 "interactions": self._state.interactions,
             }
 
-    # ------------------------------------------------------------------
     # Render loop (background thread)
-    # ------------------------------------------------------------------
 
     def _render_loop(self, interval: float) -> None:
         while not self._stop_flag:

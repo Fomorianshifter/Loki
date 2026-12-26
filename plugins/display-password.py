@@ -2,31 +2,23 @@
 # on the pwnagotchi display 
 #
 #
-###############################################################
-#
 # Inspired by, and code shamelessly yoinked from
 # the pwnagotchi memtemp.py plugin by https://github.com/xenDE
 #
 # Modified by Sniffleupagus
-#
-###############################################################
 from pwnagotchi.ui.components import Text, Widget
 from PIL import Image, ImageDraw, ImageFont
 from pwnagotchi.ui.view import BLACK
 import RPi.GPIO as GPIO
 import pwnagotchi.ui.fonts as fonts
 import pwnagotchi.plugins as plugins
-import pwnagotchi
 import logging
 import os
 import glob
-import operator
 import random
 import time
 import re
-import socket
-from datetime import datetime, date
-from urllib.parse import urlparse, unquote
+from datetime import datetime
 from dateutil.parser import isoparse
 
 from flask import redirect
@@ -118,13 +110,10 @@ class WifiQR(Widget):
         try:
             logging.debug("QR display")
             if not self.img:
-                w = canvas.width
                 h = canvas.height
                 img = Image.new(canvas.mode, (canvas.width, canvas.height), color=(0,0,0))
                 d = ImageDraw.Draw(img)
                 d.fontmode = "1"
-                img_center = (int(canvas.width/2), int(canvas.height/2))
-
                 max_size = min([canvas.width*0.8/2, canvas.height])
                 if qrcode:
                     best_version = int((max_size/self.box_size - 17 - 2 * self.border) / self.box_size)

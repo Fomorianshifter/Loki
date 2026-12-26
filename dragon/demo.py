@@ -22,9 +22,7 @@ import sys
 from pathlib import Path
 
 
-# ---------------------------------------------------------------------------
 # Config loading
-# ---------------------------------------------------------------------------
 
 def _find_config() -> Path | None:
     """Locate config.toml, checking CWD first then the repo root."""
@@ -51,9 +49,7 @@ def _load_raw_config(config_path: Path | None = None) -> dict:
         return {}
 
 
-# ---------------------------------------------------------------------------
 # CLI
-# ---------------------------------------------------------------------------
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(

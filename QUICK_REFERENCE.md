@@ -2,7 +2,7 @@
 
 ## The Problem You Had
 ```
-C:\Users\nlane\Desktop\Loki> make install CROSS_HOST=raspberrypi.local
+C:\Loki> make install CROSS_HOST=raspberrypi.local
 make : The term 'make' is not recognized
 ```
 
@@ -12,7 +12,7 @@ make : The term 'make' is not recognized
 
 ### Use PowerShell Instead
 ```powershell
-cd C:\Users\nlane\Desktop\Loki
+cd C:\Loki
 .\build.ps1 -Mode release -Install
 ```
 
@@ -128,7 +128,7 @@ Configuration:
 
 After building:
 ```
-C:\Users\nlane\Desktop\Loki\
+C:\Loki\
 ├── build\debug\loki_app      (Debug binary, 500 KB)
 └── build\release\loki_app    (Release binary, 200 KB)
 ```

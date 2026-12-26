@@ -112,7 +112,7 @@ build/
 
 ### Simple Debug Build
 ```powershell
-cd C:\Users\nlane\Desktop\Loki
+cd C:\Loki
 .\build.ps1 -Mode debug
 ```
 Output: `build/debug/loki_app` (with full logging)

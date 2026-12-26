@@ -7,7 +7,6 @@ Robust main loop for Loki:
 - graceful shutdown
 """
 
-import importlib
 import importlib.util
 import logging
 import sys
@@ -15,7 +14,6 @@ import time
 import traceback
 import os
 from pathlib import Path
-from web_ui import ConfigWebUI
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -28,7 +26,7 @@ MAIN_LOOP_SLEEP = 0.0167  # seconds (60 FPS = ~16.67ms per frame for responsive 
 def get_config_path():
     return Path(os.environ.get("LOKI_CONFIG_PATH", str(Path(__file__).with_name("config.toml"))))
 
-def _load_plugin_from_path(py, module_name, display_name=None):
+def _load_plugin_from_path(py, module_name):
     """
     Load a plugin module from a file path. Returns the module object.
     Loading by path (rather than dotted import) tolerates file names that are
@@ -196,7 +194,6 @@ def main():
         except Exception:
             logger.exception("Failed to start Web UI")
 
-    # --- CUSTOM LOKI PATHS ---
     custom_plugins_dir = config.get("main", {}).get("custom_plugins", "/opt/loki/custom_plugins")
     wordlist_path = config.get("main", {}).get("wordlist", "/opt/loki/wordlist.txt")
 
