@@ -1,0 +1,2031 @@
+(kicad_sch
+	(version 20250114)
+	(generator "eeschema")
+	(generator_version "9.0")
+	(uuid "6979d1b6-f2c2-4281-9e6e-7d9565ceaa57")
+	(paper "A4")
+	(title_block
+		(title "Loki — Raspberry Pi Zero 2W + Waveshare RS485 CAN HAT")
+		(date "2026-12-26")
+		(rev "2.0")
+		(comment 1 "Swapped Orange Pi Zero 2W for Raspberry Pi Zero 2W")
+		(comment 2 "Added Waveshare RS485 CAN HAT (MCP2515 CAN + SP3485 RS-485)")
+	)
+	(lib_symbols
+		(symbol "Connector:Raspberry_Pi_2_3"
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(property "Reference" "J"
+				(at -17.78 31.75 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left bottom)
+				)
+			)
+			(property "Value" "Raspberry_Pi_2_3"
+				(at 10.16 -31.75 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left top)
+				)
+			)
+			(property "Footprint" ""
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "Datasheet" "https://www.raspberrypi.org/documentation/hardware/raspberrypi/schematics/rpi_SCH_3bplus_1p0_reduced.pdf"
+				(at 60.96 -44.45 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "Description" "expansion header for Raspberry Pi 2 & 3"
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "ki_keywords" "raspberrypi gpio"
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "ki_fp_filters" "PinHeader*2x20*P2.54mm*Vertical* PinSocket*2x20*P2.54mm*Vertical*"
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(symbol "Raspberry_Pi_2_3_0_1"
+				(rectangle
+					(start -17.78 30.48)
+					(end 17.78 -30.48)
+					(stroke
+						(width 0.254)
+						(type default)
+					)
+					(fill
+						(type background)
+					)
+				)
+			)
+			(symbol "Raspberry_Pi_2_3_1_1"
+				(pin bidirectional line
+					(at -20.32 22.86 0)
+					(length 2.54)
+					(name "GPIO14/TXD"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "8"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -20.32 20.32 0)
+					(length 2.54)
+					(name "GPIO15/RXD"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "10"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -20.32 15.24 0)
+					(length 2.54)
+					(name "GPIO16"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "36"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -20.32 12.7 0)
+					(length 2.54)
+					(name "GPIO17"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "11"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -20.32 10.16 0)
+					(length 2.54)
+					(name "GPIO18/PWM0"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "12"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -20.32 5.08 0)
+					(length 2.54)
+					(name "GPIO19/MISO1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "35"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -20.32 2.54 0)
+					(length 2.54)
+					(name "GPIO20/MOSI1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "38"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -20.32 0 0)
+					(length 2.54)
+					(name "GPIO21/SCLK1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "40"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -20.32 -5.08 0)
+					(length 2.54)
+					(name "GPIO22"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "15"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -20.32 -7.62 0)
+					(length 2.54)
+					(name "GPIO23"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "16"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -20.32 -10.16 0)
+					(length 2.54)
+					(name "GPIO24"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "18"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -20.32 -12.7 0)
+					(length 2.54)
+					(name "GPIO25"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "22"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -20.32 -15.24 0)
+					(length 2.54)
+					(name "GPIO26"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "37"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -20.32 -17.78 0)
+					(length 2.54)
+					(name "GPIO27"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "13"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin power_in line
+					(at -5.08 33.02 270)
+					(length 2.54)
+					(name "5V"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at -5.08 33.02 270)
+					(length 2.54)
+					(hide yes)
+					(name "5V"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "4"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 0 -33.02 90)
+					(length 2.54)
+					(hide yes)
+					(name "GND"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "14"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 0 -33.02 90)
+					(length 2.54)
+					(hide yes)
+					(name "GND"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "20"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 0 -33.02 90)
+					(length 2.54)
+					(hide yes)
+					(name "GND"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "25"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 0 -33.02 90)
+					(length 2.54)
+					(hide yes)
+					(name "GND"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "30"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 0 -33.02 90)
+					(length 2.54)
+					(hide yes)
+					(name "GND"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "34"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 0 -33.02 90)
+					(length 2.54)
+					(hide yes)
+					(name "GND"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "39"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin power_in line
+					(at 0 -33.02 90)
+					(length 2.54)
+					(name "GND"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "6"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 0 -33.02 90)
+					(length 2.54)
+					(hide yes)
+					(name "GND"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "9"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin power_in line
+					(at 5.08 33.02 270)
+					(length 2.54)
+					(name "3V3"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 5.08 33.02 270)
+					(length 2.54)
+					(hide yes)
+					(name "3V3"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "17"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 20.32 22.86 180)
+					(length 2.54)
+					(name "ID_SD/GPIO0"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "27"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 20.32 20.32 180)
+					(length 2.54)
+					(name "ID_SC/GPIO1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "28"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 20.32 15.24 180)
+					(length 2.54)
+					(name "SDA/GPIO2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "3"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 20.32 12.7 180)
+					(length 2.54)
+					(name "SCL/GPIO3"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "5"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 20.32 7.62 180)
+					(length 2.54)
+					(name "GCLK0/GPIO4"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "7"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 20.32 5.08 180)
+					(length 2.54)
+					(name "GCLK1/GPIO5"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "29"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 20.32 2.54 180)
+					(length 2.54)
+					(name "GCLK2/GPIO6"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "31"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 20.32 -2.54 180)
+					(length 2.54)
+					(name "~{CE1}/GPIO7"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "26"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 20.32 -5.08 180)
+					(length 2.54)
+					(name "~{CE0}/GPIO8"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "24"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 20.32 -7.62 180)
+					(length 2.54)
+					(name "MISO0/GPIO9"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "21"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 20.32 -10.16 180)
+					(length 2.54)
+					(name "MOSI0/GPIO10"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "19"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 20.32 -12.7 180)
+					(length 2.54)
+					(name "SCLK0/GPIO11"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "23"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 20.32 -17.78 180)
+					(length 2.54)
+					(name "PWM0/GPIO12"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "32"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 20.32 -20.32 180)
+					(length 2.54)
+					(name "PWM1/GPIO13"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "33"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(embedded_fonts no)
+		)
+		(symbol "Transistor_BJT:MUN5332DW1"
+			(pin_names
+				(hide yes)
+			)
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(property "Reference" "Q"
+				(at 5.08 1.27 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left)
+				)
+			)
+			(property "Value" "MUN5332DW1"
+				(at 5.08 -1.27 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left)
+				)
+			)
+			(property "Footprint" "Package_TO_SOT_SMD:SOT-363_SC-70-6"
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "Datasheet" "https://www.onsemi.com/download/data-sheet/pdf/dtc143ep-d.pdf"
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "Description" "Complementary Bias Resistor Transistors, Ic 100mA, Vce 50V, Vin(fwd) 30V, R1 = 4.7kohms, R2 = 4.7kohms, SOT-363"
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "ki_keywords" "BRT Digital Transistor NPN PNP"
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "ki_fp_filters" "SOT*363*"
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(symbol "MUN5332DW1_0_1"
+				(rectangle
+					(start -6.35 0.508)
+					(end -4.826 -0.508)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(rectangle
+					(start -4.318 -2.286)
+					(end -3.302 -0.762)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(circle
+					(center -3.81 0)
+					(radius 0.254)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type outline)
+					)
+				)
+				(polyline
+					(pts
+						(xy -3.81 -0.762) (xy -3.81 0)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy -3.81 -2.286) (xy -3.81 -3.048) (xy 1.27 -3.048)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy -0.762 0) (xy -4.826 0)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy -0.635 1.905) (xy -0.635 -1.905)
+					)
+					(stroke
+						(width 0.508)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy -0.635 0.635) (xy 1.27 2.54)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy -0.635 -0.635) (xy 1.27 -2.54)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(circle
+					(center 1.27 -3.048)
+					(radius 0.254)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type outline)
+					)
+				)
+			)
+			(symbol "MUN5332DW1_1_1"
+				(circle
+					(center 0 0)
+					(radius 2.8194)
+					(stroke
+						(width 0.254)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy 0 -1.778) (xy 0.508 -1.27) (xy 1.016 -2.286) (xy 0 -1.778)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type outline)
+					)
+				)
+				(pin input line
+					(at -8.89 0 0)
+					(length 2.54)
+					(name "B1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 1.27 5.08 270)
+					(length 2.54)
+					(name "C1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "6"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 1.27 -5.08 90)
+					(length 2.54)
+					(name "E1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(symbol "MUN5332DW1_2_1"
+				(circle
+					(center 0 0)
+					(radius 2.8194)
+					(stroke
+						(width 0.254)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy 1.016 -1.778) (xy 0.508 -2.286) (xy 0 -1.27) (xy 1.016 -1.778)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type outline)
+					)
+				)
+				(pin input line
+					(at -8.89 0 0)
+					(length 2.54)
+					(name "B2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "5"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 1.27 5.08 270)
+					(length 2.54)
+					(name "C2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "3"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 1.27 -5.08 90)
+					(length 2.54)
+					(name "E2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "4"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(embedded_fonts no)
+		)
+		(symbol "Loki:Waveshare_RS485_CAN_HAT"
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(property "Reference" "U"
+				(at -15.24 21.59 0)
+				(effects (font (size 1.27 1.27)) (justify left bottom))
+			)
+			(property "Value" "Waveshare_RS485_CAN_HAT"
+				(at -15.24 -21.59 0)
+				(effects (font (size 1.27 1.27)) (justify left top))
+			)
+			(property "Footprint" ""
+				(at 0 0 0)
+				(effects (font (size 1.27 1.27)) (hide yes))
+			)
+			(property "Datasheet" "https://www.waveshare.com/wiki/RS485_CAN_HAT"
+				(at 0 0 0)
+				(effects (font (size 1.27 1.27)) (hide yes))
+			)
+			(property "Description" "Waveshare RS485 CAN HAT (MCP2515 + SN65HVD230 CAN, SP3485 RS-485)"
+				(at 0 0 0)
+				(effects (font (size 1.27 1.27)) (hide yes))
+			)
+			(symbol "Waveshare_RS485_CAN_HAT_0_1"
+				(rectangle
+					(start -15.24 20.32)
+					(end 15.24 -20.32)
+					(stroke (width 0.254) (type default))
+					(fill (type background))
+				)
+			)
+			(symbol "Waveshare_RS485_CAN_HAT_1_1"
+				(pin power_in line
+					(at -17.78 15.24 0)
+					(length 2.54)
+					(name "3V3" (effects (font (size 1.27 1.27))))
+					(number "1" (effects (font (size 1.27 1.27))))
+				)
+				(pin power_in line
+					(at -17.78 12.70 0)
+					(length 2.54)
+					(name "5V" (effects (font (size 1.27 1.27))))
+					(number "2" (effects (font (size 1.27 1.27))))
+				)
+				(pin power_in line
+					(at -17.78 10.16 0)
+					(length 2.54)
+					(name "GND" (effects (font (size 1.27 1.27))))
+					(number "3" (effects (font (size 1.27 1.27))))
+				)
+				(pin input line
+					(at -17.78 5.08 0)
+					(length 2.54)
+					(name "SPI0_MOSI" (effects (font (size 1.27 1.27))))
+					(number "4" (effects (font (size 1.27 1.27))))
+				)
+				(pin output line
+					(at -17.78 2.54 0)
+					(length 2.54)
+					(name "SPI0_MISO" (effects (font (size 1.27 1.27))))
+					(number "5" (effects (font (size 1.27 1.27))))
+				)
+				(pin input line
+					(at -17.78 0.00 0)
+					(length 2.54)
+					(name "SPI0_SCLK" (effects (font (size 1.27 1.27))))
+					(number "6" (effects (font (size 1.27 1.27))))
+				)
+				(pin input line
+					(at -17.78 -2.54 0)
+					(length 2.54)
+					(name "CAN_CS" (effects (font (size 1.27 1.27))))
+					(number "7" (effects (font (size 1.27 1.27))))
+				)
+				(pin output line
+					(at -17.78 -5.08 0)
+					(length 2.54)
+					(name "CAN_INT" (effects (font (size 1.27 1.27))))
+					(number "8" (effects (font (size 1.27 1.27))))
+				)
+				(pin input line
+					(at -17.78 -10.16 0)
+					(length 2.54)
+					(name "UART_TXD" (effects (font (size 1.27 1.27))))
+					(number "9" (effects (font (size 1.27 1.27))))
+				)
+				(pin output line
+					(at -17.78 -12.70 0)
+					(length 2.54)
+					(name "UART_RXD" (effects (font (size 1.27 1.27))))
+					(number "10" (effects (font (size 1.27 1.27))))
+				)
+				(pin input line
+					(at -17.78 -15.24 0)
+					(length 2.54)
+					(name "RS485_RSE" (effects (font (size 1.27 1.27))))
+					(number "11" (effects (font (size 1.27 1.27))))
+				)
+				(pin bidirectional line
+					(at 17.78 10.16 180)
+					(length 2.54)
+					(name "CAN_H" (effects (font (size 1.27 1.27))))
+					(number "12" (effects (font (size 1.27 1.27))))
+				)
+				(pin bidirectional line
+					(at 17.78 7.62 180)
+					(length 2.54)
+					(name "CAN_L" (effects (font (size 1.27 1.27))))
+					(number "13" (effects (font (size 1.27 1.27))))
+				)
+				(pin bidirectional line
+					(at 17.78 -7.62 180)
+					(length 2.54)
+					(name "RS485_A" (effects (font (size 1.27 1.27))))
+					(number "14" (effects (font (size 1.27 1.27))))
+				)
+				(pin bidirectional line
+					(at 17.78 -10.16 180)
+					(length 2.54)
+					(name "RS485_B" (effects (font (size 1.27 1.27))))
+					(number "15" (effects (font (size 1.27 1.27))))
+				)
+			)
+		)
+		(symbol "Connector:Screw_Terminal_01x02"
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(property "Reference" "J"
+				(at 0 5.08 0)
+				(effects (font (size 1.27 1.27)) (justify left bottom))
+			)
+			(property "Value" "Screw_Terminal_01x02"
+				(at 0 -5.08 0)
+				(effects (font (size 1.27 1.27)) (justify left top))
+			)
+			(property "Footprint" ""
+				(at 0 0 0)
+				(effects (font (size 1.27 1.27)) (hide yes))
+			)
+			(property "Datasheet" "~"
+				(at 0 0 0)
+				(effects (font (size 1.27 1.27)) (hide yes))
+			)
+			(property "Description" "Generic screw terminal, single row, 01x02"
+				(at 0 0 0)
+				(effects (font (size 1.27 1.27)) (hide yes))
+			)
+			(symbol "Screw_Terminal_01x02_0_1"
+				(rectangle
+					(start -2.54 3.81)
+					(end 3.81 -3.81)
+					(stroke (width 0.254) (type default))
+					(fill (type background))
+				)
+			)
+			(symbol "Screw_Terminal_01x02_1_1"
+				(pin passive line
+					(at -5.08 1.27 0)
+					(length 2.54)
+					(name "Pin_1" (effects (font (size 1.27 1.27))))
+					(number "1" (effects (font (size 1.27 1.27))))
+				)
+				(pin passive line
+					(at -5.08 -1.27 0)
+					(length 2.54)
+					(name "Pin_2" (effects (font (size 1.27 1.27))))
+					(number "2" (effects (font (size 1.27 1.27))))
+				)
+			)
+		)
+	)
+	(label "Net +5V: Flipper_USB_5V → RPi_Pin2, RPi_Pin4 → LDO_IN"
+		(at 43.18 36.83 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "59b6c9a3-0be4-40cc-983a-c02b0206afdf")
+	)
+	(symbol
+		(lib_id "Transistor_BJT:MUN5332DW1")
+		(at 160.02 38.1 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(uuid "7c680c7b-6269-4591-a0c7-3a8a363a4cc8")
+		(property "Reference" "Q1"
+			(at 163.83 37.0077 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "MUN5332DW1"
+			(at 163.83 39.5477 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" "Package_TO_SOT_SMD:SOT-363_SC-70-6"
+			(at 160.02 38.1 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "https://www.onsemi.com/download/data-sheet/pdf/dtc143ep-d.pdf"
+			(at 160.02 38.1 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Complementary Bias Resistor Transistors, Ic 100mA, Vce 50V, Vin(fwd) 30V, R1 = 4.7kohms, R2 = 4.7kohms, SOT-363"
+			(at 160.02 38.1 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "6"
+			(uuid "c758d9b5-e90b-4574-ae19-b931108c4a33")
+		)
+		(pin "2"
+			(uuid "ec7730f7-ee2b-48a1-8948-b98e690d8abe")
+		)
+		(pin "3"
+			(uuid "c56b3229-f8b9-40b5-9155-3dd6fb243837")
+		)
+		(pin "4"
+			(uuid "d6695315-cbff-45d2-95e8-95f6f6499cf7")
+		)
+		(pin "5"
+			(uuid "90b7030d-0b8d-4d1e-8742-c80ccf2dbb43")
+		)
+		(pin "1"
+			(uuid "e6457a49-608b-4d49-8dd2-a17b2d78bf33")
+		)
+		(instances
+			(project ""
+				(path "/6979d1b6-f2c2-4281-9e6e-7d9565ceaa57"
+					(reference "Q1")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Connector:Raspberry_Pi_2_3")
+		(at 160.02 73.66 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "bb5d1ccd-621d-4de1-b1fe-722f03b7ed5a")
+		(property "Reference" "J1"
+			(at 172.085 99.2983 90)
+			(show_name yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Value" "Raspberry_Pi_Zero_2W"
+			(at 169.545 99.2983 90)
+			(show_name yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(property "Footprint" ""
+			(at 160.02 73.66 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "https://www.raspberrypi.org/documentation/hardware/raspberrypi/schematics/rpi_SCH_3bplus_1p0_reduced.pdf"
+			(at 220.98 118.11 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "40-pin GPIO expansion header for Raspberry Pi Zero 2W"
+			(at 160.02 73.66 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "27"
+			(uuid "e13edb59-6d5b-47a0-97a8-f07f0b0a36e6")
+		)
+		(pin "20"
+			(uuid "f5ea429b-9b1f-4b63-bbd8-b6941e8bba8c")
+		)
+		(pin "30"
+			(uuid "019ab2c9-7dbf-4dfc-b696-3b8e8714f5e1")
+		)
+		(pin "28"
+			(uuid "56cf8777-72c4-4acd-a819-051a68931ed5")
+		)
+		(pin "12"
+			(uuid "7c964531-a1b2-4005-8702-518842c7a5a1")
+		)
+		(pin "3"
+			(uuid "25fd4479-8eb0-4435-9929-19f4cb3ff625")
+		)
+		(pin "10"
+			(uuid "e645384c-054d-4645-9d71-d8b28c9d2eb5")
+		)
+		(pin "29"
+			(uuid "02f515fa-acfc-441b-bfda-1fe0684b7a0c")
+		)
+		(pin "26"
+			(uuid "53049125-5f7c-4e10-93d4-8e4eba5f6256")
+		)
+		(pin "38"
+			(uuid "612d8250-3b8c-4ee5-ade0-022e14c86d94")
+		)
+		(pin "39"
+			(uuid "d33940d4-8e72-44dc-911d-d1431515a5cc")
+		)
+		(pin "19"
+			(uuid "c58a7c08-f763-4a9d-b214-f3d2c3293ef9")
+		)
+		(pin "14"
+			(uuid "b6b9e6db-a1a7-41a3-895a-d1a209caf776")
+		)
+		(pin "15"
+			(uuid "8f99667f-baf6-43b8-9944-27da334e16cf")
+		)
+		(pin "22"
+			(uuid "02364a52-66b6-46b4-9471-552a99a52299")
+		)
+		(pin "37"
+			(uuid "4f394ed9-b0c8-4780-83c6-5be68dc6a5b2")
+		)
+		(pin "9"
+			(uuid "3533beb4-5dd2-4bd0-8220-fcf4c1e9870e")
+		)
+		(pin "13"
+			(uuid "307d6678-fc98-4b29-afde-d7f72a5dffda")
+		)
+		(pin "11"
+			(uuid "dfd82a71-5aae-49c9-bd4a-114ec163d462")
+		)
+		(pin "36"
+			(uuid "53f20a81-249b-495c-abdc-cbf04e0d70b0")
+		)
+		(pin "35"
+			(uuid "405190e9-8b42-4462-be7c-cb809fb0d31e")
+		)
+		(pin "40"
+			(uuid "f32e7f24-6eeb-4240-998a-a972217c7c43")
+		)
+		(pin "1"
+			(uuid "6b7693ac-0014-42bd-8cc1-964b53da3961")
+		)
+		(pin "25"
+			(uuid "957e4617-c0f1-4d2a-a29f-ed841b140fc6")
+		)
+		(pin "5"
+			(uuid "30d96bc6-f0eb-49ab-a431-098ca191507b")
+		)
+		(pin "7"
+			(uuid "b6a716b8-724e-4dff-ad87-913ecfd13196")
+		)
+		(pin "18"
+			(uuid "3d9797ac-ce44-4507-a6a9-3d8bcb8fb09a")
+		)
+		(pin "6"
+			(uuid "3863eb8d-ef02-46ad-a06f-b4eecf41766b")
+		)
+		(pin "31"
+			(uuid "be7dea19-9bca-40c3-9dc9-00f9c5380ea9")
+		)
+		(pin "17"
+			(uuid "6348aaf2-d8c6-4349-ad40-12c6e2a23424")
+		)
+		(pin "24"
+			(uuid "3f51af37-7cda-4fce-a36c-1e6fe4d67f5d")
+		)
+		(pin "16"
+			(uuid "1737225e-a930-45bb-8113-8d4705dccd22")
+		)
+		(pin "21"
+			(uuid "6da8a19f-3ccd-4768-893e-a21585cf078a")
+		)
+		(pin "23"
+			(uuid "6e28eec5-5260-4a83-bd83-f59013dd1a0a")
+		)
+		(pin "32"
+			(uuid "633e0570-37a0-490c-98b0-cfa7cb7f96e5")
+		)
+		(pin "2"
+			(uuid "b62bc218-cbc1-4e1c-b399-cd8b93227f2b")
+		)
+		(pin "4"
+			(uuid "d4c93e88-740b-4c26-a6c1-b45621f573bd")
+		)
+		(pin "34"
+			(uuid "3b10448c-3472-4dc5-bfdc-00bfd793a7d0")
+		)
+		(pin "8"
+			(uuid "4ada24f0-f72d-406a-9f7f-6dcc7c3ed499")
+		)
+		(pin "33"
+			(uuid "92e39cea-7ffc-4916-b548-89ec15e74779")
+		)
+		(instances
+			(project ""
+				(path "/6979d1b6-f2c2-4281-9e6e-7d9565ceaa57"
+					(reference "J1")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Loki:Waveshare_RS485_CAN_HAT")
+		(at 243.84 76.20 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "f0c006ab-551b-5ead-be45-bad3b98d69a1")
+		(property "Reference" "U1"
+			(at 228.60 54.61 0)
+			(effects (font (size 1.27 1.27)) (justify left bottom))
+		)
+		(property "Value" "Waveshare_RS485_CAN_HAT"
+			(at 228.60 97.79 0)
+			(effects (font (size 1.27 1.27)) (justify left top))
+		)
+		(property "Footprint" ""
+			(at 243.84 76.20 0)
+			(effects (font (size 1.27 1.27)) (hide yes))
+		)
+		(property "Datasheet" "https://www.waveshare.com/wiki/RS485_CAN_HAT"
+			(at 243.84 76.20 0)
+			(effects (font (size 1.27 1.27)) (hide yes))
+		)
+		(property "Description" "Waveshare RS485 CAN HAT (MCP2515 + SN65HVD230 CAN, SP3485 RS-485)"
+			(at 243.84 76.20 0)
+			(effects (font (size 1.27 1.27)) (hide yes))
+		)
+		(pin "1" (uuid "d8bc2277-8f76-5c7d-8404-20672b58af6f"))
+		(pin "2" (uuid "48b1ba14-0763-5e88-900c-e455494b409f"))
+		(pin "3" (uuid "bfa2ad15-0b47-5d34-83a2-b42cc233fa2e"))
+		(pin "4" (uuid "eceb0191-8cc3-5624-9c9d-1bde287d148c"))
+		(pin "5" (uuid "d6e94392-3db0-538b-b247-a0f6c18a8e8a"))
+		(pin "6" (uuid "cad28280-31cd-5175-b387-b1997467a5f6"))
+		(pin "7" (uuid "581aad51-47ec-58fb-8789-f0947abd1970"))
+		(pin "8" (uuid "eaa132e8-0008-584a-ab79-c8e7aaae19b3"))
+		(pin "9" (uuid "ab33a446-9ed3-5249-909e-216a22c54fbf"))
+		(pin "10" (uuid "134c581e-dd7f-586f-800a-aa73a67972c3"))
+		(pin "11" (uuid "dea80a35-911b-5da7-a20a-cc8a3af727f5"))
+		(pin "12" (uuid "46b26b1d-7535-5404-b00a-0aa4b0a7abc8"))
+		(pin "13" (uuid "93dde3fe-4fa9-57f8-8017-365a80d43635"))
+		(pin "14" (uuid "bbb0e85a-b9b4-5b3a-b35f-0e0c34e0dbd1"))
+		(pin "15" (uuid "2b02795d-4ab3-55dc-8827-0e0a611491f7"))
+		(instances
+			(project ""
+				(path "/6979d1b6-f2c2-4281-9e6e-7d9565ceaa57"
+					(reference "U1")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Connector:Screw_Terminal_01x02")
+		(at 276.86 67.31 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "797004a8-1b57-5861-b225-f05e37b6d29b")
+		(property "Reference" "J2"
+			(at 274.32 62.23 0)
+			(effects (font (size 1.27 1.27)) (justify left bottom))
+		)
+		(property "Value" "CAN_BUS"
+			(at 274.32 72.39 0)
+			(effects (font (size 1.27 1.27)) (justify left top))
+		)
+		(property "Footprint" ""
+			(at 276.86 67.31 0)
+			(effects (font (size 1.27 1.27)) (hide yes))
+		)
+		(property "Datasheet" "~"
+			(at 276.86 67.31 0)
+			(effects (font (size 1.27 1.27)) (hide yes))
+		)
+		(property "Description" "CAN bus 2-pin screw terminal (CAN_H, CAN_L)"
+			(at 276.86 67.31 0)
+			(effects (font (size 1.27 1.27)) (hide yes))
+		)
+		(pin "1" (uuid "b715d58c-a517-513d-a0b4-53a30fc62b45"))
+		(pin "2" (uuid "4f6c400f-5ded-5738-a80c-720403b36765"))
+		(instances
+			(project ""
+				(path "/6979d1b6-f2c2-4281-9e6e-7d9565ceaa57"
+					(reference "J2")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Connector:Screw_Terminal_01x02")
+		(at 276.86 85.09 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "31d41f9d-9146-51d7-8ff5-b30c4456e6a4")
+		(property "Reference" "J3"
+			(at 274.32 80.01 0)
+			(effects (font (size 1.27 1.27)) (justify left bottom))
+		)
+		(property "Value" "RS485_BUS"
+			(at 274.32 90.17 0)
+			(effects (font (size 1.27 1.27)) (justify left top))
+		)
+		(property "Footprint" ""
+			(at 276.86 85.09 0)
+			(effects (font (size 1.27 1.27)) (hide yes))
+		)
+		(property "Datasheet" "~"
+			(at 276.86 85.09 0)
+			(effects (font (size 1.27 1.27)) (hide yes))
+		)
+		(property "Description" "RS-485 bus 2-pin screw terminal (A, B)"
+			(at 276.86 85.09 0)
+			(effects (font (size 1.27 1.27)) (hide yes))
+		)
+		(pin "1" (uuid "18258504-d83d-5d83-8944-7be49af19ea8"))
+		(pin "2" (uuid "4acb73f4-4bf7-5d8e-ae90-2fb6cba0d1bd"))
+		(instances
+			(project ""
+				(path "/6979d1b6-f2c2-4281-9e6e-7d9565ceaa57"
+					(reference "J3")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(wire
+		(pts (xy 139.70 50.80) (xy 129.54 50.80))
+		(stroke (width 0) (type default))
+		(uuid "176ba4ac-ae8e-5a1a-9afb-ec61068b1394")
+	)
+	(label "UART_TXD"
+		(at 129.54 50.80 180)
+		(effects (font (size 1.27 1.27)) (justify right bottom))
+		(uuid "ed6b2a9f-379e-5965-9994-45326ce4d90d")
+	)
+	(wire
+		(pts (xy 139.70 53.34) (xy 129.54 53.34))
+		(stroke (width 0) (type default))
+		(uuid "d5b9d76d-1540-533c-8e67-c83381be5946")
+	)
+	(label "UART_RXD"
+		(at 129.54 53.34 180)
+		(effects (font (size 1.27 1.27)) (justify right bottom))
+		(uuid "8601b8f2-c3a7-57c7-8969-4c791fe80843")
+	)
+	(wire
+		(pts (xy 139.70 86.36) (xy 129.54 86.36))
+		(stroke (width 0) (type default))
+		(uuid "6908c4f2-3f6f-5f71-bbb6-82d8ce8315e1")
+	)
+	(label "CAN_INT"
+		(at 129.54 86.36 180)
+		(effects (font (size 1.27 1.27)) (justify right bottom))
+		(uuid "7c717b0e-baf5-59f7-bbda-823d22693aeb")
+	)
+	(wire
+		(pts (xy 180.34 66.04) (xy 187.96 66.04))
+		(stroke (width 0) (type default))
+		(uuid "0db8ad8a-cc8f-56d9-afba-d58c549e31e4")
+	)
+	(label "RS485_RSE"
+		(at 187.96 66.04 0)
+		(effects (font (size 1.27 1.27)) (justify left bottom))
+		(uuid "b2735afc-5127-555c-b004-d0866e815b79")
+	)
+	(wire
+		(pts (xy 180.34 78.74) (xy 187.96 78.74))
+		(stroke (width 0) (type default))
+		(uuid "c8e90f97-2140-528d-93ef-ca3d98b55a33")
+	)
+	(label "CAN_CS"
+		(at 187.96 78.74 0)
+		(effects (font (size 1.27 1.27)) (justify left bottom))
+		(uuid "e3efe339-806f-5ecb-9872-8eb5b6281731")
+	)
+	(wire
+		(pts (xy 180.34 81.28) (xy 187.96 81.28))
+		(stroke (width 0) (type default))
+		(uuid "ecca28f4-1379-5927-a1a6-2e904f2e621d")
+	)
+	(label "SPI0_MISO"
+		(at 187.96 81.28 0)
+		(effects (font (size 1.27 1.27)) (justify left bottom))
+		(uuid "def9f007-899b-5a16-9bc4-703a5664b6b8")
+	)
+	(wire
+		(pts (xy 180.34 83.82) (xy 187.96 83.82))
+		(stroke (width 0) (type default))
+		(uuid "661a7b8e-8549-5ed3-b10f-f19ae73bb4ab")
+	)
+	(label "SPI0_MOSI"
+		(at 187.96 83.82 0)
+		(effects (font (size 1.27 1.27)) (justify left bottom))
+		(uuid "7f659ad1-e2ba-50b7-a652-6814bebc0d45")
+	)
+	(wire
+		(pts (xy 180.34 86.36) (xy 187.96 86.36))
+		(stroke (width 0) (type default))
+		(uuid "01af405b-9419-58d6-8050-96224176094f")
+	)
+	(label "SPI0_SCLK"
+		(at 187.96 86.36 0)
+		(effects (font (size 1.27 1.27)) (justify left bottom))
+		(uuid "014d39f3-9f31-593c-ab1d-e1ed502e61a8")
+	)
+	(wire
+		(pts (xy 154.94 40.64) (xy 142.24 40.64))
+		(stroke (width 0) (type default))
+		(uuid "132363a1-e9d5-5764-ae10-16230f6c1c85")
+	)
+	(label "+5V"
+		(at 142.24 40.64 180)
+		(effects (font (size 1.27 1.27)) (justify right bottom))
+		(uuid "dc43ebd2-3248-5543-bd88-61dcbe7dc2d6")
+	)
+	(wire
+		(pts (xy 165.10 40.64) (xy 177.80 40.64))
+		(stroke (width 0) (type default))
+		(uuid "4c460225-089e-565a-aaf0-fdb099bfba50")
+	)
+	(label "+3V3"
+		(at 177.80 40.64 0)
+		(effects (font (size 1.27 1.27)) (justify left bottom))
+		(uuid "e628d765-bcb5-53bf-86b3-b72c2040d29d")
+	)
+	(wire
+		(pts (xy 160.02 106.68) (xy 160.02 111.76))
+		(stroke (width 0) (type default))
+		(uuid "eee72353-65e5-5227-b9f3-11411526047a")
+	)
+	(label "GND"
+		(at 160.02 111.76 0)
+		(effects (font (size 1.27 1.27)) (justify left bottom))
+		(uuid "e58b61fd-a16a-54d7-ae03-0a4cb6ea763f")
+	)
+	(wire
+		(pts (xy 226.06 60.96) (xy 218.44 60.96))
+		(stroke (width 0) (type default))
+		(uuid "7beba3a6-9f10-505e-9bf5-4e878434774d")
+	)
+	(label "+3V3"
+		(at 218.44 60.96 180)
+		(effects (font (size 1.27 1.27)) (justify right bottom))
+		(uuid "df6dd667-a2d3-5abd-8f8c-ec43d877dc41")
+	)
+	(wire
+		(pts (xy 226.06 63.50) (xy 218.44 63.50))
+		(stroke (width 0) (type default))
+		(uuid "7f135195-4e02-5961-86e9-38c61cd79b18")
+	)
+	(label "+5V"
+		(at 218.44 63.50 180)
+		(effects (font (size 1.27 1.27)) (justify right bottom))
+		(uuid "f73d0084-e0f2-59c0-bb43-5ce8ac138f89")
+	)
+	(wire
+		(pts (xy 226.06 66.04) (xy 218.44 66.04))
+		(stroke (width 0) (type default))
+		(uuid "2d580484-0431-5be5-9401-a7f947efa298")
+	)
+	(label "GND"
+		(at 218.44 66.04 180)
+		(effects (font (size 1.27 1.27)) (justify right bottom))
+		(uuid "77151c26-3842-513b-b0cd-f2fb7bb28e4d")
+	)
+	(wire
+		(pts (xy 226.06 71.12) (xy 218.44 71.12))
+		(stroke (width 0) (type default))
+		(uuid "d813e0de-b412-580a-9bbe-44173e226ae5")
+	)
+	(label "SPI0_MOSI"
+		(at 218.44 71.12 180)
+		(effects (font (size 1.27 1.27)) (justify right bottom))
+		(uuid "c0f54b32-f7e0-5157-89b8-d0e99bc4ceb1")
+	)
+	(wire
+		(pts (xy 226.06 73.66) (xy 218.44 73.66))
+		(stroke (width 0) (type default))
+		(uuid "70d05b0a-d02a-514a-bbb7-fba5b5fe056d")
+	)
+	(label "SPI0_MISO"
+		(at 218.44 73.66 180)
+		(effects (font (size 1.27 1.27)) (justify right bottom))
+		(uuid "d19b96a0-2594-53cc-8151-883a8e9f4d87")
+	)
+	(wire
+		(pts (xy 226.06 76.20) (xy 218.44 76.20))
+		(stroke (width 0) (type default))
+		(uuid "190c8444-dfb9-56b2-aec4-e90807edf8f6")
+	)
+	(label "SPI0_SCLK"
+		(at 218.44 76.20 180)
+		(effects (font (size 1.27 1.27)) (justify right bottom))
+		(uuid "aaaab5f9-4e93-5cd0-b3cc-d0e99ecfe165")
+	)
+	(wire
+		(pts (xy 226.06 78.74) (xy 218.44 78.74))
+		(stroke (width 0) (type default))
+		(uuid "bb265381-1e5d-5c1e-a01d-ea5d0cde096d")
+	)
+	(label "CAN_CS"
+		(at 218.44 78.74 180)
+		(effects (font (size 1.27 1.27)) (justify right bottom))
+		(uuid "5ccc7279-e632-5e0e-9cf1-5c31647548ec")
+	)
+	(wire
+		(pts (xy 226.06 81.28) (xy 218.44 81.28))
+		(stroke (width 0) (type default))
+		(uuid "29797fb7-accd-52d4-a06e-b6cf86eb41a7")
+	)
+	(label "CAN_INT"
+		(at 218.44 81.28 180)
+		(effects (font (size 1.27 1.27)) (justify right bottom))
+		(uuid "1fa9263d-9362-579d-a19f-9091ee296b13")
+	)
+	(wire
+		(pts (xy 226.06 86.36) (xy 218.44 86.36))
+		(stroke (width 0) (type default))
+		(uuid "4fcaa04c-da8c-59a0-82c1-61de6ea856e1")
+	)
+	(label "UART_TXD"
+		(at 218.44 86.36 180)
+		(effects (font (size 1.27 1.27)) (justify right bottom))
+		(uuid "16ab154b-4124-5810-99c8-df89906801ba")
+	)
+	(wire
+		(pts (xy 226.06 88.90) (xy 218.44 88.90))
+		(stroke (width 0) (type default))
+		(uuid "6fbb9e21-574d-5e11-9fb1-726e8364a977")
+	)
+	(label "UART_RXD"
+		(at 218.44 88.90 180)
+		(effects (font (size 1.27 1.27)) (justify right bottom))
+		(uuid "cd5f9aa4-9900-5941-aa34-8b790a228a86")
+	)
+	(wire
+		(pts (xy 226.06 91.44) (xy 218.44 91.44))
+		(stroke (width 0) (type default))
+		(uuid "b5cd1bd0-40f0-5d9b-8fe2-0fd5ba4568e3")
+	)
+	(label "RS485_RSE"
+		(at 218.44 91.44 180)
+		(effects (font (size 1.27 1.27)) (justify right bottom))
+		(uuid "de9b5112-1852-5b1d-8439-7aa3ae95d347")
+	)
+	(wire
+		(pts (xy 261.62 66.04) (xy 271.78 66.04))
+		(stroke (width 0) (type default))
+		(uuid "138c3b51-9581-53fd-9ee7-0cf93cfe3e44")
+	)
+	(label "CAN_H"
+		(at 266.70 66.04 0)
+		(effects (font (size 1.27 1.27)) (justify left bottom))
+		(uuid "811ad440-0cb7-5f2f-9897-6ef0fb2b18b7")
+	)
+	(wire
+		(pts (xy 261.62 68.58) (xy 271.78 68.58))
+		(stroke (width 0) (type default))
+		(uuid "4e39d0e0-5705-5cc5-a0cd-2f5fa30b54b2")
+	)
+	(label "CAN_L"
+		(at 266.70 68.58 0)
+		(effects (font (size 1.27 1.27)) (justify left bottom))
+		(uuid "4363cfb0-0354-507a-81c1-c6e7754113a2")
+	)
+	(wire
+		(pts (xy 261.62 83.82) (xy 271.78 83.82))
+		(stroke (width 0) (type default))
+		(uuid "91501bad-919b-50dc-a448-5512deb61fab")
+	)
+	(label "RS485_A"
+		(at 266.70 83.82 0)
+		(effects (font (size 1.27 1.27)) (justify left bottom))
+		(uuid "ba3aa2e1-f40f-5a37-ac03-40649e0dd159")
+	)
+	(wire
+		(pts (xy 261.62 86.36) (xy 271.78 86.36))
+		(stroke (width 0) (type default))
+		(uuid "69c598fb-d738-518e-b816-78bae91e0c22")
+	)
+	(label "RS485_B"
+		(at 266.70 86.36 0)
+		(effects (font (size 1.27 1.27)) (justify left bottom))
+		(uuid "eef8b3fb-020d-5543-99bb-bedcbf27dcd5")
+	)
+	(text "Loki Master Header: Raspberry Pi Zero 2W (J1) + Waveshare RS485 CAN HAT (U1)\nCAN (MCP2515 + SN65HVD230): SPI0 MOSI(GPIO10/P19), MISO(GPIO9/P21), SCLK(GPIO11/P23), CE0(GPIO8/P24), INT(GPIO25/P22)\nRS-485 (SP3485): UART0 TXD(GPIO14/P8), RXD(GPIO15/P10), RSE(GPIO4/P7); 120R termination jumpers on CAN & RS-485"
+		(exclude_from_sim no)
+		(at 114.30 124.46 0)
+		(effects (font (size 1.27 1.27)) (justify left))
+		(uuid "948aba74-4878-55dc-9a62-0a3a5922101a")
+	)
+	(sheet_instances
+		(path "/"
+			(page "1")
+		)
+	)
+	(embedded_fonts no)
+)
