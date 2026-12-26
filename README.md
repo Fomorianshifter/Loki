@@ -1,8 +1,8 @@
 # Loki
 
-Loki is a dragon companion that runs on a **Raspberry Pi Zero 2W** with a **Waveshare 2.13" V4 e-Paper** display (250x122). A Python runtime loads plugins, grows the dragon from an egg through hatchling, juvenile, and adult stages, draws the dragon animation on the e-Paper, and serves a local web dashboard.
+Loki is a dragon companion that runs on a **Raspberry Pi Zero 2W** with a **Waveshare 2.13" V4 e-Paper** display (250x122). A Python runtime loads plugins, grows Loki from an egg through hatchling, juvenile, and adult stages, draws the dragon animation on the display, and serves a local web dashboard.
 
-The repository also contains the C hardware layer (HAL modules and device drivers for the display, SD card, flash, EEPROM, and a Flipper Zero over UART) and the scripts used to build it.
+The repository also includes the C hardware layer (HAL modules and device drivers for SPI/I2C/UART/GPIO, TFT display, SD card, flash, EEPROM, RS-485/CAN pass-through, and Flipper Zero UART) and its build scripts.
 
 ## Hardware
 
@@ -30,23 +30,85 @@ height = 122
 fps = 10
 ```
 
-## Quick start
+## Installation (Raspberry Pi Zero 2W)
 
-Use Python 3.11 or newer (the web UI reads `config.toml` with `tomllib`).
+Requires Raspberry Pi OS (Bookworm or newer) with Python 3.11+ (`tomllib` is in the standard library).
+
+### 1. Enable SPI, I2C, and UART
 
 ```bash
-git clone https://github.com/Beaucephus710/Loki.git
-cd Loki
-python3 -m pip install -r requirements.txt
-python3 main.py
+sudo raspi-config
 ```
 
-`requirements.txt` installs Pillow, which the framebuffer renderer and dragon animation use. On Raspberry Pi OS, `sudo apt install python3-pil` works as well. Without Pillow, Loki still starts the web UI and plugins that do not draw, and display rendering falls back safely.
+Under **Interface Options**:
+- Enable **SPI** (required for the Waveshare 2.13" V4 e-Paper display).
+- Enable **I2C** (if using an EEPROM or I2C sensors).
+- Enable **Serial Port** hardware and disable the serial login shell (if connecting a Flipper Zero or RS-485 HAT on `/dev/serial0`).
 
-Run the test suite with:
+Reboot after enabling interfaces:
 
 ```bash
+sudo reboot
+```
+
+### 2. Install system packages and clone Loki
+
+```bash
+sudo apt update
+sudo apt install -y git python3-venv python3-pil
+sudo git clone https://github.com/Fomorianshifter/Loki.git /opt/loki
+sudo chown -R "$USER:$USER" /opt/loki
+cd /opt/loki
+```
+
+### 3. Create the virtual environment and install dependencies
+
+```bash
+python3 -m venv /opt/loki/.venv
+/opt/loki/.venv/bin/pip install --upgrade pip
+/opt/loki/.venv/bin/pip install -r requirements.txt
+```
+
+`requirements.txt` installs Pillow for the framebuffer renderer and dragon animation. Without Pillow, Loki still starts the web UI and non-display plugins, and display rendering falls back safely.
+
+### 4. Create state and log directories
+
+```bash
+sudo mkdir -p /var/lib/loki /var/log/loki /etc/loki/conf.d
+sudo chown -R "$USER:$USER" /var/lib/loki /var/log/loki /etc/loki
+```
+
+### 5. Run manually or install as a systemd service
+
+Test a manual run first:
+
+```bash
+/opt/loki/.venv/bin/python3 /opt/loki/main.py
+```
+
+To run Loki automatically at boot with `systemd`:
+
+```bash
+sudo cp /opt/loki/loki.service /etc/systemd/system/loki.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now loki.service
+sudo systemctl status loki.service
+```
+
+Verify the local dashboard API is responding:
+
+```bash
+curl -s http://127.0.0.1:8082/api/status
+```
+
+### Local development & tests
+
+```bash
+git clone https://github.com/Fomorianshifter/Loki.git
+cd Loki
+python3 -m pip install -r requirements.txt
 python3 -m unittest discover -s tests
+python3 main.py
 ```
 
 ## Runtime
@@ -68,7 +130,7 @@ The dragon lives in `dragon/` and is driven by the `loki_animation` plugin (`plu
 - **Stages:** Loki starts as an egg (level 0) and grows to hatchling (level 1), juvenile (level 2), and adult (level 3). Default XP thresholds are 5, 25, and 75.
 - **Care:** interactions are `care`, `talk`, `play`, `feed`, and `rest`. Each awards XP and mood. `feed` lowers hunger, `play` spends energy, and `rest` restores energy.
 - **Mood:** `happy`, `content`, `sleepy`, or `grumpy`, based on the mood score. Hunger, energy, and mood slowly decay while Loki is left alone.
-- **Persistence:** state is saved to the `state_path` in `[dragon]` (currently `/var/lib/loki/dragon_state.json`).
+- **Persistence:** state is saved to the `state_path` in `[dragon]` (`/var/lib/loki/dragon_state.json`).
 - **Animation:** `dragon/animation.py` draws asset-free Pillow frames for the current stage and mood. The plugin renders them in a background thread at the configured FPS and sends them to the display when a framebuffer is available.
 
 Other code can award XP by calling `plugin.interact("talk")` (or `care`, `play`, `feed`, `rest`) on the `loki_animation` plugin instance.
@@ -174,6 +236,7 @@ Loki/
 ├── plugins/              # Python plugins
 ├── tests/                # Python unit tests
 ├── config.toml           # master configuration
+├── loki.service          # systemd service unit
 ├── tools/gen_config.py   # generates C headers from config.toml
 ├── main.c, system.c      # C entry point and system lifecycle
 ├── loki_life.c           # C life-cycle system
