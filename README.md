@@ -1,6 +1,6 @@
 # Loki
 
-Loki is a dragon companion that runs on a **Raspberry Pi Zero 2W** with a **Waveshare 2.13" V4 e-Paper** display (250x122). A Python runtime loads plugins, grows Loki from an egg through hatchling, juvenile, and adult stages, draws the dragon animation on the display, and serves a local web dashboard.
+Loki is a dragon companion for **Raspberry Pi** with a **3.5" RPi Display (480x320 TFT LCD, ILI9486 / XPT2046 touch)** and **Waveshare RS485 CAN HAT** pass-through. A Python runtime loads plugins, grows Loki from an egg through hatchling, juvenile, and adult stages, draws the dragon animation on the display, and serves a local web dashboard.
 
 The repository also includes the C hardware layer (HAL modules and device drivers for SPI/I2C/UART/GPIO, TFT display, SD card, flash, EEPROM, RS-485/CAN pass-through, and Flipper Zero UART) and its build scripts.
 
@@ -8,10 +8,10 @@ The repository also includes the C hardware layer (HAL modules and device driver
 
 | Item | Value |
 |------|-------|
-| Board | Raspberry Pi Zero 2W |
-| Display | Waveshare 2.13" V4 e-Paper |
-| Resolution | 250x122 |
-| Display type in `config.toml` | `waveshare213inb_v4` |
+| Board | Raspberry Pi (with Waveshare RS485 CAN HAT pass-through) |
+| Display | 3.5" RPi Display TFT LCD (ILI9486 / XPT2046 touch) |
+| Resolution | 480x320 (RGB565 on `/dev/fb1`) |
+| Display type in `config.toml` | `ili9486` |
 
 Display settings live under `[ui.display]` and the animation size under `[dragon.animation]` in `config.toml`:
 
@@ -19,18 +19,18 @@ Display settings live under `[ui.display]` and the animation size under `[dragon
 [ui.display]
 enabled = true
 rotation = 90
-type = "waveshare213inb_v4"
+type = "ili9486"
 backend = "spi"
-width = 250
-height = 122
+width = 480
+height = 320
 
 [dragon.animation]
-width = 250
-height = 122
+width = 480
+height = 320
 fps = 10
 ```
 
-## Installation (Raspberry Pi Zero 2W)
+## Installation (Raspberry Pi)
 
 Requires Raspberry Pi OS (Bookworm or newer) with Python 3.11+ (`tomllib` is in the standard library).
 
@@ -41,7 +41,7 @@ sudo raspi-config
 ```
 
 Under **Interface Options**:
-- Enable **SPI** (required for the Waveshare 2.13" V4 e-Paper display).
+- Enable **SPI** (required for the 3.5" ILI9486 TFT LCD and MCP2515 CAN controller).
 - Enable **I2C** (if using an EEPROM or I2C sensors).
 - Enable **Serial Port** hardware and disable the serial login shell (if connecting a Flipper Zero or RS-485 HAT on `/dev/serial0`).
 
@@ -51,7 +51,9 @@ Reboot after enabling interfaces:
 sudo reboot
 ```
 
-### 2. Install system packages and clone Loki
+### 2. Install system packages and copy or clone Loki
+
+You can drag and drop the `Loki` folder onto your Raspberry Pi (for example into `/opt/loki`), or clone it directly:
 
 ```bash
 sudo apt update
