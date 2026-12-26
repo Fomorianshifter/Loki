@@ -278,18 +278,18 @@ PWM_TFT_BACKLIGHT = "GPIO_TFT_BL"
 # Affects: fancyserver, logtail, webgpsmap, handshakes-dl, sorted_pwn, terminal2, webssh (shares the web UI on port 8080; saving config here can enable or disable any other plugin)
 [main.plugins.webcfg]
 
-enabled = true
+enabled = false
 
 # records per-session stats
 [main.plugins.session-stats]
 
-enabled = true
+enabled = false
 save_directory = "/var/tmp/pwnagotchi/sessions/"
 
 # PwnGRID peer network
 [main.plugins.grid]
 
-enabled = true
+enabled = false
 report = true
 exclude = [ "YourHomeNetworkHere" ]
 
@@ -303,7 +303,7 @@ max-lines = 10000
 # Pi ACT LED patterns
 [main.plugins.led]
 
-enabled = true
+enabled = false
 led = 0
 delay = 200
 patterns.loaded = "oo  oo  oo oo  oo  oo  oo"
@@ -354,14 +354,13 @@ backup_location = "/etc/pwnagotchi/backups"
 # Affects: Fancygotchi, fancytools, pwnmenu, webcfg (Fancygotchi control server on localhost:3699 that can toggle other plugins and drives the Fancygotchi menu)
 [main.plugins.fancyserver]
 
-
-enabled = true
+enabled = false
 
 # Fancygotchi helper tools
 # Affects: Fancygotchi, fancyserver (Fancygotchi helper tools that work with the Fancygotchi theme and its fancyserver control server)
 [main.plugins.fancytools]
 
-enabled = true
+enabled = false
 
 # Fancygotchi 2.x theme-manager plugin (parked off: your image uses the embedded theme engine above)
 # Affects: fancyserver, fancytools, tweak_view, loki_animation, christmas, hulk (theme manager that redraws the screen layout and faces, moving or covering what other UI plugins draw; also conflicts with the embedded Fancygotchi theme engine)
@@ -376,7 +375,7 @@ fancyserver = false
 # Affects: memtemp-plus, memtempV2, dashboard2, tweak_view (only one memory/CPU/temperature readout: they draw the same stats in the same screen area)
 [main.plugins.memtemp]
 
-enabled = true
+enabled = false
 scale = "fahrenheit"
 orientation = "vertical"
 
@@ -384,7 +383,7 @@ orientation = "vertical"
 # Affects: enable_deauth, instattack, probenpwn (manual deauth button in the web UI that triggers the same deauth attacks those plugins control)
 [main.plugins.deauth]
 
-enabled = true
+enabled = false
 
 # PLUGINS · POWER / BATTERY
 # Only one battery plugin should be enabled at a time. pisugar3 stays on,
@@ -394,8 +393,7 @@ enabled = true
 # Affects: pisugar2, pisugarx, ups_lite, ups_hat_c, wavesharebattery, upslite_plugin_1_3, wittypi, pivoyager (only enable one UPS/battery plugin at a time: they fight over the I2C bus and the battery UI slot)
 [main.plugins.pisugar3]
 
-
-enabled = true
+enabled = false
 
 # UPS Lite battery
 # Affects: pisugar2, pisugar3, pisugarx, ups_hat_c, wavesharebattery, upslite_plugin_1_3, wittypi, pivoyager (only enable one UPS/battery plugin at a time: they fight over the I2C bus and the battery UI slot)
@@ -431,8 +429,7 @@ shutdown_delay = 45
 # Affects: paw-gps, net-pos, pwndroid, gps_more, gps-plus, gpsdeasy, gpsd, wardriver, wigle, webgpsmap, f0xtr0t (only one GPS/position source at a time: they share the GPS serial port, gpsd and the coordinate UI; this one reads the serial GPS on /dev/serial0, and wardriving, WiGLE and the map plugins need a position source)
 [main.plugins.gps]
 
-
-enabled = true
+enabled = false
 speed = 9600
 device = "/dev/serial0"
 
@@ -471,8 +468,7 @@ display_altitude = false
 # Affects: internet-connection, internet-conection, auto-update, wpa-sec, onlinehashcrack, wigle, paw-gps, pwndroid, bluetoothsniffer (provides the phone Bluetooth link and internet that the upload, update, notification and phone-GPS plugins need, and shares the Bluetooth adapter with the Bluetooth scanners)
 [main.plugins.bt-tether]
 
-
-enabled = true
+enabled = false
 devices.android-phone.enabled = false
 devices.android-phone.search_order = 1
 devices.android-phone.mac = ""
@@ -500,7 +496,6 @@ devices.ios-phone.priority = 999
 # wpa-sec.stanev.org
 # Affects: onlinehashcrack, ohcapi, pwncrack, banthex, hashie, display-password, crack_house, sorted_pwn, mycracked_pw, bt-tether (uploads handshakes over the bt-tether internet link and writes cracked potfiles that the password/potfile display plugins read)
 [main.plugins.wpa-sec]
-
 
 enabled = false
 api_key = ""
@@ -547,7 +542,6 @@ key = ""
 # ntfy push notifications
 # Affects: bt-tether (sends over the internet, so it only delivers while bt-tether or another internet link is up)
 [main.plugins.ntfy]
-
 
 enabled = false
 name = "pwnagotchi"
@@ -604,7 +598,6 @@ interval = 1
 # hannadiamond age plugin: shows age + "int" stats from epochs
 # Affects: agev2, exp, expv2, tweak_view, Fancygotchi (age/XP stats drawn on screen; age and agev2 show the same stats, so enable one age plugin)
 [main.plugins.age]
-
 
 enabled = false
 age_x_coord = 0
@@ -790,7 +783,6 @@ enabled = false
 # Affects: hashie, hashieclean, hashie-hcxpcapngtool, wpa-sec, onlinehashcrack, handshakes-dl, quickdic (deletes pcaps without a handshake or PMKID, so converters, uploaders and crackers never see those files)
 [main.plugins.aircrackonly]
 
-
 enabled = false
 face = "(>.<)"
 
@@ -894,7 +886,6 @@ whitelist = []
 # stock gps with fix status and breadcrumb trail (overlaps gps)
 # Affects: gps, paw-gps, net-pos, pwndroid, gps-plus, gpsdeasy, gpsd, wardriver, wigle, webgpsmap, f0xtr0t (only one GPS/position source at a time: they share the GPS serial port, gpsd and the coordinate UI; this one reads a serial GPS and draws fix status and a trail, and wardriving, WiGLE and the map plugins need a position source)
 [main.plugins.gps_more]
-
 
 enabled = false
 device = "/dev/ttyACM0"
@@ -1067,7 +1058,6 @@ enabled = false
 # Affects: bt-tether, discohash (posts over the internet from bt-tether, and discohash also posts results to a Discord webhook)
 [main.plugins.discord]
 
-
 enabled = false
 webhook_url = ""
 username = "pwnagotchi"
@@ -1129,7 +1119,6 @@ enabled = false
 # PiSugar 2 battery (overlaps pisugar3: enable only one battery plugin)
 # Affects: pisugar3, pisugarx, ups_lite, ups_hat_c, wavesharebattery, upslite_plugin_1_3, wittypi, pivoyager (only enable one UPS/battery plugin at a time: they fight over the I2C bus and the battery UI slot)
 [main.plugins.pisugar2]
-
 
 enabled = false
 shutdown = 5
