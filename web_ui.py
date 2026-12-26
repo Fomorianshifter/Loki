@@ -18,8 +18,8 @@ from urllib.parse import parse_qs
 
 try:
     import tomllib
-except ModuleNotFoundError:  # pragma: no cover - _load reports the Python 3.11 requirement
-    tomllib = None  # type: ignore[assignment]
+except ModuleNotFoundError:
+    tomllib = None
 
 _SECRET_NAMES = {"api_key", "password", "secret", "token"}
 
@@ -103,20 +103,14 @@ class ConfigWebUI:
     def __init__(self, config_path: str | Path, host: str = "127.0.0.1", port: int = 8080, shared_state: dict | None = None):
         self.config_path = Path(config_path)
         if not host or not host.strip():
-            # Empty address in config.toml means "use the loopback default"
-            # rather than failing web UI startup outright.
             host = "127.0.0.1"
         self.host = host
         self.port = port
         self.shared_state = shared_state if shared_state is not None else {}
 
         if host == "127.0.0.1":
-            # Strictly local-only access.
             self.client_network = ipaddress.ip_network("127.0.0.0/8")
         else:
-            # Pwnagotchi-style USB network: Loki is 10.0.0.2 and the
-            # connected computer is 10.0.0.1.  Anything else is rejected so
-            # the editor is never exposed to a public interface.
             try:
                 address = ipaddress.ip_address(host)
             except ValueError:
@@ -140,16 +134,23 @@ class ConfigWebUI:
             return tomllib.load(config_file)
 
     def _status_snapshot(self) -> dict:
-        """Build the JSON payload for ``GET /api/status`` from shared state."""
-        dragon = self.shared_state.get("loki_animation")
-        if isinstance(dragon, dict):
-            return {
-                "stage": dragon.get("stage", "unknown"),
-                "level": dragon.get("level", 0),
-                "xp": dragon.get("xp", 0),
-                "mood": dragon.get("mood", "unknown"),
-            }
-        return {"stage": "unknown", "level": 0, "xp": 0, "mood": "unknown"}
+        dragon = self.shared_state.get("loki_animation") or {}
+        system = self.shared_state.get("system") or {}
+        plugins = self.shared_state.get("plugins") or []
+        return {
+            "stage": dragon.get("stage", "unknown"),
+            "level": dragon.get("level", 0),
+            "xp": dragon.get("xp", 0),
+            "xp_next": dragon.get("xp_next", 100),
+            "mood": dragon.get("mood", "unknown"),
+            "hunger": dragon.get("hunger", 0),
+            "water": dragon.get("water", 0),
+            "cpu_temp": system.get("cpu_temp"),
+            "cpu_load": system.get("cpu_load"),
+            "ram": system.get("ram"),
+            "ram_pct": system.get("ram_pct"),
+            "plugins": plugins,
+        }
 
     def _save(self, data: dict) -> None:
         fd, temporary_path = tempfile.mkstemp(
@@ -194,7 +195,6 @@ class ConfigWebUI:
 {notice}<form method="post"><input type="hidden" name="csrf_token" value="{self.csrf_token}"><input type="hidden" name="_snapshot" value="{html.escape(snapshot, quote=True)}"><table>{''.join(rows)}</table><p><button type="submit">Save configuration</button></p></form></body></html>"""
 
     def _handler(self):
-        # Capture the parent instance so the inner Handler class can access it safely
         server_instance = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -211,8 +211,6 @@ class ConfigWebUI:
                     return
 
                 if self.path == "/api/status":
-                    import json
-
                     self.send_response(HTTPStatus.OK)
                     self.send_header("Content-Type", "application/json")
                     self.end_headers()
@@ -289,9 +287,6 @@ class ConfigWebUI:
         except OSError:
             if self.host == "127.0.0.1":
                 raise
-            # The configured USB-network address is not assigned to any local
-            # interface (usb0 down or not configured yet).  Fall back to
-            # loopback so the UI is still reachable on the device itself.
             self.client_network = ipaddress.ip_network("127.0.0.0/8")
             _logger.warning(
                 "Web UI address %s unavailable; falling back to 127.0.0.1:%d",

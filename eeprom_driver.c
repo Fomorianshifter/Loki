@@ -1,6 +1,6 @@
 /**
  * EEPROM Driver Implementation for FT24C02A
- * Orange Pi Zero 2W - I2C0 Interface
+ * Raspberry Pi Zero 2W - I2C0 Interface
  */
 
 #include "eeprom_driver.h"

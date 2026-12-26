@@ -105,7 +105,7 @@ Loki/
 
 ### Step 3: Build
 ```powershell
-cd C:\Users\nlane\Desktop\Loki
+cd C:\Loki
 .\build.ps1 -Mode debug
 ```
 

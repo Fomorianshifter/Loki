@@ -13,14 +13,10 @@ import threading
 import time
 from pathlib import Path
 
-# ---------------------------------------------------------------------------
 # Valid interaction names
-# ---------------------------------------------------------------------------
 VALID_INTERACTIONS = frozenset({"care", "talk", "play", "feed", "rest"})
 
-# ---------------------------------------------------------------------------
 # Defaults (used when config values are absent)
-# ---------------------------------------------------------------------------
 _DEFAULT_XP_THRESHOLDS = {"hatchling": 5, "juvenile": 25, "adult": 75}
 _DEFAULT_XP_PER_INTERACTION = {"care": 2, "talk": 1, "play": 2, "feed": 1, "rest": 1}
 _DEFAULT_MOOD_DELTA = {"care": 5, "talk": 3, "play": 6, "feed": 4, "rest": 2}
@@ -40,9 +36,7 @@ _STAGE_TITLES = {
 }
 
 
-# ---------------------------------------------------------------------------
 # DragonConfig: wraps the [dragon] section of config.toml
-# ---------------------------------------------------------------------------
 class DragonConfig:
     """Parses and exposes values from the ``[dragon]`` config section.
 
@@ -108,9 +102,7 @@ class DragonConfig:
         self.enabled: bool = bool(cfg.get("enabled", True))
 
 
-# ---------------------------------------------------------------------------
 # DragonState: persistent data container
-# ---------------------------------------------------------------------------
 class DragonState:
     """Holds Loki's current stats.  Config thresholds are applied at load time
     via :meth:`configure` so the persisted JSON stays config-agnostic.
@@ -142,9 +134,7 @@ class DragonState:
         self._mood_delta = dict(_DEFAULT_MOOD_DELTA)
         self._decay = dict(_DEFAULT_DECAY)
 
-    # ------------------------------------------------------------------
     # Config injection
-    # ------------------------------------------------------------------
     def configure(self, cfg: DragonConfig) -> None:
         """Apply config thresholds without altering persisted fields."""
         self._thresholds = dict(cfg.thresholds)
@@ -158,9 +148,7 @@ class DragonState:
             "decay_mood_per_hour": cfg.decay_mood_per_hour,
         }
 
-    # ------------------------------------------------------------------
     # Computed properties
-    # ------------------------------------------------------------------
     @property
     def level(self) -> int:
         """0 = egg, 1 = hatchling, 2 = juvenile, 3 = adult."""
@@ -197,9 +185,7 @@ class DragonState:
             return "sleepy"
         return "grumpy"
 
-    # ------------------------------------------------------------------
     # Mutations
-    # ------------------------------------------------------------------
     def apply_time_decay(self, now: float | None = None) -> None:
         """Reduce needs when Loki has been left alone.  Safe to call with
         ``last_updated == 0`` (first-run guard)."""
@@ -252,9 +238,7 @@ class DragonState:
             "mood": self.mood_name,
         }
 
-    # ------------------------------------------------------------------
     # Serialisation
-    # ------------------------------------------------------------------
     def to_dict(self) -> dict:
         return {k: getattr(self, k) for k in self.FIELDS}
 
@@ -263,9 +247,7 @@ class DragonState:
         return cls(**{k: data[k] for k in cls.FIELDS if k in data})
 
 
-# ---------------------------------------------------------------------------
 # DragonStateStore: atomic JSON persistence
-# ---------------------------------------------------------------------------
 class DragonStateStore:
     """Reads and writes :class:`DragonState` as JSON without requiring a DB.
 

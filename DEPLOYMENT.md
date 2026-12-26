@@ -402,13 +402,12 @@ For production, you want Loki to run automatically on Raspberry Pi boot:
 
 ### Using systemd Service
 
-This is the recommended approach for both Orange Pi and Raspberry Pi.
+This is the recommended approach for Raspberry Pi Zero 2W.
 
 #### Platform-specific defaults
 
 | Platform | Default user | Home directory | Binary destination |
 |---|---|---|---|
-| Orange Pi (Armbian) | `orangepi` | `/home/orangepi` | `/usr/local/bin/loki_app` |
 | Raspberry Pi OS | `pi` | `/home/pi` | `/usr/local/bin/loki_app` |
 
 Replace `USER` and `HOMEDIR` in the examples below with the values that match your board.
@@ -490,37 +489,6 @@ sudo journalctl -u loki.service --since "2026-01-01 00:00:00" --until "2026-01-0
 
 #### Platform-specific permissions
 
-**Orange Pi (Armbian)**
-
-Armbian creates `gpio`, `spi`, and `i2c` groups automatically. Add your user to them so the service can access hardware without `sudo`:
-
-```bash
-# Add the service user to hardware groups
-sudo usermod -aG gpio,spi,i2c orangepi
-
-# Verify membership (log out and back in, or reboot)
-groups orangepi
-# Expected output includes: gpio spi i2c
-```
-
-If the groups do not exist yet, create them and add udev rules:
-
-```bash
-# Create groups (if missing)
-sudo groupadd --system gpio
-sudo groupadd --system spi
-sudo groupadd --system i2c
-
-# Create a udev rule to apply group ownership on boot
-echo 'SUBSYSTEM=="gpio", GROUP="gpio", MODE="0660"' | sudo tee /etc/udev/rules.d/60-gpio.rules
-echo 'SUBSYSTEM=="spidev", GROUP="spi", MODE="0660"' | sudo tee /etc/udev/rules.d/60-spi.rules
-echo 'SUBSYSTEM=="i2c-dev", GROUP="i2c", MODE="0660"' | sudo tee /etc/udev/rules.d/60-i2c.rules
-
-sudo udevadm control --reload-rules
-sudo udevadm trigger
-sudo usermod -aG gpio,spi,i2c orangepi
-```
-
 **Raspberry Pi OS**
 
 Raspberry Pi OS already includes the `gpio`, `spi`, and `i2c` groups. Enable the interfaces via `raspi-config` first:
@@ -581,7 +549,6 @@ The service user does not have access to the hardware devices.
 ls -la /dev/spidev* /dev/i2c-* /dev/gpiochip*
 
 # Add the user to the required groups (see platform notes above)
-sudo usermod -aG gpio,spi,i2c orangepi   # Orange Pi
 sudo usermod -aG gpio,spi,i2c pi          # Raspberry Pi
 
 # Reload udev rules and trigger device permissions
@@ -879,18 +846,18 @@ Web UI started on port 8080
 #### Step 1 — Set the device hostname
 
 ```bash
-# On the Orange Pi
+# On the Raspberry Pi
 sudo hostnamectl set-hostname loki
 # Or edit directly:
 echo "loki" | sudo tee /etc/hostname
-sudo sed -i 's/orange-pi/loki/g' /etc/hosts
+sudo sed -i 's/raspberrypi/loki/g' /etc/hosts
 sudo reboot
 ```
 
 #### Step 2 — Install and enable Avahi (mDNS)
 
 ```bash
-# On the Orange Pi
+# On the Raspberry Pi
 sudo apt-get update
 sudo apt-get install -y avahi-daemon
 sudo systemctl enable avahi-daemon

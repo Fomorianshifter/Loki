@@ -53,7 +53,7 @@ If SSH fails:
 
 ```powershell
 # Navigate to project directory
-cd C:\Users\nlane\Desktop\Loki
+cd C:\Loki
 
 # Debug build (with logging and debugging symbols)
 .\build.ps1 -Mode debug
@@ -68,7 +68,7 @@ cd C:\Users\nlane\Desktop\Loki
 ### Using CMD.exe (Alternative)
 
 ```batch
-cd C:\Users\nlane\Desktop\Loki
+cd C:\Loki
 
 REM Debug build
 build.bat debug

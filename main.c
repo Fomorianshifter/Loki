@@ -1,6 +1,6 @@
 /**
  * @file main.c
- * @brief Loki - Orange Pi Zero 2W Interactive Display System
+ * @brief Loki - Raspberry Pi Zero 2W Interactive Display System
  * 
  * Main entry point and example usage of the Loki board system.
  * Demonstrates hardware initialization, device testing, and communication.
@@ -161,7 +161,7 @@ int main(int argc, char *argv[])
 {
     /* Print banner */
     fprintf(stdout, "╔════════════════════════════════════════════════════╗\n");
-    fprintf(stdout, "║        Loki - Orange Pi Zero 2W Display System    ║\n");
+    fprintf(stdout, "║        Loki - Raspberry Pi Zero 2W Display System ║\n");
     fprintf(stdout, "║         Powered by Flipper Zero Integration       ║\n");
     fprintf(stdout, "╚════════════════════════════════════════════════════╝\n\n");
 

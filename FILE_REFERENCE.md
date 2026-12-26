@@ -330,16 +330,6 @@ Cross-compilation setup:
 - Future enhancement recommendations
 - Code review checklist
 
-### [.github/copilot-instructions.md](.github/copilot-instructions.md)
-**Setup Checklist and Project Status**
-- Verification checklist of completed components
-- HAL driver status (GPIO, SPI, I2C, UART, PWM)
-- Device driver status (TFT, SD, Flash, EEPROM, Flipper)
-- Core system files status
-- Next steps and optional enhancements
-- Build and run instructions
-- Project status summary
-
 ---
 
 ## Summary Statistics

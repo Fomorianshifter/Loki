@@ -154,7 +154,7 @@ class TestConfigWebUI(unittest.TestCase):
                     dashboard = response.read().decode()
                 with urlopen(f"http://127.0.0.1:{port}/config") as response:
                     config_page = response.read().decode()
-                self.assertIn("LOKI // NODE_ACTIVE", dashboard)
+                self.assertIn("<title>Loki</title>", dashboard)
                 self.assertIn("/api/status", dashboard)
                 self.assertIn('href="/config"', dashboard)
                 self.assertIn("Loki configuration", config_page)

@@ -1,6 +1,6 @@
 /**
  * SD Card Driver Implementation for push-pull 6-pin module
- * Orange Pi Zero 2W - SPI1 Interface
+ * Raspberry Pi Zero 2W - SPI1 Interface
  */
 
 #include "sdcard_driver.h"

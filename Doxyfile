@@ -1,7 +1,7 @@
 # Doxyfile for Loki Project
 # Generate documentation with: doxygen Doxyfile
 
-PROJECT_NAME           = "Loki - Orange Pi Zero 2W Interactive System"
+PROJECT_NAME           = "Loki - Raspberry Pi Zero 2W Interactive System"
 PROJECT_NUMBER         = 1.0
 PROJECT_BRIEF          = "Hardware abstraction layer and device drivers for embedded display system"
 

@@ -90,12 +90,12 @@ This guide provides detailed instructions for setting up and running the Loki ap
 2. **Access the Raspberry Pi via SSH**  
    - Open a terminal and run:  
      ```bash  
-     ssh orangepi@<Orange_Pi_IP_Address>  
+     ssh pi@<Raspberry_Pi_IP_Address>  
      ```  
 3. **Deploy the Application**  
    - Transfer the built application to the Raspberry Pi:
      ```bash  
-     scp ./loki orangepi@<Orange_Pi_IP_Address>:/path/to/deploy/  
+     scp ./loki pi@<Raspberry_Pi_IP_Address>:/path/to/deploy/  
      ```  
 
 ---
