@@ -1,6 +1,6 @@
 /**
  * Flipper Zero UART Communication Driver Implementation
- * Orange Pi Zero 2W - UART1 Interface
+ * Raspberry Pi Zero 2W - UART1 Interface
  */
 
 #include "flipper_uart.h"

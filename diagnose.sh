@@ -1,10 +1,10 @@
 #!/bin/bash
 
-# diagnose.sh - Diagnostic script for Orange Pi
+# diagnose.sh - Diagnostic script for Raspberry Pi Zero 2W
 
 # Log file location
 timestamp=$(date +'%Y-%m-%d %H:%M:%S')
-logfile="/var/log/orange_pi_diagnostics.log"
+logfile="/var/log/loki_diagnostics.log"
 echo "Diagnostics started at $timestamp" >> $logfile
 
 ### Function to check CPU
