@@ -10,7 +10,44 @@ confd = "/etc/loki/conf.d/"
 runtime_root = "/etc/loki"
 state_dir = "/var/lib/loki"
 log_dir = "/var/log/loki"
-custom_plugin_repos = []
+# Repositories fetched by 'pwnagotchi plugins update' (every URL below was checked: HTTP 200 + valid zip).
+# One dead URL aborts the whole update, so only verified archives are listed.
+custom_plugin_repos = [
+    "https://github.com/evilsocket/pwnagotchi-plugins-contrib/archive/master.zip",
+    "https://github.com/jayofelony/pwnagotchi-torch-plugins/archive/main.zip",
+    "https://github.com/Sniffleupagus/pwnagotchi_plugins/archive/main.zip",
+    "https://github.com/NeonLightning/pwny/archive/main.zip",
+    "https://github.com/wpa-2/Pwnagotchi-Plugins/archive/main.zip",
+    "https://github.com/dadav/pwnagotchi-custom-plugins/archive/master.zip",
+    "https://github.com/itsdarklikehell-interactive/pwnagotchi-plugins/archive/master.zip",
+    "https://github.com/V0r-T3x/Fancygotchi/archive/main.zip",
+    "https://github.com/V0r-T3x/pwnagotchi_plugins/archive/main.zip",
+    "https://github.com/nullm0ose/pwnagotchi-plugin-pisugar3/archive/main.zip",
+    "https://github.com/tisboyo/pwnagotchi-pisugar2-plugin/archive/master.zip",
+    "https://github.com/marbasec/UPSLite_Plugin_1_3/archive/main.zip",
+    "https://github.com/pokermaster1/waveshareupsbattery/archive/main.zip",
+    "https://github.com/cyberartemio/wardriver-pwnagotchi-plugin/archive/main.zip",
+    "https://github.com/cyberartemio/wof-pwnagotchi-plugin/archive/main.zip",
+    "https://github.com/hannadiamond/pwnagotchi-plugins/archive/main.zip",
+    "https://github.com/Kaska89/pwnagotchi-EXPv2-plugin/archive/main.zip",
+    "https://github.com/GaelicThunder/Experience-Plugin-Pwnagotchi/archive/master.zip",
+    "https://github.com/AlienMajik/pwnagotchi_plugins/archive/main.zip",
+    "https://github.com/crahan/pwnagotchi-plugins/archive/main.zip",
+    "https://github.com/unitMeasure/pwn-plugins/archive/main.zip",
+    "https://github.com/Teraskull/pwnagotchi-community-plugins/archive/master.zip",
+    "https://github.com/c-nagy/pwnagotchi-display-password-plugin/archive/master.zip",
+    "https://github.com/PwnPeter/pwnagotchi-plugins/archive/master.zip",
+    "https://github.com/SilenTree12th/pwnagotchi_plugins/archive/main.zip",
+    "https://github.com/flamebarke/DiscoHash/archive/main.zip",
+    "https://github.com/V0r-T3x/pwnagotchi_LCD_colorized_darkmode/archive/main.zip",
+    "https://github.com/adi170-alt/pwnagotchi-banthex-upload/archive/main.zip",
+    "https://github.com/sixt0o/f0xtr0t/archive/main.zip",
+    "https://github.com/Deus73/pwnagotchi-plugins/archive/main.zip",
+    "https://github.com/wsvdmeer/pwnagotchi-plugins/archive/main.zip",
+    "https://github.com/xfox64x/pwnagotchi_plugins/archive/master.zip",
+    "https://github.com/Terminatoror/pwncrack-addons/archive/main.zip",
+    "https://gitlab.com/sn0wflake/pwnagotchi-pwnmenu-plugin/-/archive/main/pwnagotchi-pwnmenu-plugin-main.zip",
+]
 custom_plugins = "/usr/local/share/pwnagotchi/custom-plugins/"
 wordlist = "/home/loki/wordlists/my_custom_wordlist.txt"
 
@@ -36,8 +73,10 @@ country = "US"
 enabled = true
 autodiscover = true
 directory = "/opt/loki/plugins/"
+# Affects: status, telemetry (startup list: these plugins launch first, so disabling status or telemetry here stops them even if their own enabled = true)
 startup = ["status", "telemetry"]
 
+# Affects: loki_animation, plugins.display, wpa-sec, onlinehashcrack, hashie, crack_house, sorted_pwn, mycracked_pw (shows cracked passwords from potfiles on the screen loki_animation and plugins.display draw to; potfiles come from the upload and crack plugins)
 [main.plugins.display-password]
 enabled = true
 
@@ -50,21 +89,25 @@ binary_extension = ".so"
 wasm_enabled = false
 shell_enabled = false
 
+# Affects: loaders, auto-update, loki_animation, display-password (allow_unsigned and sandbox decide which plugins the loaders may start, including updated or downloaded ones)
 [main.plugins.security]
 allow_unsigned = true
 allow_network_plugins = true
 sandbox = "restricted"
 
+# Affects: telemetry, loki_animation (startup plugin that reports status; telemetry publishes the same state on its own interval)
 [main.plugins.status]
 enabled = true
 refresh_interval = 5
 
+# Affects: status, auto-update (publishes status on publish_interval; status refreshes the same data, and telemetry needs the network that auto-update also uses)
 [main.plugins.telemetry]
 enabled = true
 publish_interval = 30
 endpoint = ""
 api_key = ""
 
+# Affects: security, bt-tether, fix_services, auto_backup (updates Loki and its plugins over the network; security.allow_network_plugins governs network plugins, and an update can restart services)
 [main.plugins.auto-update]
 enabled = true
 interval_days = 7
@@ -114,9 +157,11 @@ width = 480
 height = 320
 fps = 10
 
+# Affects: display, display-password, ui.display, dragon.animation (draws dragon frames through the plugins.display framebuffer, sized by dragon.animation, on the same screen display-password draws to)
 [plugins.loki_animation]
 enabled = true
 
+# Affects: loki_animation, display-password, ui.display (framebuffer and pixel format loki_animation renders to; ui.display sets the same ILI9486 480x320 panel)
 [plugins.display]
 pixel_format = "RGB565"
 framebuffer_path = "/dev/fb1"
@@ -223,3 +268,962 @@ TFT_CS = "SPI0_CS0"
 SD_CS = "SPI1_CS0"
 FLASH_CS = "SPI2_CS0"
 PWM_TFT_BACKLIGHT = "GPIO_TFT_BL"
+
+# Pwnagotchi plugin catalog imported from the rebuilt Pi config.toml.
+# Unused plugins are parked at enabled = false, exactly as in the Pi config.
+# '# Affects:' lines name the other plugins a plugin interacts with when enabled.
+# display-password and auto-update are Loki's own tables above, so they are not repeated here.
+
+# edit this config from the web UI
+# Affects: fancyserver, logtail, webgpsmap, handshakes-dl, sorted_pwn, terminal2, webssh (shares the web UI on port 8080; saving config here can enable or disable any other plugin)
+[main.plugins.webcfg]
+
+enabled = true
+
+# records per-session stats
+[main.plugins.session-stats]
+
+enabled = true
+save_directory = "/var/tmp/pwnagotchi/sessions/"
+
+# PwnGRID peer network
+[main.plugins.grid]
+
+enabled = true
+report = true
+exclude = [ "YourHomeNetworkHere" ]
+
+# view the log from the web UI
+# Affects: webcfg, fancyserver, terminal2, webssh (adds a log page to the web UI next to the other web UI plugins)
+[main.plugins.logtail]
+
+enabled = false
+max-lines = 10000
+
+# Pi ACT LED patterns
+[main.plugins.led]
+
+enabled = true
+led = 0
+delay = 200
+patterns.loaded = "oo  oo  oo oo  oo  oo  oo"
+patterns.updating = "oo  oo  oo oo  oo  oo  oo"
+patterns.unread_inbox = "oo  oo  oo oo  oo  oo  oo"
+patterns.ready = "oo  oo  oo oo  oo  oo  oo"
+patterns.ai_ready = "oo  oo  oo oo  oo  oo  oo"
+patterns.ai_training_start = "oo  oo  oo oo  oo  oo  oo"
+patterns.ai_best_reward = "oo  oo  oo oo  oo  oo  oo"
+patterns.ai_worst_reward = "oo  oo  oo oo  oo  oo  oo"
+patterns.bored = "oo  oo  oo oo  oo  oo  oo"
+patterns.sad = "oo  oo  oo oo  oo  oo  oo"
+patterns.excited = "oo  oo  oo oo  oo  oo  oo"
+patterns.lonely = "oo  oo  oo oo  oo  oo  oo"
+patterns.rebooting = "oo  oo  oo oo  oo  oo  oo"
+patterns.wait = "oo  oo  oo oo  oo  oo  oo"
+patterns.sleep = "oo  oo  oo oo  oo  oo  oo"
+patterns.wifi_update = "oo  oo  oo oo  oo  oo  oo"
+patterns.association = "oo  oo  oo oo  oo  oo  oo"
+patterns.deauthentication = "oo  oo  oo oo  oo  oo  oo"
+patterns.handshake = "oo  oo  oo oo  oo  oo  oo"
+patterns.epoch = "oo  oo  oo oo  oo  oo  oo"
+patterns.peer_detected = "oo  oo  oo oo  oo  oo  oo"
+patterns.peer_lost = "oo  oo  oo oo  oo  oo  oo"
+
+# hardware GPIO buttons
+# Affects: gpio_shutdown, buttonshim (hardware buttons share GPIO pins; two button plugins on the same pin fire together)
+[main.plugins.gpio_buttons]
+
+enabled = false
+
+# Jayofelony 2.x service fixer (parked: not in your original)
+# Affects: auto-update, watchdog, fix_brcmf_plugin (restarts Pwnagotchi services, which can interrupt an update or a watchdog/driver recovery restart)
+[main.plugins.fix_services]
+
+enabled = false  # parked off
+
+# scheduled backups (parked)
+# Affects: git_backup, gdrivesync, auto-update (scheduled backups copy the same config and handshake files as the other backup plugins)
+[main.plugins.auto_backup]
+
+enabled = false  # parked off
+backup_location = "/etc/pwnagotchi/backups"
+
+# PLUGINS · DISPLAY / FANCYGOTCHI
+
+# Fancygotchi FancyMenu / control server
+# Affects: Fancygotchi, fancytools, pwnmenu, webcfg (Fancygotchi control server on localhost:3699 that can toggle other plugins and drives the Fancygotchi menu)
+[main.plugins.fancyserver]
+
+
+enabled = true
+
+# Fancygotchi helper tools
+# Affects: Fancygotchi, fancyserver (Fancygotchi helper tools that work with the Fancygotchi theme and its fancyserver control server)
+[main.plugins.fancytools]
+
+enabled = true
+
+# Fancygotchi 2.x theme-manager plugin (parked off: your image uses the embedded theme engine above)
+# Affects: fancyserver, fancytools, tweak_view, loki_animation, christmas, hulk (theme manager that redraws the screen layout and faces, moving or covering what other UI plugins draw; also conflicts with the embedded Fancygotchi theme engine)
+[main.plugins.Fancygotchi]
+
+enabled = false  # parked off; conflicts with embedded theme engine if both run
+rotation = 0  # 0/180 horizontal, 90/270 vertical
+theme = "cyber"  # same theme as fancygotchi.theme
+fancyserver = false
+
+# CPU temperature / memory / CPU load on screen
+# Affects: memtemp-plus, memtempV2, dashboard2, tweak_view (only one memory/CPU/temperature readout: they draw the same stats in the same screen area)
+[main.plugins.memtemp]
+
+enabled = true
+scale = "fahrenheit"
+orientation = "vertical"
+
+# manual deauth button in the web UI
+# Affects: enable_deauth, instattack, probenpwn (manual deauth button in the web UI that triggers the same deauth attacks those plugins control)
+[main.plugins.deauth]
+
+enabled = true
+
+# PLUGINS · POWER / BATTERY
+# Only one battery plugin should be enabled at a time. pisugar3 stays on,
+# as in your config; the others are kept present and off.
+
+# PiSugar 3 battery (your active battery plugin)
+# Affects: pisugar2, pisugarx, ups_lite, ups_hat_c, wavesharebattery, upslite_plugin_1_3, wittypi, pivoyager (only enable one UPS/battery plugin at a time: they fight over the I2C bus and the battery UI slot)
+[main.plugins.pisugar3]
+
+
+enabled = true
+
+# UPS Lite battery
+# Affects: pisugar2, pisugar3, pisugarx, ups_hat_c, wavesharebattery, upslite_plugin_1_3, wittypi, pivoyager (only enable one UPS/battery plugin at a time: they fight over the I2C bus and the battery UI slot)
+[main.plugins.ups_lite]
+
+enabled = false
+shutdown = 2
+
+# UPS HAT (C) battery
+# Affects: pisugar2, pisugar3, pisugarx, ups_lite, wavesharebattery, upslite_plugin_1_3, wittypi, pivoyager (only enable one UPS/battery plugin at a time: they fight over the I2C bus and the battery UI slot)
+[main.plugins.ups_hat_c]
+
+enabled = false
+label_on = true  # show BAT label
+shutdown = 5  # shutdown at battery %
+
+# PiSugar 2/3 unified plugin (parked: overlaps pisugar3)
+# Affects: pisugar2, pisugar3, ups_lite, ups_hat_c, wavesharebattery, upslite_plugin_1_3, wittypi, pivoyager (only enable one UPS/battery plugin at a time: they fight over the I2C bus and the battery UI slot)
+[main.plugins.pisugarx]
+
+enabled = false  # parked off
+rotation = false
+default_display = "percentage"
+lowpower_shutdown = true
+lowpower_shutdown_level = 10
+shutdown_delay = 45
+
+# PLUGINS · GPS / POSITION
+# gps stays on, as in your config. paw-gps, net-pos and pwndroid are
+# alternative position sources and stay off.
+
+# serial GPS
+# Affects: paw-gps, net-pos, pwndroid, gps_more, gps-plus, gpsdeasy, gpsd, wardriver, wigle, webgpsmap, f0xtr0t (only one GPS/position source at a time: they share the GPS serial port, gpsd and the coordinate UI; this one reads the serial GPS on /dev/serial0, and wardriving, WiGLE and the map plugins need a position source)
+[main.plugins.gps]
+
+
+enabled = true
+speed = 9600
+device = "/dev/serial0"
+
+# phone GPS via PAW server
+# Affects: gps, net-pos, pwndroid, gps_more, gps-plus, gpsdeasy, gpsd, wardriver, wigle, webgpsmap, f0xtr0t (only one GPS/position source at a time: they share the GPS serial port, gpsd and the coordinate UI; this one uses the phone's PAW GPS server, and wardriving, WiGLE and the map plugins need a position source)
+[main.plugins.paw-gps]
+
+enabled = false
+ip = "192.168.44.1:8080"
+
+# Mozilla location service
+# Affects: gps, paw-gps, pwndroid, gps_more, gps-plus, gpsdeasy, gpsd, wardriver, wigle, webgpsmap, f0xtr0t (only one GPS/position source at a time: they share the GPS serial port, gpsd and the coordinate UI; this one uses Mozilla location instead of a GPS receiver, and wardriving, WiGLE and the map plugins need a position source)
+[main.plugins.net-pos]
+
+enabled = false
+api_key = "test"
+
+# map of located handshakes in the web UI
+# Affects: gps, paw-gps, gpsd, f0xtr0t, wardriver, webcfg, fancyserver (web UI map needs a GPS source and adds a web UI page next to the other web UI plugins)
+[main.plugins.webgpsmap]
+
+enabled = false
+
+# Android phone GPS (parked)
+# Affects: gps, paw-gps, net-pos, gps_more, gps-plus, gpsdeasy, gpsd, wardriver, wigle, webgpsmap, f0xtr0t (only one GPS/position source at a time: they share the GPS serial port, gpsd and the coordinate UI; this one uses an Android phone's GPS, and wardriving, WiGLE and the map plugins need a position source)
+[main.plugins.pwndroid]
+
+enabled = false  # parked off
+gateway = ""
+display = false
+display_altitude = false
+
+# PLUGINS · CONNECTIVITY
+
+# Bluetooth tethering (on, but both phone profiles below are off, as in your config)
+# Affects: internet-connection, internet-conection, auto-update, wpa-sec, onlinehashcrack, wigle, paw-gps, pwndroid, bluetoothsniffer (provides the phone Bluetooth link and internet that the upload, update, notification and phone-GPS plugins need, and shares the Bluetooth adapter with the Bluetooth scanners)
+[main.plugins.bt-tether]
+
+
+enabled = true
+devices.android-phone.enabled = false
+devices.android-phone.search_order = 1
+devices.android-phone.mac = ""
+devices.android-phone.ip = "192.168.44.44"
+devices.android-phone.netmask = 24
+devices.android-phone.interval = 1
+devices.android-phone.scantime = 10
+devices.android-phone.max_tries = 10
+devices.android-phone.share_internet = false
+devices.android-phone.priority = 1
+devices.ios-phone.enabled = false
+devices.ios-phone.search_order = 2
+devices.ios-phone.mac = ""
+devices.ios-phone.ip = "172.20.10.6"
+devices.ios-phone.netmask = 24
+devices.ios-phone.interval = 5
+devices.ios-phone.scantime = 20
+devices.ios-phone.max_tries = 0
+devices.ios-phone.share_internet = false
+devices.ios-phone.priority = 999
+
+# PLUGINS · HANDSHAKE UPLOAD / CRACKING SERVICES
+# All off, as in your config. Add your own keys before enabling any of them.
+
+# wpa-sec.stanev.org
+# Affects: onlinehashcrack, ohcapi, pwncrack, banthex, hashie, display-password, crack_house, sorted_pwn, mycracked_pw, bt-tether (uploads handshakes over the bt-tether internet link and writes cracked potfiles that the password/potfile display plugins read)
+[main.plugins.wpa-sec]
+
+
+enabled = false
+api_key = ""
+api_url = "https://wpa-sec.stanev.org"
+download_results = false
+download_interval = 3600
+whitelist = []
+
+# onlinehashcrack.com
+# Affects: wpa-sec, ohcapi, pwncrack, banthex, hashie, display-password, crack_house, sorted_pwn, mycracked_pw, bt-tether (uploads handshakes over the bt-tether internet link and writes cracked potfiles that the password/potfile display plugins read)
+[main.plugins.onlinehashcrack]
+
+enabled = false
+email = ""
+dashboard = ""
+single_files = false
+whitelist = []
+
+# WiGLE upload
+# Affects: gps, paw-gps, gpsd, wardriver, webgpsmap, bt-tether (WiGLE upload needs located networks from a GPS source and internet from bt-tether; wardriver has its own WiGLE upload)
+[main.plugins.wigle]
+
+enabled = false
+api_key = ""
+whitelist = []
+donate = true
+
+# OnlineHashCrack API (parked)
+# Affects: wpa-sec, onlinehashcrack, pwncrack, banthex, hashie, display-password, crack_house, sorted_pwn, mycracked_pw, bt-tether (uploads handshakes over the bt-tether internet link and writes cracked potfiles that the password/potfile display plugins read)
+[main.plugins.ohcapi]
+
+enabled = false  # parked off
+api_key = ""
+
+# pwncrack.org (parked)
+# Affects: wpa-sec, onlinehashcrack, ohcapi, banthex, hashie, display-password, crack_house, sorted_pwn, mycracked_pw, bt-tether (uploads handshakes over the bt-tether internet link and writes cracked potfiles that the password/potfile display plugins read)
+[main.plugins.pwncrack]
+
+enabled = false  # parked off
+key = ""
+
+# PLUGINS · NOTIFICATIONS / SYNC
+
+# ntfy push notifications
+# Affects: bt-tether (sends over the internet, so it only delivers while bt-tether or another internet link is up)
+[main.plugins.ntfy]
+
+
+enabled = false
+name = "pwnagotchi"
+serverlink = ""
+token = ""
+priority = "3"
+icon = "https://files.catbox.moe/1toze0.jpg"
+on_internet_available_enabled = true
+on_internet_available_title = ""
+on_internet_available_msg = ""
+on_internet_available_tags = ""
+on_handshake_enabled = true
+on_handshake_title = ""
+on_handshake_msg = ""
+on_handshake_tags = ""
+on_peer_detected_enabled = true
+on_peer_detected_title = ""
+on_peer_detected_msg = ""
+on_peer_detected_tags = ""
+on_peer_lost_enabled = true
+on_peer_lost_title = ""
+on_peer_lost_msg = ""
+on_peer_lost_tags = ""
+
+# post updates to Mastodon
+# Affects: bt-tether (sends over the internet, so it only delivers while bt-tether or another internet link is up)
+[main.plugins.mastodon]
+
+enabled = false
+instance_url = ""
+token = ""
+visibility = "unlisted"
+
+# Google Drive handshake sync (parked)
+# Affects: dropbox_ul, auto_backup, git_backup, wpa-sec, bt-tether (syncs handshake/backup files to Google Drive, overlapping the other backup and upload plugins and needing internet from bt-tether)
+[main.plugins.gdrivesync]
+
+enabled = false  # parked off
+backupfiles = [ "" ]
+backup_folder = "PwnagotchiBackups"
+interval = 1
+
+# ##########################################################################
+#  EXPANDED PLUGIN CATALOG  (every plugin below is parked at enabled = false)
+#  Sources: pwnagotchi.org/3rd-party-plugins, Jayofelony 2.x defaults and
+#  torch-plugins, evilsocket contrib, Sniffleupagus, and community repos.
+#  Option keys and defaults were checked against each plugin's source code
+#  or its published example config. Flip enabled = false to true to use one.
+#  Only enable ONE plugin per job where noted (e.g. one memtemp, one GPS).
+# ##########################################################################
+
+# CATALOG · XP / GAMIFICATION / UI POLISH
+
+# hannadiamond age plugin: shows age + "int" stats from epochs
+# Affects: agev2, exp, expv2, tweak_view, Fancygotchi (age/XP stats drawn on screen; age and agev2 show the same stats, so enable one age plugin)
+[main.plugins.age]
+
+
+enabled = false
+age_x_coord = 0
+age_y_coord = 32
+int_x_coord = 67
+int_y_coord = 32
+
+# Kaska89 age v2: age, strength, AP and deauth counters
+# Affects: age, exp, expv2, tweak_view, Fancygotchi (age/XP stats drawn on screen; age and agev2 show the same stats, so enable one age plugin)
+[main.plugins.agev2]
+
+enabled = false
+age_x_coord = 0
+age_y_coord = 56
+str_x_coord = 125
+str_y_coord = 56
+ap_x_coord = 0
+ap_y_coord = 68
+deauth_x_coord = 125
+deauth_y_coord = 68
+
+# GaelicThunder experience plugin: level + XP bar
+# Affects: expv2, age, agev2, tweak_view, Fancygotchi (level/XP bar drawn on screen; exp and expv2 use the same coordinates, so enable one exp plugin)
+[main.plugins.exp]
+
+enabled = false
+lvl_x_coord = 0
+lvl_y_coord = 81
+exp_x_coord = 38
+exp_y_coord = 81
+bar_symbols_count = 12
+
+# Kaska89 experience v2: adds strength
+# Affects: exp, age, agev2, tweak_view, Fancygotchi (level/XP bar drawn on screen; exp and expv2 use the same coordinates, so enable one exp plugin)
+[main.plugins.expv2]
+
+enabled = false
+lvl_x_coord = 0
+lvl_y_coord = 81
+exp_x_coord = 38
+exp_y_coord = 81
+str_x_coord = 67
+str_y_coord = 32
+bar_symbols_count = 12
+
+# date / time on screen
+# Affects: rtc-datetime, dashboard2, tweak_view (draws date/time on screen; rtc-datetime and dashboard2 draw their own clock)
+[main.plugins.clock]
+
+enabled = false
+date_format = "%d/%m/%y"
+time_format = "%H:%M"
+
+# date / time from the OS clock (NTP or hardware RTC)
+# Affects: clock, dashboard2, tweak_view (draws date/time on screen; clock and dashboard2 draw their own clock)
+[main.plugins.rtc-datetime]
+
+enabled = false
+position = [ 0, 92 ]
+format = "%H:%M %d-%m"
+
+# move / restyle UI elements through a JSON file
+# Affects: memtemp, clock, age, exp, display-password, loki_animation, Fancygotchi, dashboard2 (rewrites UI element positions and fonts, which moves whatever the other screen plugins draw)
+[main.plugins.tweak_view]
+
+enabled = false
+filename = "/etc/pwnagotchi/tweak_view.json"
+
+# full e-ink refresh every N updates (mainly for e-paper screens)
+[main.plugins.screen_refresh]
+
+enabled = false
+refresh_interval = 50
+
+# jayofelony torch plugin: internet status icon
+# Affects: internet-conection, dashboard2, bt-tether (shows internet status from the bt-tether link; internet-conection and dashboard2 draw their own internet status, so enable one)
+[main.plugins.internet-connection]
+
+enabled = false
+
+# NeonLightning internet status (note the spelling: that is the file name)
+# Affects: internet-connection, dashboard2, bt-tether (shows an internet status icon for the bt-tether link; internet-connection and dashboard2 draw their own, so enable one)
+[main.plugins.internet-conection]
+
+enabled = false
+
+# cycles the Pi's IP addresses on screen
+# Affects: display_version, more_uptime, clock, bt-tether, tweak_view (cycles IP addresses in the status area other screen plugins use)
+[main.plugins.IPDisplay]
+
+enabled = false
+position = "0, 82"
+delay_time = 2
+skip_devices = [ "lo" ]
+
+# shows the Pwnagotchi version next to the mode
+# Affects: more_uptime, IPDisplay, Fancygotchi (draws the version next to the mode/name text, where other status plugins draw)
+[main.plugins.display_version]
+
+enabled = false
+
+# The owner's own Loki dragon companion (from the Loki project).
+# It reads the [dragon] section below; parked off.
+# Affects: display-password, Fancygotchi, tweak_view, memtemp (dragon animation draws on the same display and can cover password and status text)
+[main.plugins.loki_animation]
+
+enabled = false
+style = "default"
+speed = 1.0
+
+# memory / CPU / temperature / frequency (overlaps memtemp: enable only one)
+# Affects: memtemp, memtempV2, dashboard2, tweak_view (only one memory/CPU/temperature readout: they draw the same stats in the same screen area)
+[main.plugins.memtemp-plus]
+
+enabled = false
+scale = "fahrenheit"
+fields = "mem,cpu,temp,freq"
+linespacing = 12
+position = "0,0"
+orientation = "vertical"
+
+# memtemp with more fields (overlaps memtemp: enable only one)
+# Affects: memtemp, memtemp-plus, dashboard2, tweak_view (only one memory/CPU/temperature readout: they draw the same stats in the same screen area)
+[main.plugins.memtempV2]
+
+enabled = false
+scale = "fahrenheit"
+fields = "mem,cpu,temp,freq,cpus"
+linespacing = 10
+position = "0,0"
+orientation = "vertical"
+
+# clock + deauth counter + memtemp + cracked counter + internet status
+# Affects: clock, rtc-datetime, memtemp, memtemp-plus, memtempV2, pivoyager, internet-connection, internet-conection, display-password (all-in-one dashboard that already draws clock, memtemp, battery, cracked count and internet status, duplicating those plugins)
+[main.plugins.dashboard2]
+
+enabled = false
+date_format = "%m/%d/%y"
+clock_x_pos = 121
+clock_y_pos = 114
+mem_x_pos = 274
+mem_y_pos = 22
+cpu_x_pos = 224
+cpu_y_pos = 22
+tmp_x_pos = 218
+tmp_y_pos = 60
+deauth_x_pos = 226
+deauth_y_pos = 134
+hand_x_pos = 282
+hand_y_pos = 134
+cracked_x_pos = 218
+cracked_y_pos = 170
+
+# popup menu to run scripts
+# Affects: fancyserver, Fancygotchi, gpio_buttons (on-screen popup menu that runs scripts and overlaps the Fancygotchi menu and button controls)
+[main.plugins.pwnmenu]
+
+enabled = false
+
+# uptime in days / hours
+# Affects: display_version, IPDisplay, tweak_view (shows uptime in the status area, and can override the uptime text)
+[main.plugins.more_uptime]
+
+enabled = false
+override = false
+position = "184,11"
+
+# Christmas countdown
+# Affects: hulk, Fancygotchi (replaces the face; hulk and the Fancygotchi theme also change faces, so enable one face mod)
+[main.plugins.christmas]
+
+enabled = false
+
+# Hulk mode faces
+# Affects: christmas, Fancygotchi (replaces the face; christmas and the Fancygotchi theme also change faces, so enable one face mod)
+[main.plugins.hulk]
+
+enabled = false
+
+# CATALOG · CRACKING / HANDSHAKE PIPELINES
+
+# keeps only pcaps that contain a handshake / PMKID
+# Affects: hashie, hashieclean, hashie-hcxpcapngtool, wpa-sec, onlinehashcrack, handshakes-dl, quickdic (deletes pcaps without a handshake or PMKID, so converters, uploaders and crackers never see those files)
+[main.plugins.aircrackonly]
+
+
+enabled = false
+face = "(>.<)"
+
+# converts pcaps to hashcat 22000 format
+# Affects: hashieclean, hashie-hcxpcapngtool, handshakes-dl-hashie, wpa-sec, onlinehashcrack, aircrackonly (converts pcaps to hashcat 22000 files; run only one hashie variant, and aircrackonly may delete pcaps before conversion)
+[main.plugins.hashie]
+
+enabled = false
+interval = 1
+
+# hashie plus cleanup of unusable pcaps
+# Affects: hashie, hashie-hcxpcapngtool, handshakes-dl-hashie, aircrackonly (hashie plus cleanup of unusable pcaps; run only one hashie variant, and its cleanup removes pcaps other handshake plugins expect)
+[main.plugins.hashieclean]
+
+enabled = false
+interval = 1
+
+# hashie using hcxpcapngtool (needed by handshakes-dl-hashie)
+# Affects: hashie, hashieclean, handshakes-dl-hashie (hashie conversion with hcxpcapngtool; run only one hashie variant, and handshakes-dl-hashie needs these converted files)
+[main.plugins.hashie-hcxpcapngtool]
+
+enabled = false
+interval = 1
+
+# quick dictionary check against captured handshakes
+# Affects: better_quickdic, display-password, crack_house, mycracked_pw, aircrackonly (local dictionary crack that writes potfile results the password displays read; enable only one quickdic)
+[main.plugins.quickdic]
+
+enabled = false
+face = "(·ω·)"
+wordlist_folder = "/etc/pwnagotchi/wordlists/passwords"
+
+# quickdic with uploadable wordlists
+# Affects: quickdic, display-password, crack_house, mycracked_pw, aircrackonly (quickdic with uploadable wordlists; enable only one quickdic, and its results feed the password displays)
+[main.plugins.better_quickdic]
+
+enabled = false
+face = "(·ω·)"
+wordlist_folder = "/home/pi/wordlists/"
+api = ""
+id = ""
+
+# download captured handshakes from the web UI
+# Affects: handshakes-dl-hashie, hashie, aircrackonly, webcfg, logtail (web UI download page for captured pcaps; overlaps the hashie download page and the other web UI routes)
+[main.plugins.handshakes-dl]
+
+enabled = false
+
+# download handshakes already converted to hashcat format
+# Affects: handshakes-dl, hashie-hcxpcapngtool, hashie (web UI download of hashcat-format handshakes; depends on hashie-hcxpcapngtool and overlaps the handshakes-dl page)
+[main.plugins.handshakes-dl-hashie]
+
+enabled = false
+
+# shows the closest cracked network
+# Affects: display-password, sorted_pwn, mycracked_pw, wpa-sec, onlinehashcrack, banthex, quickdic (reads the cracked potfiles written by the upload and crack plugins and draws the closest cracked network on screen)
+[main.plugins.crack_house]
+
+enabled = false
+orientation = "vertical"
+display_stats = true
+saving_path = "/root/handshakes/crackhouse.potfile"
+files = [
+    "/root/handshakes/wpa-sec.cracked.potfile",
+    "/root/handshakes/my.potfile",
+    "/root/handshakes/OnlineHashCrack.potfile",
+    "/root/handshakes/banthex.cracked.potfile",
+]
+
+# lists cracked passwords from potfiles in the web UI
+# Affects: crack_house, mycracked_pw, display-password, wpa-sec, onlinehashcrack, webcfg (lists cracked potfile passwords in the web UI, reading the same potfiles as the other password displays)
+[main.plugins.sorted_pwn]
+
+enabled = false
+
+# collects cracked passwords into QR codes and a wordlist
+# Affects: crack_house, sorted_pwn, display-password, wpa-sec, quickdic (collects cracked passwords from potfiles into QR codes and a wordlist, sharing those potfiles with the other password displays)
+[main.plugins.mycracked_pw]
+
+enabled = false
+
+# extracts / analyses hashes and posts results to Discord
+# Affects: hashie, hashieclean, discord, wpa-sec, bt-tether (extracts hashes like hashie does and posts results to a Discord webhook, which needs internet from bt-tether)
+[main.plugins.discohash]
+
+enabled = false
+webhook_url = ""
+
+# uploads handshakes to banthex.de
+# Affects: wpa-sec, onlinehashcrack, ohcapi, pwncrack, hashie, display-password, crack_house, sorted_pwn, mycracked_pw, bt-tether (uploads handshakes over the bt-tether internet link and writes cracked potfiles that the password/potfile display plugins read)
+[main.plugins.banthex]
+
+enabled = false
+api_key = ""
+api_url = "https://banthex.de/wpa/"
+download_results = false
+whitelist = []
+
+# CATALOG · WARDRIVING / GPS / RECON
+
+# stock gps with fix status and breadcrumb trail (overlaps gps)
+# Affects: gps, paw-gps, net-pos, pwndroid, gps-plus, gpsdeasy, gpsd, wardriver, wigle, webgpsmap, f0xtr0t (only one GPS/position source at a time: they share the GPS serial port, gpsd and the coordinate UI; this one reads a serial GPS and draws fix status and a trail, and wardriving, WiGLE and the map plugins need a position source)
+[main.plugins.gps_more]
+
+
+enabled = false
+device = "/dev/ttyACM0"
+speed = "9600"
+keepGPSOn = true
+showEstSpeed = true
+save_file = "/root/gpstracks/%Y/gps_more_%Y%m%d.gps.json"
+linespacing = 10
+position = "0,0"
+
+# gps coordinates with extra display options (overlaps gps)
+# Affects: gps, paw-gps, net-pos, pwndroid, gps_more, gpsdeasy, gpsd, wardriver, wigle, webgpsmap, f0xtr0t (only one GPS/position source at a time: they share the GPS serial port, gpsd and the coordinate UI; this one reads a serial GPS and draws coordinates, and wardriving, WiGLE and the map plugins need a position source)
+[main.plugins.gps-plus]
+
+enabled = false
+device = "/dev/serial0"
+speed = 9600
+linespacing = 12
+position = "0,0"
+
+# gpsd-based GPS with speed / altitude fields (overlaps gps)
+# Affects: gps, paw-gps, net-pos, pwndroid, gps_more, gps-plus, gpsd, wardriver, wigle, webgpsmap, f0xtr0t (only one GPS/position source at a time: they share the GPS serial port, gpsd and the coordinate UI; this one reads gpsd or a serial GPS, and wardriving, WiGLE and the map plugins need a position source)
+[main.plugins.gpsdeasy]
+
+enabled = false
+mode = "server"
+host = "127.0.0.1"
+port = 2947
+device = ""
+baud = 9600
+pps_device = ""
+disableAutoSetup = false
+bettercap = true
+fields = [ "fix", "lat", "lon", "alt", "spd" ]
+speedUnit = "ms"
+distanceUnit = "m"
+topleft_x = 130
+topleft_y = 47
+
+# simple gpsd client plugin (overlaps gps)
+# Affects: gps, paw-gps, net-pos, pwndroid, gps_more, gps-plus, gpsdeasy, wardriver, wigle, webgpsmap, f0xtr0t (only one GPS/position source at a time: they share the GPS serial port, gpsd and the coordinate UI; this one reads gpsd, and wardriving, WiGLE and the map plugins need a position source)
+[main.plugins.gpsd]
+
+enabled = false
+gpsdhost = "127.0.0.1"
+gpsdport = 2947
+
+# OpenStreetMap of handshake positions in the browser
+# Affects: webgpsmap, wardriver, gpsd, paw-gps, gps (browser map of handshake positions that reads gpsd or paw-gps and overlaps the webgpsmap page)
+[main.plugins.f0xtr0t]
+
+enabled = false
+gpsprovider = "gpsd"
+gpsdhost = "127.0.0.1"
+gpsdport = 2947
+pawgpshost = "http://192.168.44.1:8080/gps.xhtml"
+
+# cyberartemio wardriver: SQLite wardriving DB + optional WiGLE upload
+# Affects: gps, gpsd, gpsdeasy, paw-gps, wigle, webgpsmap, f0xtr0t (needs one GPS source for positions, and its own WiGLE upload duplicates the wigle plugin)
+[main.plugins.wardriver]
+
+enabled = false
+path = "/root/wardriver"
+ui.enabled = true
+ui.icon = true
+ui.icon_reverse = false
+ui.position.x = 7
+ui.position.y = 95
+wigle.enabled = false
+wigle.api_key = ""
+wigle.donate = false
+whitelist = []
+gps.method = "bettercap"
+gps.host = "127.0.0.1"
+gps.port = 2947
+
+# logs nearby Bluetooth devices to JSON and shows a count
+# Affects: bluetooth_scanner, blemon_plugin, bt-tether, wof (scans Bluetooth, sharing the adapter bt-tether uses, and draws a device count on screen)
+[main.plugins.bluetoothsniffer]
+
+enabled = false
+devices_file = "/root/handshakes/bluetooth_devices.json"
+timer = 45
+count_interval = 86400
+bt_x_coord = 160
+bt_y_coord = 66
+
+# BLE monitor example plugin
+# Affects: bluetoothsniffer, bluetooth_scanner, bt-tether (BLE monitor that shares the Bluetooth adapter with bt-tether and the other Bluetooth scanners)
+[main.plugins.blemon_plugin]
+
+enabled = false
+face = "(B+B)"
+
+# lists Bluetooth devices found by hcitool (no options)
+# Affects: bluetoothsniffer, blemon_plugin, bt-tether (lists Bluetooth devices via hcitool, sharing the adapter bt-tether uses)
+[main.plugins.bluetooth_scanner]
+
+enabled = false
+
+# randomizes the wlan0 MAC at load (no options)
+# Affects: probenpwn, bt-tether (randomizes the Wi-Fi MAC at load; probenpwn has its own MAC randomization, so enable one)
+[main.plugins.mac_randomizer]
+
+enabled = false
+
+# shows Wi-Fi probe requests on screen / in logs
+# Affects: probenpwn, tweak_view (shows Wi-Fi probe requests on screen; probenpwn acts on probe requests)
+[main.plugins.probeReq]
+
+enabled = false
+verbose = false
+logging = false
+pos_x = 0
+pos_y = 70
+
+# AlienMajik probe-based handshake capture (tactical / maniac modes)
+# Affects: instattack, deauth, enable_deauth, probeReq, mac_randomizer (probe-based handshake capture that changes attack timing and can randomize the MAC)
+[main.plugins.probenpwn]
+
+enabled = false
+mode = "tactical"
+verbose = false
+enable_5ghz = false
+enable_6ghz = false
+max_retries = 3
+monitor_iface = "mon0"
+mac_randomization = false
+dry_run = false
+
+# Wall of Flippers data on screen
+# Affects: bluetoothsniffer, bluetooth_scanner, tweak_view (draws Wall of Flippers Bluetooth data on screen near the other Bluetooth counters)
+[main.plugins.wof]
+
+enabled = false
+wof_file = "/root/Wall-of-Flippers/Flipper.json"
+online_timespan = 60
+position.x = 5
+position.y = 82
+icon = true
+icon_reverse = false
+
+# attacks as soon as a new AP / client appears
+# Affects: deauth, enable_deauth, enable_assoc, probenpwn, auto_tune (attacks the moment a new AP or client appears, overriding the normal deauth/association pacing)
+[main.plugins.instattack]
+
+enabled = false
+clear_on_start = true
+throttle_a = 0.3
+throttle_d = 0.75
+
+# tunes recon parameters when AI is disabled
+# Affects: instattack, deauth (retunes recon and attack parameters when AI is disabled, changing how often attacks run)
+[main.plugins.auto_tune]
+
+enabled = false
+show_hidden = false
+show_interactions = false
+reset_history = true
+extra_channels = 3
+
+# measures time to deauth / handshake (no options)
+[main.plugins.timer]
+
+enabled = false
+
+# CATALOG · NOTIFICATIONS / CLOUD SYNC / BACKUPS
+
+# posts activity to a Discord webhook
+# Affects: bt-tether, discohash (posts over the internet from bt-tether, and discohash also posts results to a Discord webhook)
+[main.plugins.discord]
+
+
+enabled = false
+webhook_url = ""
+username = "pwnagotchi"
+
+# sends messages / pictures through a Telegram bot
+# Affects: bt-tether (sends over the internet, so it only delivers while bt-tether or another internet link is up)
+[main.plugins.telegram]
+
+enabled = false
+bot_token = ""
+chat_id = ""
+send_message = true
+send_picture = true
+
+# posts updates to Twitter/X
+# Affects: bt-tether (sends over the internet, so it only delivers while bt-tether or another internet link is up)
+[main.plugins.twitter]
+
+enabled = false
+consumer_key = ""
+consumer_secret = ""
+access_token_key = ""
+access_token_secret = ""
+
+# posts updates to Slack
+# Affects: bt-tether (sends over the internet, so it only delivers while bt-tether or another internet link is up)
+[main.plugins.slack]
+
+enabled = false
+token = ""
+
+# notifications through Apprise (Pushover, webhooks, and many more)
+# Affects: bt-tether (sends over the internet, so it only delivers while bt-tether or another internet link is up)
+[main.plugins.apprise-notify]
+
+enabled = false
+face = "(>.<)"
+
+# publishes status to an MQTT broker
+# Affects: bt-tether (sends over the internet, so it only delivers while bt-tether or another internet link is up)
+[main.plugins.mqtt_plugin]
+
+enabled = false
+
+# uploads handshakes to Dropbox
+# Affects: gdrivesync, wpa-sec, hashie, bt-tether (uploads handshake files to Dropbox, overlapping the other handshake sync/upload plugins and needing internet from bt-tether)
+[main.plugins.dropbox_ul]
+
+enabled = false
+
+# backs up to a git repository
+# Affects: auto_backup, gdrivesync, bt-tether (backs up to a git repository, overlapping the other backup plugins and needing internet to push)
+[main.plugins.git_backup]
+
+enabled = false
+
+# CATALOG · POWER / HARDWARE / SYSTEM STABILITY
+
+# PiSugar 2 battery (overlaps pisugar3: enable only one battery plugin)
+# Affects: pisugar3, pisugarx, ups_lite, ups_hat_c, wavesharebattery, upslite_plugin_1_3, wittypi, pivoyager (only enable one UPS/battery plugin at a time: they fight over the I2C bus and the battery UI slot)
+[main.plugins.pisugar2]
+
+
+enabled = false
+shutdown = 5
+sync_rtc_on_boot = false
+
+# Waveshare UPS battery indicator (overlaps pisugar3)
+# Affects: pisugar2, pisugar3, pisugarx, ups_lite, ups_hat_c, upslite_plugin_1_3, wittypi, pivoyager (only enable one UPS/battery plugin at a time: they fight over the I2C bus and the battery UI slot)
+[main.plugins.wavesharebattery]
+
+enabled = false
+
+# UPS Lite v1.3 indicator (overlaps pisugar3)
+# Affects: pisugar2, pisugar3, pisugarx, ups_lite, ups_hat_c, wavesharebattery, wittypi, pivoyager (only enable one UPS/battery plugin at a time: they fight over the I2C bus and the battery UI slot)
+[main.plugins.upslite_plugin_1_3]
+
+enabled = false
+
+# Witty Pi power board (overlaps pisugar3)
+# Affects: pisugar2, pisugar3, pisugarx, ups_lite, ups_hat_c, wavesharebattery, upslite_plugin_1_3, pivoyager (only enable one UPS/battery plugin at a time: they fight over the I2C bus and the battery UI slot)
+[main.plugins.wittypi]
+
+enabled = false
+
+# PiVoyager battery
+# Affects: pisugar2, pisugar3, pisugarx, ups_lite, ups_hat_c, wavesharebattery, upslite_plugin_1_3, wittypi (only enable one UPS/battery plugin at a time: they fight over the I2C bus and the battery UI slot)
+[main.plugins.pivoyager]
+
+enabled = false
+path = "/usr/local/bin/pivoyager"
+refresh_time = 3
+bat_x_coord = 171
+bat_y_coord = 212
+
+# restarts blind / stuck units (no options)
+# Affects: fix_services, fix_brcmf_plugin (restarts a blind or stuck unit, overlapping the service fixer and the Wi-Fi driver recovery plugin)
+[main.plugins.watchdog]
+
+enabled = false
+
+# recovers a crashed brcmfmac Wi-Fi driver
+# Affects: watchdog, fix_services (reloads the crashed Wi-Fi driver, overlapping the watchdog and service fixer restarts)
+[main.plugins.fix_brcmf_plugin]
+
+enabled = false
+
+# sets the Wi-Fi regulatory region
+[main.plugins.fix_region]
+
+enabled = false
+region = "US"
+
+# safe shutdown button on a GPIO pin
+# Affects: gpio_buttons, buttonshim, pisugar3 (shutdown button on a GPIO pin; conflicts if another button plugin uses the same pin, and battery plugins may also shut down)
+[main.plugins.gpio_shutdown]
+
+enabled = false
+gpio = 21
+
+# Pimoroni Button SHIM commands
+# Affects: gpio_buttons, gpio_shutdown (Button SHIM uses GPIO pins that the other button plugins may also claim)
+[main.plugins.buttonshim]
+
+enabled = false
+buttons.A.command = ""
+buttons.B.command = ""
+buttons.C.command = ""
+buttons.D.command = ""
+buttons.E.command = ""
+
+# scheduled tasks / commands
+[main.plugins.switcher]
+
+enabled = false
+
+# web UI terminal
+# Affects: webssh, webcfg, logtail (adds a terminal to the web UI; webssh adds another one, so enable one)
+[main.plugins.terminal2]
+
+enabled = false
+
+# SSH terminal in the web UI
+# Affects: terminal2, webcfg, logtail (adds an SSH terminal to the web UI; terminal2 adds another one, so enable one)
+[main.plugins.webssh]
+
+enabled = false
+
+# toggle association attacks from the web UI
+# Affects: instattack, probenpwn (web UI toggle for association attacks, which changes what instattack does)
+[main.plugins.enable_assoc]
+
+enabled = false
+
+# toggle deauth attacks from the web UI
+# Affects: deauth, instattack, probenpwn (web UI toggle for deauth attacks, which changes what deauth and instattack do)
+[main.plugins.enable_deauth]
+
+enabled = false
