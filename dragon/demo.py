@@ -42,8 +42,16 @@ def _load_raw_config(config_path: Path | None = None) -> dict:
     if path is None:
         return {}
     try:
-        import toml  # already a project dependency
-        return toml.load(path)
+        import tomllib
+        with path.open("rb") as fh:
+            return tomllib.load(fh)
+    except ModuleNotFoundError:
+        try:
+            import toml
+            return toml.load(path)
+        except Exception as exc:
+            print(f"Warning: could not load config.toml: {exc}", file=sys.stderr)
+            return {}
     except Exception as exc:
         print(f"Warning: could not load config.toml: {exc}", file=sys.stderr)
         return {}
