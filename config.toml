@@ -55,8 +55,8 @@ wordlist = "/home/loki/wordlists/my_custom_wordlist.txt"
 enabled = true
 method = "token"
 token = "change-me"
-username = "loki"
-password = "change-me"
+username = "login"
+password = "login"
 allow_remote = true
 allowed_users = ["loki"]
 
@@ -130,8 +130,8 @@ fps = 0.0
 enabled = true
 address = "127.0.0.1"
 auth = false
-username = "loki"
-password = "change-me"
+username = "login"
+password = "login"
 origin = ""
 port = 8082
 
