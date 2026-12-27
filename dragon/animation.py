@@ -15,6 +15,7 @@ the ``pixel_format`` config key in ``[plugins.display]``; set it to
 from __future__ import annotations
 
 import math
+import random
 from datetime import datetime
 
 try:
@@ -92,6 +93,9 @@ class DragonAnimator:
         self.background = _BACKGROUND_BASE[self.background_name]
         self.time_based_background = _as_bool(cfg.get("time_based_background", False))
         self.blink_enabled = _as_bool(cfg.get("blink_enabled", True), True)
+        rng = cfg.get("rng")
+        self._rng = rng if isinstance(rng, random.Random) else random.Random()
+        self._blink_starts: list[int] = []
         clock = cfg.get("clock")
         self._clock = clock if callable(clock) else None
         self._font = ImageFont.load_default()
@@ -385,6 +389,36 @@ class DragonAnimator:
         )
         draw.text((x - 64, y + 95), "Keep Loki company to hatch!", font=self._font, fill=(255, 220, 130))
 
+
+    def _blink_interval_bounds(self) -> tuple[int, int]:
+        minimum = max(4, int(round(8 * self.fps)))
+        maximum = max(minimum, int(round(10 * self.fps)))
+        return minimum, maximum
+
+    def _extend_blink_schedule(self, frame: int) -> None:
+        minimum, maximum = self._blink_interval_bounds()
+        if not self._blink_starts:
+            self._blink_starts.append(self._rng.randint(minimum, maximum))
+        while self._blink_starts[-1] <= frame:
+            interval = self._rng.randint(minimum, maximum)
+            self._blink_starts.append(self._blink_starts[-1] + interval)
+
+    def blink_starts_through(self, frame: int) -> list[int]:
+        """Return scheduled blink start frames up to frame."""
+        self._extend_blink_schedule(frame)
+        return [start for start in self._blink_starts if start <= frame]
+
+    def _is_periodic_blink(self, frame: int) -> bool:
+        if frame < 0:
+            return False
+        self._extend_blink_schedule(frame)
+        for start in self._blink_starts:
+            if start <= frame < start + 3:
+                return True
+            if start > frame:
+                break
+        return False
+
     def _draw_dragon(
         self,
         draw: ImageDraw.ImageDraw,
@@ -554,7 +588,7 @@ class DragonAnimator:
         eye_color = (255, 211, 94) if state.mood_name != "sleepy" else (195, 176, 119)
         eye_y = y - s(39)
         sleeping = state.mood_name == "sleepy"
-        periodic_blink = self.blink_enabled and frame % 83 in (0, 1, 2)
+        periodic_blink = self.blink_enabled and self._is_periodic_blink(frame)
         blink = sleeping or periodic_blink
         for eye_x in (x - s(14), x + s(14)):
             if blink:

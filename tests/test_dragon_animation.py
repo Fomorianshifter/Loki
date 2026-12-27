@@ -1,3 +1,4 @@
+import random
 import tempfile
 import unittest
 from pathlib import Path
@@ -226,36 +227,89 @@ class DragonBlinkTests(unittest.TestCase):
         open_eyes = DragonAnimator(
             {"width": 480, "height": 320, "blink_enabled": False, "time_based_background": False}
         )
-        for frame in (0, 1, 2, 83):
-            with self.subTest(frame=frame):
-                self.assertNotEqual(
-                    blinking.render(state, frame=frame).tobytes(),
-                    open_eyes.render(state, frame=frame).tobytes(),
-                )
-        self.assertEqual(
-            blinking.render(state, frame=10).tobytes(),
-            open_eyes.render(state, frame=10).tobytes(),
-        )
+        starts = blinking.blink_starts_through(400)
+        self.assertGreaterEqual(len(starts), 2)
+        for start in starts[:3]:
+            for frame in (start, start + 1, start + 2):
+                with self.subTest(frame=frame):
+                    self.assertNotEqual(
+                        blinking.render(state, frame=frame).tobytes(),
+                        open_eyes.render(state, frame=frame).tobytes(),
+                    )
+            self.assertEqual(
+                blinking.render(state, frame=start + 3).tobytes(),
+                open_eyes.render(state, frame=start + 3).tobytes(),
+            )
 
     def test_blink_disabled_keeps_awake_eyes_open_on_blink_ticks(self):
         state = DragonState(xp=10, mood=70)
         disabled = DragonAnimator(
             {"width": 480, "height": 320, "blink_enabled": False, "time_based_background": False}
         )
-        blink_tick = disabled.render(state, frame=0)
-        open_tick = disabled.render(state, frame=0)
-        self.assertEqual(blink_tick.tobytes(), open_tick.tobytes())
         enabled = DragonAnimator(
-            {"width": 480, "height": 320, "blink_enabled": True, "time_based_background": False}
+            {
+                "width": 480,
+                "height": 320,
+                "blink_enabled": True,
+                "time_based_background": False,
+                "rng": random.Random(7),
+            }
         )
-        self.assertNotEqual(
-            disabled.render(state, frame=1).tobytes(),
-            enabled.render(state, frame=1).tobytes(),
-        )
+        start = enabled.blink_starts_through(200)[0]
+        for frame in (start, start + 1, start + 2):
+            with self.subTest(frame=frame):
+                self.assertNotEqual(
+                    disabled.render(state, frame=frame).tobytes(),
+                    enabled.render(state, frame=frame).tobytes(),
+                )
         self.assertEqual(
-            disabled.render(state, frame=4).tobytes(),
-            enabled.render(state, frame=4).tobytes(),
+            disabled.render(state, frame=start + 3).tobytes(),
+            enabled.render(state, frame=start + 3).tobytes(),
         )
+
+    def test_blink_intervals_are_random_between_eight_and_ten_seconds(self):
+        animator = DragonAnimator(
+            {
+                "width": 480,
+                "height": 320,
+                "fps": 10,
+                "blink_enabled": True,
+                "rng": random.Random(11),
+            }
+        )
+        starts = animator.blink_starts_through(4000)
+        self.assertGreaterEqual(len(starts), 8)
+        self.assertGreaterEqual(starts[0], 80)
+        self.assertLessEqual(starts[0], 100)
+        intervals = [later - earlier for earlier, later in zip(starts, starts[1:])]
+        for interval in intervals:
+            self.assertGreaterEqual(interval, 80)
+            self.assertLessEqual(interval, 100)
+        self.assertGreater(len(set(intervals)), 1)
+
+        state = DragonState(xp=10, mood=70)
+        open_eyes = DragonAnimator(
+            {"width": 480, "height": 320, "blink_enabled": False, "time_based_background": False}
+        )
+        enabled = DragonAnimator(
+            {
+                "width": 480,
+                "height": 320,
+                "fps": 10,
+                "blink_enabled": True,
+                "time_based_background": False,
+                "rng": random.Random(11),
+            }
+        )
+        for start in starts[:4]:
+            self.assertNotEqual(
+                enabled.render(state, frame=start).tobytes(),
+                open_eyes.render(state, frame=start).tobytes(),
+            )
+            self.assertEqual(
+                enabled.render(state, frame=start + 3).tobytes(),
+                open_eyes.render(state, frame=start + 3).tobytes(),
+            )
 
     def test_sleepy_eyes_stay_closed_when_blinking_disabled(self):
         sleepy = DragonState(xp=10, mood=40)
