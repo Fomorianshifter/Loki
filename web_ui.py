@@ -1,4 +1,5 @@
-"""Local-only web interface for inspecting and editing Loki's TOML settings."""
+"""Web interface for inspecting and editing Loki's TOML settings from the local
+or private LAN network."""
 
 from __future__ import annotations
 
@@ -24,6 +25,58 @@ except ModuleNotFoundError:
 _SECRET_NAMES = {"api_key", "password", "secret", "token"}
 
 _logger = logging.getLogger(__name__)
+
+_LOOPBACK_NETWORK = ipaddress.ip_network("127.0.0.0/8")
+_USB_NETWORK = ipaddress.ip_network("10.0.0.0/24")
+_PRIVATE_NETWORKS = (
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+)
+_LINK_LOCAL_NETWORK = ipaddress.ip_network("169.254.0.0/16")
+_LAN_CLIENT_NETWORKS = (
+    _LOOPBACK_NETWORK,
+    *_PRIVATE_NETWORKS,
+    _LINK_LOCAL_NETWORK,
+)
+_ALLOWED_HOST_NETWORKS = _LAN_CLIENT_NETWORKS
+
+
+def _parse_host_address(host: str):
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return None
+    if address.version != 4:
+        return None
+    return address
+
+
+def _allowed_client_networks(host: str) -> tuple:
+    """Return the client networks allowed to reach a web UI bound to host."""
+    if host in ("127.0.0.1", "localhost"):
+        return (_LOOPBACK_NETWORK,)
+    if host == "0.0.0.0":
+        return _LAN_CLIENT_NETWORKS
+    address = _parse_host_address(host)
+    if address is None:
+        return (_LOOPBACK_NETWORK,)
+    if address in _LOOPBACK_NETWORK:
+        return (_LOOPBACK_NETWORK,)
+    if address in _USB_NETWORK:
+        return (_USB_NETWORK, _LOOPBACK_NETWORK)
+    return _LAN_CLIENT_NETWORKS
+
+
+def _validate_host(host: str) -> None:
+    if host in ("localhost", "0.0.0.0"):
+        return
+    address = _parse_host_address(host)
+    if address is None or not any(address in network for network in _ALLOWED_HOST_NETWORKS):
+        raise ValueError(
+            f"Unsupported web UI host: {host!r}. Use 127.0.0.1, localhost, "
+            "0.0.0.0, or a private, loopback, or link-local IPv4 address"
+        )
 
 
 def _is_secret(path: tuple[str, ...]) -> bool:
@@ -98,7 +151,7 @@ def _set_value(data: dict, path: tuple[str, ...], value) -> None:
 
 
 class ConfigWebUI:
-    """Serve a CSRF-protected editor on loopback or Loki's USB network."""
+    """Serve a CSRF-protected editor on loopback, Loki's USB network, or the LAN."""
 
     def __init__(self, config_path: str | Path, host: str = "127.0.0.1", port: int = 8080, shared_state: dict | None = None):
         self.config_path = Path(config_path)
@@ -108,20 +161,9 @@ class ConfigWebUI:
         self.port = port
         self.shared_state = shared_state if shared_state is not None else {}
 
-        if host == "127.0.0.1":
-            self.client_network = ipaddress.ip_network("127.0.0.0/8")
-        else:
-            try:
-                address = ipaddress.ip_address(host)
-            except ValueError:
-                raise ValueError(f"Unsupported web UI host: {host!r}")
-            usb_network = ipaddress.ip_network("10.0.0.0/24")
-            if address not in usb_network:
-                raise ValueError(
-                    "Web UI host must be 127.0.0.1 or an address on the "
-                    "10.0.0.0/24 USB network"
-                )
-            self.client_network = usb_network
+        _validate_host(host)
+        self.client_networks = _allowed_client_networks(host)
+        self.client_network = self.client_networks[0]
 
         self.csrf_token = secrets.token_urlsafe(32)
         self.server: ThreadingHTTPServer | None = None
@@ -203,7 +245,14 @@ class ConfigWebUI:
                     client_address = ipaddress.ip_address(self.client_address[0])
                 except ValueError:
                     return False
-                return client_address in server_instance.client_network
+                if client_address.version == 6 and client_address.ipv4_mapped:
+                    client_address = client_address.ipv4_mapped
+                if client_address.version == 6 and client_address.is_loopback:
+                    client_address = ipaddress.ip_address("127.0.0.1")
+                return any(
+                    client_address in network
+                    for network in server_instance.client_networks
+                )
 
             def do_GET(self):
                 if not self._is_allowed_client():
@@ -287,7 +336,8 @@ class ConfigWebUI:
         except OSError:
             if self.host == "127.0.0.1":
                 raise
-            self.client_network = ipaddress.ip_network("127.0.0.0/8")
+            self.client_networks = (_LOOPBACK_NETWORK,)
+            self.client_network = _LOOPBACK_NETWORK
             _logger.warning(
                 "Web UI address %s unavailable; falling back to 127.0.0.1:%d",
                 self.host,
