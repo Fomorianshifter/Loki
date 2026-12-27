@@ -1,0 +1,27 @@
+services:
+  krawl:
+    image: ghcr.io/blessedrebus/krawl:latest
+    container_name: loki-krawl
+    network_mode: host
+    restart: unless-stopped
+    stop_grace_period: 45s
+    mem_limit: 768m
+    env_file:
+      - ./krawl.env
+    environment:
+      CONFIG_LOCATION: /app/config.yaml
+      KRAWL_MODE: standalone
+      KRAWL_PORT: "5000"
+      KRAWL_AI_ENABLED: "false"
+      KRAWL_METRICS_ENABLED: "true"
+      KRAWL_UVICORN_LIMIT_CONCURRENCY: "64"
+      KRAWL_UVICORN_BACKLOG: "64"
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+      - ./data:/app/data
+      - ./logs:/app/logs
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

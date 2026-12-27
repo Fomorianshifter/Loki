@@ -144,6 +144,8 @@ class LokiAnimationPlugin(Plugin):
         self._stop_flag = False
         self._lock = threading.Lock()
         self._frame_index = 0
+        self._alert_message = ""
+        self._alert_until = 0.0
 
     # Plugin lifecycle
 
@@ -240,6 +242,27 @@ class LokiAnimationPlugin(Plugin):
         logger.debug("[LokiAnimation] interact=%s result=%s", kind, result)
         return result
 
+    def show_scared_alert(self, message: str = "KRAWL ALERT", seconds: float = 12.0) -> None:
+        """Show a scared dragon alert: big wide eyes and pacing. Thread-safe."""
+        try:
+            duration = float(seconds)
+        except (TypeError, ValueError):
+            duration = 12.0
+        if duration <= 0:
+            duration = 12.0
+        text = str(message or "KRAWL ALERT").strip() or "KRAWL ALERT"
+        with self._lock:
+            self._alert_message = text[:48]
+            self._alert_until = time.monotonic() + duration
+        logger.info("[LokiAnimation] scared alert: %s", text)
+
+    def scared_alert(self) -> str | None:
+        """Return the active alert message, or None when the alert has ended."""
+        with self._lock:
+            if self._alert_message and time.monotonic() < self._alert_until:
+                return self._alert_message
+            return None
+
     # State snapshot (exposed to main loop via shared_state)
 
     @property
@@ -259,6 +282,8 @@ class LokiAnimationPlugin(Plugin):
                 "water": getattr(self._state, "water", 0),
                 "energy": self._state.energy,
                 "interactions": self._state.interactions,
+                "scared": bool(self._alert_message and time.monotonic() < self._alert_until),
+                "alert": self._alert_message if (self._alert_message and time.monotonic() < self._alert_until) else "",
             }
 
     def _xp_next(self) -> int:
@@ -285,7 +310,10 @@ class LokiAnimationPlugin(Plugin):
                     self._frame_index += 1
 
                 if state is not None and self._animator is not None:
-                    img = self._animator.render(state, frame)
+                    alert = None
+                    if self._alert_message and time.monotonic() < self._alert_until:
+                        alert = self._alert_message
+                    img = self._animator.render(state, frame, alert)
                     # LokiDisplay.fb is None when the framebuffer could not be
                     # opened (headless mode).  We use getattr() with a default
                     # here because DisplayFallback (main.py) does not expose fb,

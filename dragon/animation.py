@@ -100,7 +100,7 @@ class DragonAnimator:
         self._clock = clock if callable(clock) else None
         self._font = ImageFont.load_default()
 
-    def render(self, state: DragonState, frame: int = 0) -> Image.Image:
+    def render(self, state: DragonState, frame: int = 0, alert=None) -> Image.Image:
         """Return one ``RGB`` Pillow image for the current dragon state.
 
         :param state: Current dragon stats to visualise.
@@ -117,14 +117,23 @@ class DragonAnimator:
             draw = ImageDraw.Draw(img)
         self._draw_status(draw, state)
 
+        scared = bool(alert)
         bob = int(math.sin(frame / 8.0) * 2)
         cx = self.width // 2
         cy = self.height // 2 + 35 + bob
+        if scared:
+            # Pace back and forth while the Krawl trap alert is showing.
+            pace = math.sin(frame / 5.0)
+            cx += int(pace * min(70, self.width * 0.16))
+            cy += int(abs(math.sin(frame / 2.5)) * 3)
 
         if state.stage == "egg":
-            self._draw_egg(draw, cx, cy, state, frame)
+            self._draw_egg(draw, cx, cy, state, frame, scared=scared)
         else:
-            self._draw_dragon(draw, cx, cy, state, frame)
+            self._draw_dragon(draw, cx, cy, state, frame, scared=scared)
+
+        if scared:
+            self._draw_alert_banner(draw, alert)
 
         return img
 
@@ -349,6 +358,14 @@ class DragonAnimator:
         bar_color = (70, 220, 120) if state.mood >= 55 else (240, 160, 55)
         draw.rectangle((14, 50, 14 + bar_w, 58), fill=bar_color)
 
+    def _draw_alert_banner(self, draw: ImageDraw.ImageDraw, alert) -> None:
+        message = alert if isinstance(alert, str) and alert.strip() else "KRAWL ALERT"
+        message = message.strip()[:48]
+        top = self.height - 36
+        draw.rectangle((0, top, self.width, self.height), fill=(120, 16, 28))
+        draw.rectangle((0, top, self.width, top + 3), fill=(255, 196, 72))
+        draw.text((12, top + 12), message, font=self._font, fill=(255, 236, 210))
+
     def _draw_egg(
         self,
         draw: ImageDraw.ImageDraw,
@@ -356,6 +373,7 @@ class DragonAnimator:
         y: int,
         state: DragonState,
         frame: int,
+        scared: bool = False,
     ) -> None:
         # Egg body
         draw.ellipse(
@@ -426,6 +444,7 @@ class DragonAnimator:
         y: int,
         state: DragonState,
         frame: int,
+        scared: bool = False,
     ) -> None:
         scale_map = {"hatchling": 0.65, "juvenile": 0.90, "adult": 1.20}
         scale = scale_map.get(state.stage, 1.0)
@@ -589,8 +608,25 @@ class DragonAnimator:
         eye_y = y - s(39)
         sleeping = state.mood_name == "sleepy"
         periodic_blink = self.blink_enabled and self._is_periodic_blink(frame)
-        blink = sleeping or periodic_blink
+        blink = (sleeping or periodic_blink) and not scared
         for eye_x in (x - s(14), x + s(14)):
+            if scared:
+                # Big wide frightened eyes: large whites, small pupils.
+                draw.ellipse(
+                    (eye_x - s(12), eye_y - s(9), eye_x + s(12), eye_y + s(16)),
+                    fill=(245, 245, 235),
+                    outline=(31, 39, 40),
+                    width=max(1, s(2)),
+                )
+                draw.ellipse(
+                    (eye_x - s(4), eye_y - s(1), eye_x + s(4), eye_y + s(8)),
+                    fill=(32, 30, 28),
+                )
+                draw.ellipse(
+                    (eye_x - s(3), eye_y, eye_x - s(1), eye_y + s(2)),
+                    fill=(255, 255, 255),
+                )
+                continue
             if blink:
                 draw.arc(
                     (eye_x - s(7), eye_y + s(1), eye_x + s(7), eye_y + s(12)),
@@ -629,7 +665,12 @@ class DragonAnimator:
                 fill=shadow,
             )
         mouth_y = y - s(15)
-        if state.mood_name == "grumpy":
+        if scared:
+            draw.ellipse(
+                (x - s(7), mouth_y, x + s(7), mouth_y + s(11)),
+                fill=(30, 30, 45),
+            )
+        elif state.mood_name == "grumpy":
             draw.line(
                 (x - s(12), mouth_y + s(3), x + s(12), mouth_y - s(2)),
                 fill=(30, 30, 45),

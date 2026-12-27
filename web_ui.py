@@ -537,7 +537,7 @@ class ConfigWebUI:
                 live = read_system_metrics()
             return live.get(key)
 
-        return {
+        payload = {
             "stage": dragon.get("stage", "unknown"),
             "level": dragon.get("level", 0),
             "xp": dragon.get("xp", 0),
@@ -553,6 +553,22 @@ class ConfigWebUI:
             "plugins": plugins,
             "logs": [str(line) for line in logs],
         }
+        krawl = self.shared_state.get("krawl")
+        if not isinstance(krawl, dict):
+            krawl = self.shared_state.get("krawl_honeypot")
+        if isinstance(krawl, dict):
+            payload["krawl"] = {
+                "online": bool(krawl.get("online", False)),
+                "total_attacks": krawl.get("total_attacks", 0),
+                "honeypot_triggers": krawl.get("honeypot_triggers", 0),
+                "credentials_captured": krawl.get("credentials_captured", 0),
+                "attackers": krawl.get("attackers", 0),
+                "last_trigger": krawl.get("last_trigger"),
+                "last_error": krawl.get("last_error"),
+                "alert_active": bool(krawl.get("alert_active", False)),
+                "alert_message": krawl.get("alert_message", ""),
+            }
+        return payload
 
     def _interact_handler(self):
         handler = self.shared_state.get("interact_handler")

@@ -80,6 +80,17 @@ startup = ["status", "telemetry"]
 [main.plugins.display-password]
 enabled = true
 
+# Affects: loki_animation, plugins.display, ui.display (polls the local Krawl honeypot on port 5000 and shows a scared dragon alert with big wide eyes and pacing on the screen loki_animation draws)
+[main.plugins.krawl_honeypot]
+enabled = true
+url = "http://127.0.0.1:5000"
+# Must match Krawl dashboard.secret_path (or KRAWL_DASHBOARD_SECRET_PATH). Metrics live at /<dashboard_secret_path>/metrics.
+dashboard_secret_path = "loki-krawl"
+poll_interval_seconds = 10
+timeout_seconds = 3
+cooldown_seconds = 30
+alert_seconds = 12
+
 [main.plugins.loaders]
 python_enabled = true
 python_entrypoint = "plugin.py"

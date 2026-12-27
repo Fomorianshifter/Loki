@@ -264,6 +264,12 @@ def discover_plugins(custom_dir=None):
 
 def instantiate_plugins(modules, config=None):
     plugin_configs = (config or {}).get("plugins", {})
+    if not isinstance(plugin_configs, dict):
+        plugin_configs = {}
+    main_section = (config or {}).get("main", {})
+    main_plugins = main_section.get("plugins", {}) if isinstance(main_section, dict) else {}
+    if not isinstance(main_plugins, dict):
+        main_plugins = {}
     instances = {}
 
     # modules is expected to be a dict mapping name -> module
@@ -289,6 +295,22 @@ def instantiate_plugins(modules, config=None):
         if not plugin_class:
             continue
         cfg = plugin_configs.get(name, {})
+        if name == "krawl_honeypot":
+            # Krawl is configured under [main.plugins.krawl_honeypot].
+            # Pass the full config so the plugin can read that table, and honor
+            # enabled = false there without changing how other plugins load.
+            main_cfg = main_plugins.get(name, {})
+            if isinstance(main_cfg, dict) and main_cfg.get("enabled") is False:
+                logger.info("Plugin %s disabled in config; skipping", name)
+                continue
+            if isinstance(cfg, dict) and cfg.get("enabled") is False:
+                logger.info("Plugin %s disabled in config; skipping", name)
+                continue
+            try:
+                instances[name] = plugin_class(config or {})
+            except Exception:
+                logger.exception("Failed to instantiate plugin %s", name)
+            continue
         if isinstance(cfg, dict) and cfg.get("enabled") is False:
             logger.info("Plugin %s disabled in config; skipping", name)
             continue
@@ -429,6 +451,14 @@ def main():
 
     # Initialize display (safe)
     display = init_display(config)
+
+    krawl_plugin = plugins.get("krawl_honeypot")
+    dragon_plugin = plugins.get("loki_animation")
+    if krawl_plugin is not None and callable(getattr(krawl_plugin, "bind_dragon", None)):
+        try:
+            krawl_plugin.bind_dragon(dragon_plugin)
+        except Exception:
+            logger.exception("Failed to bind Krawl honeypot to the dragon")
 
     # Call on_start for each plugin (safe)
     for name, plugin in plugins.items():
