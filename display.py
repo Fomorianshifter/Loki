@@ -1,12 +1,34 @@
 from __future__ import annotations
 
 import os
+import re
+from pathlib import Path
 from typing import Any, BinaryIO
 
 try:
     from PIL import Image as PILImage
 except ImportError:
     PILImage = None  # type: ignore
+
+SYSFS_GRAPHICS = Path("/sys/class/graphics")
+FALLBACK_FRAMEBUFFERS = ("/dev/fb0", "/dev/fb1")
+_FB_DEVICE_RE = re.compile(r"^/dev/fb\d+$")
+_FORMAT_BPP = {"RGB565": 2, "RGB": 3, "BGR": 3, "BGRA": 4, "XRGB8888": 4, "RGBA": 4}
+
+
+def _is_auto_path(path: Any) -> bool:
+    if path is None:
+        return True
+    text = str(path).strip()
+    return text == "" or text.lower() == "auto"
+
+
+def _read_sysfs(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8", errors="ignore").strip()
+    except OSError:
+        return None
+
 
 class LokiDisplay:
     """Write Pillow frames to a framebuffer device when one is available."""
@@ -22,31 +44,110 @@ class LokiDisplay:
         self.height = max(1, int(height))
         self.pixel_format = str(pixel_format or "RGB").upper()
         self.framebuffer_path = framebuffer_path
+        self.stride: int | None = None
         self.fb: BinaryIO | None = None
         self._buffer: bytearray | None = None
-        self._bytes_per_pixel = 3 if self.pixel_format == "RGB" else 2
+        self._bytes_per_pixel = _FORMAT_BPP.get(self.pixel_format, 2)
         self._open_framebuffer()
 
-    def _open_framebuffer(self) -> None:
-        candidates: list[str] = []
-        if self.framebuffer_path:
-            candidates.append(self.framebuffer_path)
-        else:
-            candidates.extend([os.environ.get("LOKI_FRAMEBUFFER", ""), "/dev/fb1", "/dev/fb0"])
+    def _candidate_paths(self) -> list[str]:
+        """Build the ordered list of framebuffer paths to try.
 
-        for candidate in candidates:
-            if not candidate:
-                continue
+        "auto", empty, or missing paths try LOKI_FRAMEBUFFER first, then
+        /dev/fb0 and /dev/fb1. An explicit /dev/fbN path is tried first and
+        falls back to the same list when it cannot be opened. Any other
+        explicit path (for example a test file) is tried on its own.
+        """
+        requested = self.framebuffer_path
+        env_path = os.environ.get("LOKI_FRAMEBUFFER", "").strip()
+        candidates: list[str] = []
+
+        def add(path: str | None) -> None:
+            if path and not _is_auto_path(path) and path not in candidates:
+                candidates.append(path)
+
+        if _is_auto_path(requested):
+            add(env_path)
+            for path in FALLBACK_FRAMEBUFFERS:
+                add(path)
+            return candidates
+
+        requested_text = str(requested).strip()
+        add(requested_text)
+        if _FB_DEVICE_RE.match(requested_text):
+            add(env_path)
+            for path in FALLBACK_FRAMEBUFFERS:
+                add(path)
+        return candidates
+
+    def _open_framebuffer(self) -> None:
+        for candidate in self._candidate_paths():
             try:
                 fd = os.open(candidate, os.O_RDWR | os.O_CLOEXEC)
             except OSError:
                 continue
             self.fb = os.fdopen(fd, "r+b", buffering=0)
-            self._buffer = bytearray(self.width * self.height * self._bytes_per_pixel)
+            self.framebuffer_path = candidate
+            self._apply_hardware_info(candidate)
+            self._allocate_buffer()
             return
 
         self.fb = None
         self._buffer = None
+
+    def _apply_hardware_info(self, path: str) -> None:
+        """Adapt size, pixel format, and stride to a real /dev/fbN device.
+
+        Reads /sys/class/graphics/fbN when it exists. Mock or regular-file
+        framebuffers have no sysfs entry, so configured values are kept.
+        """
+        if not _FB_DEVICE_RE.match(str(path)):
+            return
+        sysfs_dir = SYSFS_GRAPHICS / Path(path).name
+        if not sysfs_dir.is_dir():
+            return
+
+        virtual_size = _read_sysfs(sysfs_dir / "virtual_size")
+        if virtual_size:
+            parts = [p.strip() for p in virtual_size.split(",")]
+            try:
+                fb_width, fb_height = int(parts[0]), int(parts[1])
+            except (IndexError, ValueError):
+                fb_width = fb_height = 0
+            if fb_width > 0 and fb_height > 0:
+                self.width = fb_width
+                self.height = fb_height
+
+        bits = _read_sysfs(sysfs_dir / "bits_per_pixel")
+        try:
+            bits_per_pixel = int(bits) if bits else 0
+        except ValueError:
+            bits_per_pixel = 0
+        if bits_per_pixel == 16:
+            self.pixel_format = "RGB565"
+            self._bytes_per_pixel = 2
+        elif bits_per_pixel == 24:
+            self.pixel_format = "RGB"
+            self._bytes_per_pixel = 3
+        elif bits_per_pixel == 32:
+            self.pixel_format = "BGRA"
+            self._bytes_per_pixel = 4
+
+        stride = _read_sysfs(sysfs_dir / "stride")
+        try:
+            stride_value = int(stride) if stride else 0
+        except ValueError:
+            stride_value = 0
+        self.stride = stride_value if stride_value > 0 else None
+
+    def _row_stride(self) -> int:
+        packed = self.width * self._bytes_per_pixel
+        if self.stride is not None and self.stride > packed:
+            return self.stride
+        return packed
+
+    def _allocate_buffer(self) -> None:
+        self._buffer = bytearray(self._row_stride() * self.height)
 
     @staticmethod
     def _is_image_like(image: Any) -> bool:
@@ -56,6 +157,38 @@ class LokiDisplay:
             and hasattr(image, "convert")
             and hasattr(image, "tobytes")
         )
+
+    def _orient_image(self, img: Any) -> Any:
+        """Rotate a landscape frame onto a portrait framebuffer, and vice versa."""
+        try:
+            img_width, img_height = int(img.size[0]), int(img.size[1])
+        except Exception:
+            return img
+        fb_portrait = self.width < self.height
+        fb_landscape = self.width > self.height
+        needs_rotation = (fb_portrait and img_width > img_height) or (
+            fb_landscape and img_height > img_width
+        )
+        if not needs_rotation:
+            return img
+        rotate = getattr(img, "rotate", None)
+        if not callable(rotate):
+            return img
+        try:
+            return rotate(90, expand=True)
+        except TypeError:
+            return rotate(90)
+
+    def _resize_image(self, img: Any, source: Any) -> Any:
+        if img.size == (self.width, self.height):
+            return img
+        if PILImage is not None and isinstance(source, PILImage.Image):
+            resample = getattr(getattr(PILImage, "Resampling", None), "LANCZOS", None)
+            if resample is None:
+                resample = getattr(PILImage, "LANCZOS", None)
+            if resample is not None:
+                return img.resize((self.width, self.height), resample=resample)
+        return img.resize((self.width, self.height))
 
     def draw_frame(self, image: Any) -> bool:
         """Write *image* to the framebuffer if one is available.
@@ -67,22 +200,15 @@ class LokiDisplay:
 
         if self._is_image_like(image):
             img = image.convert("RGB")
-            if img.size != (self.width, self.height):
-                if PILImage is not None and isinstance(image, PILImage.Image):
-                    resample = getattr(getattr(PILImage, "Resampling", None), "LANCZOS", None)
-                    if resample is None:
-                        resample = getattr(PILImage, "LANCZOS", None)
-                    if resample is not None:
-                        img = img.resize((self.width, self.height), resample=resample)
-                    else:
-                        img = img.resize((self.width, self.height))
-                else:
-                    img = img.resize((self.width, self.height))
+            img = self._orient_image(img)
+            img = self._resize_image(img, image)
         else:
             img = image
 
         if self.pixel_format == "RGB565":
             self._write_rgb565(img)
+        elif self.pixel_format in {"BGRA", "XRGB8888"} or self._bytes_per_pixel == 4:
+            self._write_bgra(img)
         else:
             self._write_rgb(img)
         return True
@@ -99,39 +225,80 @@ class LokiDisplay:
     def __del__(self) -> None:
         self.close()
 
-    def _write_rgb(self, image: Any) -> None:
-        if self._is_image_like(image):
-            pixels = image.tobytes()
-        else:
-            pixels = image
+    def _frame_bytes(self, pixels: Any) -> bytes | None:
+        """Pad scanlines to the hardware stride when the stride is larger."""
         if not isinstance(pixels, (bytes, bytearray)):
+            return None
+        packed = self.width * self._bytes_per_pixel
+        stride = self._row_stride()
+        data = bytes(pixels)
+        if stride == packed:
+            return data[: len(self._buffer or b"")]
+        expected = packed * self.height
+        if len(data) < expected:
+            data = data + bytes(expected - len(data))
+        rows = bytearray()
+        pad = bytes(stride - packed)
+        for row in range(self.height):
+            start = row * packed
+            rows.extend(data[start : start + packed])
+            rows.extend(pad)
+        return bytes(rows)
+
+    def _write_buffer(self, pixels: Any) -> None:
+        data = self._frame_bytes(pixels)
+        if data is None or self._buffer is None:
             return
-        self._buffer[: len(pixels)] = pixels[: len(self._buffer)]  # type: ignore
+        self._buffer[: len(data)] = data[: len(self._buffer)]
         try:
             self.fb.seek(0)  # type: ignore
             self.fb.write(self._buffer)  # type: ignore
         except OSError:
             self.fb = None
+
+    def _write_rgb(self, image: Any) -> None:
+        if self._is_image_like(image):
+            pixels = image.convert("RGB").tobytes() if hasattr(image, "convert") else image.tobytes()
+        else:
+            pixels = image
+        self._write_buffer(pixels)
 
     def _write_rgb565(self, image: Any) -> None:
         if self._is_image_like(image):
             img_rgb = image.convert("RGB")
-            pixels = bytearray()
-            for r, g, b in img_rgb.getdata():
+            raw = img_rgb.tobytes()
+            pixels = bytearray(len(raw) // 3 * 2)
+            out = 0
+            for i in range(0, len(raw) - 2, 3):
+                r = raw[i]
+                g = raw[i + 1]
+                b = raw[i + 2]
                 val = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
-                pixels.extend(val.to_bytes(2, byteorder='little'))
+                pixels[out] = val & 0xFF
+                pixels[out + 1] = val >> 8
+                out += 2
         else:
             pixels = image
 
-        if not isinstance(pixels, (bytes, bytearray)):
-            return
+        self._write_buffer(pixels)
 
-        self._buffer[: len(pixels)] = pixels[: len(self._buffer)]  # type: ignore
-        try:
-            self.fb.seek(0)  # type: ignore
-            self.fb.write(self._buffer)  # type: ignore
-        except OSError:
-            self.fb = None
+    def _write_bgra(self, image: Any) -> None:
+        """Write 32-bit little-endian XRGB8888 pixels as B, G, R, 0xFF."""
+        if self._is_image_like(image):
+            raw = image.convert("RGB").tobytes()
+            pixels = bytearray(len(raw) // 3 * 4)
+            out = 0
+            for i in range(0, len(raw) - 2, 3):
+                pixels[out] = raw[i + 2]
+                pixels[out + 1] = raw[i + 1]
+                pixels[out + 2] = raw[i]
+                pixels[out + 3] = 0xFF
+                out += 4
+        else:
+            pixels = image
+
+        self._write_buffer(pixels)
+
 
 def init_display(cfg: Any = None) -> LokiDisplay:
     """Create a display instance from a config-like object or mapping."""
@@ -143,11 +310,15 @@ def init_display(cfg: Any = None) -> LokiDisplay:
     if not isinstance(cfg, dict):
         cfg = {}
 
+    framebuffer_path = cfg.get("framebuffer_path")
+    if framebuffer_path is None:
+        framebuffer_path = cfg.get("framebuffer") or cfg.get("path")
+
     return LokiDisplay(
         width=cfg.get("width", 480),
         height=cfg.get("height", 320),
         pixel_format=cfg.get("pixel_format", "RGB"),
-        framebuffer_path=cfg.get("framebuffer_path") or cfg.get("framebuffer") or cfg.get("path"),
+        framebuffer_path=framebuffer_path,
     )
 
 

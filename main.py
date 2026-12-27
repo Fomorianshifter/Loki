@@ -99,14 +99,31 @@ def _load_plugin_from_path(py, module_name):
     return mod
 
 
+def _resolve_plugins_dir():
+    """Find the built-in plugins directory.
+
+    Prefer PLUGINS_DIR relative to the current working directory, and fall
+    back to the plugins folder next to this file when main.py is launched
+    from somewhere else, such as the home directory.
+    """
+    configured = Path(PLUGINS_DIR)
+    if configured.is_dir():
+        return configured
+    if not configured.is_absolute():
+        beside_main = Path(__file__).resolve().parent / configured
+        if beside_main.is_dir():
+            return beside_main
+    return configured
+
+
 def discover_plugins(custom_dir=None):
     """
     Discover built-in and configured custom plugin modules by listing files.
     Returns dict name -> module instance (module object).
     """
     plugins = {}
-    p = Path(PLUGINS_DIR)
-    if p.exists():
+    p = _resolve_plugins_dir()
+    if p.is_dir():
         for py in p.glob("*.py"):
             name = py.stem
             if name.startswith("_"):
@@ -117,7 +134,7 @@ def discover_plugins(custom_dir=None):
             except Exception:
                 logger.error("Failed to import plugin module %s:\n%s", name, traceback.format_exc())
     else:
-        logger.warning("Plugins directory not found: %s", PLUGINS_DIR)
+        logger.warning("Plugins directory not found: %s", p)
 
     if custom_dir:
         custom_path = Path(custom_dir).expanduser()
@@ -198,22 +215,50 @@ class DisplayFallback:
     def close(self):
         pass
 
+def _display_settings(config):
+    """Return [plugins.display], falling back to a top-level [display] table."""
+    if not isinstance(config, dict):
+        return {}
+    plugins = config.get("plugins")
+    if isinstance(plugins, dict) and isinstance(plugins.get("display"), dict):
+        return plugins["display"]
+    display = config.get("display")
+    if isinstance(display, dict):
+        return display
+    return {}
+
+
 def init_display(config):
     """
     Try to open framebuffer device from config or default. On failure, return fallback.
     """
-    display_config = config.get("display", {}) if isinstance(config, dict) else {}
-    fb_dev = display_config.get("device", "/dev/fb1")
+    display_config = _display_settings(config)
+    fb_dev = (
+        display_config.get("framebuffer_path")
+        or display_config.get("device")
+        or "auto"
+    )
     try:
         # Import lazily so the configuration UI and non-display plugins still
         # work on headless installations where Pillow is not installed.
         from display import init_display as create_display
 
-        _display = create_display(config)
-        fb = _display.fb
+        _display = create_display(display_config)
+        if getattr(_display, "fb", None) is not None:
+            logger.info(
+                "Opened framebuffer device %s (%sx%s %s)",
+                _display.framebuffer_path,
+                _display.width,
+                _display.height,
+                _display.pixel_format,
+            )
+            return _display
 
-        logger.info("Opened framebuffer device %s", fb_dev)
-        return fb
+        logger.warning(
+            "No framebuffer device was opened for %s; running in headless/fallback mode",
+            fb_dev,
+        )
+        return DisplayFallback()
     except PermissionError:
         logger.warning("Permission denied opening framebuffer %s; falling back to terminal display", fb_dev)
         return DisplayFallback()

@@ -3,6 +3,7 @@ import threading
 import time
 import types
 import unittest
+import os
 import sys
 from pathlib import Path
 from unittest import mock
@@ -171,6 +172,18 @@ class PluginLoaderTests(unittest.TestCase):
 
         self.assertIsNotNone(thread)
         self.assertFalse(thread.is_alive())
+
+    def test_discover_plugins_works_outside_repo_root(self):
+        previous = os.getcwd()
+        with tempfile.TemporaryDirectory() as directory:
+            try:
+                os.chdir(directory)
+                modules = main.discover_plugins()
+            finally:
+                os.chdir(previous)
+
+        self.assertIn("loki_animation", modules)
+        self.assertTrue(hasattr(modules["loki_animation"], "Plugin"))
 
 
 if __name__ == "__main__":

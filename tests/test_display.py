@@ -1,6 +1,10 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
+
+from PIL import Image
 
 from display import LokiDisplay, init_display
 
@@ -57,6 +61,163 @@ class TestDisplay(unittest.TestCase):
             self.assertGreater(len(data), 0)
         finally:
             display.close()
+            Path(path).unlink(missing_ok=True)
+
+
+class TestFramebufferFallback(unittest.TestCase):
+    def _open_only(self, allowed):
+        real_open = os.open
+
+        def fake_open(path, flags, *args, **kwargs):
+            if str(path) in allowed:
+                return real_open(allowed[str(path)], flags)
+            if str(path).startswith("/dev/fb"):
+                raise FileNotFoundError(path)
+            return real_open(path, flags, *args, **kwargs)
+
+        return fake_open
+
+    def test_missing_fb1_falls_back_to_fb0(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fb0 = Path(directory) / "fb0"
+            fb0.write_bytes(b"")
+            opener = self._open_only({"/dev/fb0": str(fb0)})
+            with mock.patch("display.os.open", side_effect=opener):
+                display = LokiDisplay(width=2, height=2, pixel_format="RGB", framebuffer_path="/dev/fb1")
+            try:
+                self.assertIsNotNone(display.fb)
+                self.assertEqual(display.framebuffer_path, "/dev/fb0")
+            finally:
+                display.close()
+
+    def test_auto_framebuffer_path_opens_fb0(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fb0 = Path(directory) / "fb0"
+            fb0.write_bytes(b"")
+            opener = self._open_only({"/dev/fb0": str(fb0)})
+            with mock.patch("display.os.open", side_effect=opener):
+                display = init_display({"width": 2, "height": 2, "pixel_format": "RGB", "framebuffer_path": "auto"})
+            try:
+                self.assertIsNotNone(display.fb)
+                self.assertEqual(display.framebuffer_path, "/dev/fb0")
+            finally:
+                display.close()
+
+    def test_loki_framebuffer_env_is_tried_first_for_auto(self):
+        with tempfile.TemporaryDirectory() as directory:
+            custom = Path(directory) / "custom-fb"
+            custom.write_bytes(b"")
+            fb0 = Path(directory) / "fb0"
+            fb0.write_bytes(b"")
+            opener = self._open_only({"/dev/fb-custom": str(custom), "/dev/fb0": str(fb0)})
+            with (
+                mock.patch.dict(os.environ, {"LOKI_FRAMEBUFFER": "/dev/fb-custom"}),
+                mock.patch("display.os.open", side_effect=opener),
+            ):
+                display = LokiDisplay(width=2, height=2, pixel_format="RGB", framebuffer_path="auto")
+            try:
+                self.assertEqual(display.framebuffer_path, "/dev/fb-custom")
+            finally:
+                display.close()
+
+
+class TestHardwareFramebuffer(unittest.TestCase):
+    def _sysfs(self, root, name, virtual_size, bits, stride=None):
+        fb_dir = Path(root) / name
+        fb_dir.mkdir(parents=True)
+        (fb_dir / "virtual_size").write_text(virtual_size + "\n")
+        (fb_dir / "bits_per_pixel").write_text(str(bits) + "\n")
+        if stride is not None:
+            (fb_dir / "stride").write_text(str(stride) + "\n")
+
+    def test_32bit_bgra_output_and_portrait_rotation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fb_file = Path(directory) / "fb0-device"
+            fb_file.write_bytes(b"")
+            sysfs = Path(directory) / "sysfs"
+            self._sysfs(sysfs, "fb0", "2,4", 32)
+            real_open = os.open
+
+            def fake_open(path, flags, *args, **kwargs):
+                if str(path) == "/dev/fb0":
+                    return real_open(fb_file, flags)
+                if str(path).startswith("/dev/fb"):
+                    raise FileNotFoundError(path)
+                return real_open(path, flags, *args, **kwargs)
+
+            image = Image.new("RGB", (4, 2), (0, 0, 0))
+            image.putpixel((0, 0), (255, 0, 0))
+            image.putpixel((3, 0), (0, 255, 0))
+            image.putpixel((0, 1), (0, 0, 255))
+            image.putpixel((3, 1), (255, 255, 0))
+
+            with (
+                mock.patch("display.SYSFS_GRAPHICS", sysfs),
+                mock.patch("display.os.open", side_effect=fake_open),
+            ):
+                display = LokiDisplay(width=4, height=2, pixel_format="RGB565", framebuffer_path="/dev/fb0")
+                try:
+                    self.assertEqual((display.width, display.height), (2, 4))
+                    self.assertEqual(display.pixel_format, "BGRA")
+                    self.assertEqual(display._bytes_per_pixel, 4)
+                    self.assertTrue(display.draw_frame(image))
+                finally:
+                    display.close()
+
+            data = fb_file.read_bytes()
+            self.assertEqual(len(data), 2 * 4 * 4)
+            pixels = [tuple(data[i : i + 4]) for i in range(0, len(data), 4)]
+            # Pillow rotate(90) is counter-clockwise, so the landscape top-left
+            # red pixel lands at the bottom-left of the portrait framebuffer.
+            self.assertEqual(pixels[0], (0, 255, 0, 255))
+            self.assertEqual(pixels[1], (0, 255, 255, 255))
+            self.assertEqual(pixels[6], (0, 0, 255, 255))
+            self.assertEqual(pixels[7], (255, 0, 0, 255))
+
+    def test_stride_pads_each_scanline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fb_file = Path(directory) / "fb0-device"
+            fb_file.write_bytes(b"")
+            sysfs = Path(directory) / "sysfs"
+            self._sysfs(sysfs, "fb0", "2,2", 32, stride=12)
+            real_open = os.open
+
+            def fake_open(path, flags, *args, **kwargs):
+                if str(path) == "/dev/fb0":
+                    return real_open(fb_file, flags)
+                if str(path).startswith("/dev/fb"):
+                    raise FileNotFoundError(path)
+                return real_open(path, flags, *args, **kwargs)
+
+            image = Image.new("RGB", (2, 2), (10, 20, 30))
+            with (
+                mock.patch("display.SYSFS_GRAPHICS", sysfs),
+                mock.patch("display.os.open", side_effect=fake_open),
+            ):
+                display = LokiDisplay(framebuffer_path="/dev/fb0")
+                try:
+                    self.assertEqual(display.stride, 12)
+                    self.assertTrue(display.draw_frame(image))
+                finally:
+                    display.close()
+
+            data = fb_file.read_bytes()
+            self.assertEqual(len(data), 24)
+            row = bytes([30, 20, 10, 255, 30, 20, 10, 255, 0, 0, 0, 0])
+            self.assertEqual(data, row + row)
+
+    def test_regular_file_keeps_configured_size_and_format(self):
+        with tempfile.NamedTemporaryFile(delete=False) as tmp:
+            path = tmp.name
+        display = None
+        try:
+            display = LokiDisplay(width=3, height=2, pixel_format="RGB", framebuffer_path=path)
+            self.assertEqual((display.width, display.height), (3, 2))
+            self.assertEqual(display.pixel_format, "RGB")
+            self.assertEqual(display.framebuffer_path, path)
+        finally:
+            if display is not None:
+                display.close()
             Path(path).unlink(missing_ok=True)
 
 

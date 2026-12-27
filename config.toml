@@ -164,7 +164,7 @@ enabled = true
 # Affects: loki_animation, display-password, ui.display (framebuffer and pixel format loki_animation renders to; ui.display sets the same ILI9486 480x320 panel)
 [plugins.display]
 pixel_format = "RGB565"
-framebuffer_path = "/dev/fb1"
+framebuffer_path = "auto"
 
 # Build-time hardware config for Raspberry Pi Zero 2 W and Raspberry Pi 4 Model B.
 # board selects the profile: "auto", "rpi_zero_2w", or "rpi4".
