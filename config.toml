@@ -166,11 +166,11 @@ enabled = true
 pixel_format = "RGB565"
 framebuffer_path = "/dev/fb1"
 
-# Build-time hardware config
+# Build-time hardware config (Raspberry Pi 4 Model B / BCM2711, 40-pin header)
 [build.board]
-BOARD_NAME = "Raspberry Pi Loki"
+BOARD_NAME = "Raspberry Pi 4 Loki"
 BOARD_VERSION = "1.0"
-BOARD_MODEL = "RPI_RS485_HAT"
+BOARD_MODEL = "RPI4_B_RS485_HAT"
 
 POWER_INPUT_VOLTAGE = 5.0
 POWER_LOGIC_VOLTAGE = 3.3
@@ -178,7 +178,7 @@ LDO_ENABLE_DELAY_MS = 10
 
 TFT_WIDTH = 480
 TFT_HEIGHT = 320
-TFT_SPI_FREQ = 8000000
+TFT_SPI_FREQ = 16000000
 TFT_TYPE = "ILI9486"
 TFT_COLOR_DEPTH = 16
 TFT_ROTATION = 90
