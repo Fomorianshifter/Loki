@@ -398,6 +398,7 @@ def init_display(config):
         # Import lazily so the configuration UI and non-display plugins still
         # work on headless installations where Pillow is not installed.
         from display import init_display as create_display
+
         _display = create_display(display_config)
         if getattr(_display, "fb", None) is not None:
             logger.info(

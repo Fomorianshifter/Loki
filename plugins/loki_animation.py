@@ -397,7 +397,8 @@ class LokiAnimationPlugin(Plugin):
         while not self._stop_flag:
             t0 = time.monotonic()
             try:
-                with self._lock:                    state = self._state
+                with self._lock:
+                    state = self._state
                     frame = self._frame_index
                     self._frame_index += 1
 

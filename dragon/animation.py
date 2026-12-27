@@ -397,7 +397,8 @@ class DragonAnimator:
             color = stops[-1][1]
             for index in range(len(stops) - 1):
                 left_at, left_color = stops[index]
-                right_at, right_color = stops[index + 1]                if left_at <= position <= right_at:
+                right_at, right_color = stops[index + 1]
+                if left_at <= position <= right_at:
                     span = max(0.0001, right_at - left_at)
                     color = self._blend(left_color, right_color, (position - left_at) / span)
                     break
@@ -796,7 +797,8 @@ class DragonAnimator:
         )
         draw.ellipse(
             (x - s(32), y - s(25), x + s(25), y - s(1)),
-            fill=highlight,        )
+            fill=highlight,
+        )
 
         # Horns and short back spines add a more recognizable silhouette.
         for side in (-1, 1):

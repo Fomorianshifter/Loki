@@ -397,7 +397,8 @@ def _read_cpu_load():
 def _read_ram():
     """Return (used/total text, used percent) from /proc/meminfo, or (None, None)."""
     try:
-        values = {}        with open("/proc/meminfo", encoding="utf-8") as meminfo:
+        values = {}
+        with open("/proc/meminfo", encoding="utf-8") as meminfo:
             for line in meminfo:
                 parts = line.split()
                 if len(parts) >= 2 and parts[0] in ("MemTotal:", "MemAvailable:"):
@@ -796,7 +797,8 @@ class ConfigWebUI:
                         f'<input type="text" name="{escaped_field}" id="{escaped_field}" '
                         f'value="{html.escape(_display_value(value), quote=True)}">'
                     )
-                rows.append(                    f'<div class="config-field" data-search="{search}">'
+                rows.append(
+                    f'<div class="config-field" data-search="{search}">'
                     f'<label for="{escaped_field}">{label}</label>'
                     f'<div class="control">{control}</div>'
                     f'</div>'
