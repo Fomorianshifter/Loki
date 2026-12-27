@@ -91,6 +91,7 @@ class DragonAnimator:
         self.background_name = normalize_background_name(cfg.get("background", "digital_rain"))
         self.background = _BACKGROUND_BASE[self.background_name]
         self.time_based_background = _as_bool(cfg.get("time_based_background", False))
+        self.blink_enabled = _as_bool(cfg.get("blink_enabled", True), True)
         clock = cfg.get("clock")
         self._clock = clock if callable(clock) else None
         self._font = ImageFont.load_default()
@@ -552,11 +553,15 @@ class DragonAnimator:
         # Eye sockets, amber irises, pupils, and a brief natural blink.
         eye_color = (255, 211, 94) if state.mood_name != "sleepy" else (195, 176, 119)
         eye_y = y - s(39)
-        blink = frame % 83 in (0, 1, 2)
+        sleeping = state.mood_name == "sleepy"
+        periodic_blink = self.blink_enabled and frame % 83 in (0, 1, 2)
+        blink = sleeping or periodic_blink
         for eye_x in (x - s(14), x + s(14)):
             if blink:
-                draw.line(
-                    (eye_x - s(6), eye_y + s(5), eye_x + s(6), eye_y + s(5)),
+                draw.arc(
+                    (eye_x - s(7), eye_y + s(1), eye_x + s(7), eye_y + s(12)),
+                    15,
+                    165,
                     fill=shadow,
                     width=max(2, s(3)),
                 )

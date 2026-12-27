@@ -214,5 +214,98 @@ class DragonTimeOfDayTests(unittest.TestCase):
         finally:
             plugin.on_stop()
 
+
+class DragonBlinkTests(unittest.TestCase):
+    def test_blink_enabled_changes_blink_cadence_frames(self):
+        state = DragonState(xp=10, mood=70)
+        self.assertNotEqual(state.stage, "egg")
+        self.assertNotEqual(state.mood_name, "sleepy")
+        blinking = DragonAnimator(
+            {"width": 480, "height": 320, "blink_enabled": True, "time_based_background": False}
+        )
+        open_eyes = DragonAnimator(
+            {"width": 480, "height": 320, "blink_enabled": False, "time_based_background": False}
+        )
+        for frame in (0, 1, 2, 83):
+            with self.subTest(frame=frame):
+                self.assertNotEqual(
+                    blinking.render(state, frame=frame).tobytes(),
+                    open_eyes.render(state, frame=frame).tobytes(),
+                )
+        self.assertEqual(
+            blinking.render(state, frame=10).tobytes(),
+            open_eyes.render(state, frame=10).tobytes(),
+        )
+
+    def test_blink_disabled_keeps_awake_eyes_open_on_blink_ticks(self):
+        state = DragonState(xp=10, mood=70)
+        disabled = DragonAnimator(
+            {"width": 480, "height": 320, "blink_enabled": False, "time_based_background": False}
+        )
+        blink_tick = disabled.render(state, frame=0)
+        open_tick = disabled.render(state, frame=0)
+        self.assertEqual(blink_tick.tobytes(), open_tick.tobytes())
+        enabled = DragonAnimator(
+            {"width": 480, "height": 320, "blink_enabled": True, "time_based_background": False}
+        )
+        self.assertNotEqual(
+            disabled.render(state, frame=1).tobytes(),
+            enabled.render(state, frame=1).tobytes(),
+        )
+        self.assertEqual(
+            disabled.render(state, frame=4).tobytes(),
+            enabled.render(state, frame=4).tobytes(),
+        )
+
+    def test_sleepy_eyes_stay_closed_when_blinking_disabled(self):
+        sleepy = DragonState(xp=10, mood=40)
+        self.assertEqual(sleepy.mood_name, "sleepy")
+        enabled = DragonAnimator(
+            {"width": 480, "height": 320, "blink_enabled": True, "time_based_background": False}
+        )
+        disabled = DragonAnimator(
+            {"width": 480, "height": 320, "blink_enabled": False, "time_based_background": False}
+        )
+        self.assertEqual(
+            enabled.render(sleepy, frame=12).tobytes(),
+            disabled.render(sleepy, frame=12).tobytes(),
+        )
+
+    def test_plugin_passes_blink_enabled_from_display(self):
+        import tomllib
+        from plugins.loki_animation import LokiAnimationPlugin
+
+        config_path = Path(__file__).resolve().parents[1] / "config.toml"
+        with config_path.open("rb") as handle:
+            config = tomllib.load(handle)
+        self.assertTrue(config["display"]["blink_enabled"])
+
+        plugin = LokiAnimationPlugin(
+            {
+                "plugin": {"enabled": True},
+                "dragon": {**config.get("dragon", {}), "persist": False},
+                "display": {"blink_enabled": False},
+            }
+        )
+        plugin.on_start(None)
+        try:
+            self.assertIsNotNone(plugin._animator)
+            self.assertFalse(plugin._animator.blink_enabled)
+        finally:
+            plugin.on_stop()
+
+        plugin = LokiAnimationPlugin(
+            {
+                "plugin": {"enabled": True},
+                "dragon": {**config.get("dragon", {}), "persist": False},
+                "display": {"blink_enabled": True},
+            }
+        )
+        plugin.on_start(None)
+        try:
+            self.assertTrue(plugin._animator.blink_enabled)
+        finally:
+            plugin.on_stop()
+
 if __name__ == "__main__":
     unittest.main()

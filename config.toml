@@ -160,6 +160,7 @@ fps = 10
 [display]
 background = "digital_rain"
 time_based_background = true
+blink_enabled = true
 
 # Affects: display, display-password, ui.display, dragon.animation (draws dragon frames through the plugins.display framebuffer, sized by dragon.animation, on the same screen display-password draws to)
 [plugins.loki_animation]
