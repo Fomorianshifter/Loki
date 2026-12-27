@@ -15,6 +15,7 @@ the ``pixel_format`` config key in ``[plugins.display]``; set it to
 from __future__ import annotations
 
 import math
+from datetime import datetime
 
 try:
     from PIL import Image, ImageDraw, ImageFont
@@ -28,11 +29,21 @@ from dragon.state import DragonState
 
 
 
-BACKGROUND_NAMES = ("digital_rain", "circuit_board", "starfield")
+BACKGROUND_NAMES = (
+    "digital_rain",
+    "circuit_board",
+    "starfield",
+    "morning",
+    "noon",
+    "night",
+)
 _BACKGROUND_BASE = {
     "digital_rain": (4, 10, 28),
     "circuit_board": (6, 16, 18),
     "starfield": (3, 5, 16),
+    "morning": (46, 32, 84),
+    "noon": (64, 156, 226),
+    "night": (4, 8, 28),
 }
 
 
@@ -43,6 +54,26 @@ def normalize_background_name(value) -> str:
         if name in BACKGROUND_NAMES:
             return name
     return "digital_rain"
+
+
+def background_for_hour(hour: int) -> str:
+    """Map a local hour to morning, noon, or night."""
+    hour = int(hour) % 24
+    if 5 <= hour <= 10:
+        return "morning"
+    if 11 <= hour <= 18:
+        return "noon"
+    return "night"
+
+
+def _as_bool(value, default: bool = False) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "yes", "on"}
+    if value is None:
+        return default
+    return bool(value)
 
 
 class DragonAnimator:
@@ -59,6 +90,9 @@ class DragonAnimator:
         self.fps: int = max(1, int(cfg.get("fps", 10)))
         self.background_name = normalize_background_name(cfg.get("background", "digital_rain"))
         self.background = _BACKGROUND_BASE[self.background_name]
+        self.time_based_background = _as_bool(cfg.get("time_based_background", False))
+        clock = cfg.get("clock")
+        self._clock = clock if callable(clock) else None
         self._font = ImageFont.load_default()
 
     def render(self, state: DragonState, frame: int = 0) -> Image.Image:
@@ -68,10 +102,14 @@ class DragonAnimator:
         :param frame: Animation frame counter; increment each call to animate.
         :return: A Pillow ``Image`` in ``"RGB"`` mode (3 bytes/pixel).
         """
-        img = Image.new("RGB", (self.width, self.height), self.background)
+        active = self._active_background()
+        img = Image.new("RGB", (self.width, self.height), _BACKGROUND_BASE[active])
         draw = ImageDraw.Draw(img)
 
-        self._draw_background(draw, frame)
+        self._draw_background(draw, frame, active)
+        if active in {"noon", "morning"}:
+            img = self._draw_status_backdrop(img)
+            draw = ImageDraw.Draw(img)
         self._draw_status(draw, state)
 
         bob = int(math.sin(frame / 8.0) * 2)
@@ -87,13 +125,120 @@ class DragonAnimator:
 
     # Private helpers
 
-    def _draw_background(self, draw: ImageDraw.ImageDraw, frame: int) -> None:
-        if self.background_name == "circuit_board":
+    def _current_hour(self) -> int:
+        if self._clock is None:
+            return datetime.now().hour
+        value = self._clock()
+        if hasattr(value, "hour"):
+            return int(value.hour)
+        return int(value)
+
+    def _active_background(self) -> str:
+        if self.time_based_background:
+            return background_for_hour(self._current_hour())
+        return self.background_name
+
+    def _draw_background(self, draw: ImageDraw.ImageDraw, frame: int, name: str | None = None) -> None:
+        name = self.background_name if name is None else name
+        if name == "circuit_board":
             self._draw_circuit_board(draw, frame)
-        elif self.background_name == "starfield":
+        elif name == "starfield":
             self._draw_starfield(draw, frame)
+        elif name == "morning":
+            self._draw_morning(draw, frame)
+        elif name == "noon":
+            self._draw_noon(draw, frame)
+        elif name == "night":
+            self._draw_night(draw, frame)
         else:
             self._draw_digital_rain(draw, frame)
+
+    def _draw_status_backdrop(self, img: Image.Image) -> Image.Image:
+        overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        shade = ImageDraw.Draw(overlay)
+        shade.rounded_rectangle((6, 4, 268, 68), radius=8, fill=(8, 14, 28, 175))
+        return Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
+
+    def _blend(self, start, end, amount: float):
+        amount = max(0.0, min(1.0, amount))
+        return tuple(int(start[i] + (end[i] - start[i]) * amount) for i in range(3))
+
+    def _draw_gradient(self, draw: ImageDraw.ImageDraw, stops) -> None:
+        height = max(1, self.height - 1)
+        for y in range(self.height):
+            position = y / height
+            color = stops[-1][1]
+            for index in range(len(stops) - 1):
+                left_at, left_color = stops[index]
+                right_at, right_color = stops[index + 1]
+                if left_at <= position <= right_at:
+                    span = max(0.0001, right_at - left_at)
+                    color = self._blend(left_color, right_color, (position - left_at) / span)
+                    break
+            draw.line((0, y, self.width, y), fill=color)
+
+    def _draw_cloud(self, draw: ImageDraw.ImageDraw, x: int, y: int, scale: float, color) -> None:
+        w = int(34 * scale)
+        h = int(14 * scale)
+        draw.ellipse((x, y, x + w, y + h), fill=color)
+        draw.ellipse((x + w // 4, y - h // 2, x + w // 4 + w // 2, y + h // 2), fill=color)
+        draw.ellipse((x + w // 2, y - h // 3, x + int(w * 0.95), y + h // 2), fill=color)
+
+    def _draw_morning(self, draw: ImageDraw.ImageDraw, frame: int) -> None:
+        self._draw_gradient(
+            draw,
+            (
+                (0.0, (36, 24, 78)),
+                (0.45, (112, 62, 120)),
+                (0.72, (232, 122, 96)),
+                (1.0, (246, 186, 92)),
+            ),
+        )
+        sun_x = self.width - 92
+        sun_y = int(self.height * 0.62)
+        draw.ellipse((sun_x - 46, sun_y - 46, sun_x + 46, sun_y + 46), fill=(255, 196, 110))
+        draw.ellipse((sun_x - 30, sun_y - 30, sun_x + 30, sun_y + 30), fill=(255, 226, 140))
+        for index, (base_x, y, scale) in enumerate(((40, 78, 1.1), (180, 54, 0.8), (300, 96, 1.0))):
+            x = (base_x + frame * (1 + index % 2)) % (self.width + 80) - 40
+            self._draw_cloud(draw, x, y, scale, (255, 214, 186))
+
+    def _draw_noon(self, draw: ImageDraw.ImageDraw, frame: int) -> None:
+        self._draw_gradient(
+            draw,
+            (
+                (0.0, (48, 132, 214)),
+                (0.55, (92, 176, 232)),
+                (1.0, (156, 210, 244)),
+            ),
+        )
+        sun_x = self.width - 78
+        sun_y = 58
+        draw.ellipse((sun_x - 42, sun_y - 42, sun_x + 42, sun_y + 42), fill=(255, 236, 150))
+        draw.ellipse((sun_x - 26, sun_y - 26, sun_x + 26, sun_y + 26), fill=(255, 248, 206))
+        for index, (base_x, y, scale) in enumerate(((20, 92, 1.2), (160, 70, 0.9), (280, 118, 1.05), (390, 84, 0.75))):
+            x = (base_x + frame * (1 + index % 2)) % (self.width + 90) - 45
+            self._draw_cloud(draw, x, y, scale, (246, 250, 255))
+
+    def _draw_night(self, draw: ImageDraw.ImageDraw, frame: int) -> None:
+        self._draw_gradient(
+            draw,
+            (
+                (0.0, (3, 6, 22)),
+                (0.6, (8, 14, 40)),
+                (1.0, (12, 20, 52)),
+            ),
+        )
+        moon_x = self.width - 86
+        moon_y = 62
+        draw.ellipse((moon_x - 28, moon_y - 28, moon_x + 28, moon_y + 28), fill=(232, 230, 206))
+        draw.ellipse((moon_x - 16, moon_y - 32, moon_x + 34, moon_y + 22), fill=(6, 10, 30))
+        for index in range(64):
+            x = (index * 67 + 13) % max(1, self.width)
+            y = (index * 41 + 7) % max(1, self.height)
+            twinkle = (math.sin((frame + index * 3) / 5.0) + 1) / 2
+            base = 80 + int(140 * twinkle)
+            radius = 1 if index % 3 else 2
+            draw.ellipse((x, y, x + radius, y + radius), fill=(base, base, min(255, base + 24)))
 
     def _draw_digital_rain(self, draw: ImageDraw.ImageDraw, frame: int) -> None:
         draw.rectangle((0, 0, self.width, self.height), fill=(4, 10, 28))

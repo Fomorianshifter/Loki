@@ -113,5 +113,106 @@ class DragonBackgroundTests(unittest.TestCase):
         finally:
             plugin.on_stop()
 
+
+class DragonTimeOfDayTests(unittest.TestCase):
+    def test_clock_hour_mapping(self):
+        from dragon.animation import background_for_hour
+
+        self.assertEqual(background_for_hour(7), "morning")
+        self.assertEqual(background_for_hour(5), "morning")
+        self.assertEqual(background_for_hour(10), "morning")
+        self.assertEqual(background_for_hour(13), "noon")
+        self.assertEqual(background_for_hour(11), "noon")
+        self.assertEqual(background_for_hour(18), "noon")
+        self.assertEqual(background_for_hour(22), "night")
+        self.assertEqual(background_for_hour(2), "night")
+        self.assertEqual(background_for_hour(19), "night")
+        self.assertEqual(background_for_hour(4), "night")
+
+    def test_time_of_day_frames_are_distinct_at_480x320(self):
+        state = DragonState(xp=10, mood=70)
+        rendered = {}
+        for name in ("morning", "noon", "night"):
+            animator = DragonAnimator(
+                {"width": 480, "height": 320, "background": name, "time_based_background": False}
+            )
+            image = animator.render(state, frame=6)
+            self.assertEqual(animator.background_name, name)
+            self.assertEqual(image.size, (480, 320))
+            self.assertEqual(image.mode, "RGB")
+            rendered[name] = image.tobytes()
+        self.assertNotEqual(rendered["morning"], rendered["noon"])
+        self.assertNotEqual(rendered["morning"], rendered["night"])
+        self.assertNotEqual(rendered["noon"], rendered["night"])
+
+    def test_time_based_background_uses_clock_hour(self):
+        state = DragonState(xp=10, mood=70)
+        expected = {}
+        for name in ("morning", "noon", "night"):
+            expected[name] = DragonAnimator(
+                {"width": 480, "height": 320, "background": name}
+            ).render(state, frame=6).tobytes()
+
+        for hour, name in ((7, "morning"), (13, "noon"), (22, "night"), (2, "night")):
+            with self.subTest(hour=hour):
+                animator = DragonAnimator(
+                    {
+                        "width": 480,
+                        "height": 320,
+                        "background": "digital_rain",
+                        "time_based_background": True,
+                        "clock": lambda hour=hour: hour,
+                    }
+                )
+                self.assertEqual(animator._active_background(), name)
+                self.assertEqual(animator.render(state, frame=6).tobytes(), expected[name])
+
+    def test_manual_background_used_when_time_based_disabled(self):
+        state = DragonState(xp=10, mood=70)
+        for name in ("digital_rain", "circuit_board", "starfield"):
+            with self.subTest(name=name):
+                manual = DragonAnimator(
+                    {
+                        "width": 480,
+                        "height": 320,
+                        "background": name,
+                        "time_based_background": False,
+                        "clock": lambda: 7,
+                    }
+                )
+                baseline = DragonAnimator({"width": 480, "height": 320, "background": name})
+                self.assertEqual(manual._active_background(), name)
+                self.assertEqual(
+                    manual.render(state, frame=6).tobytes(),
+                    baseline.render(state, frame=6).tobytes(),
+                )
+
+    def test_time_based_background_loads_from_display_config(self):
+        import tomllib
+        from plugins.loki_animation import LokiAnimationPlugin
+
+        config_path = Path(__file__).resolve().parents[1] / "config.toml"
+        with config_path.open("rb") as handle:
+            config = tomllib.load(handle)
+        self.assertEqual(config["display"]["background"], "digital_rain")
+        self.assertTrue(config["display"]["time_based_background"])
+
+        plugin = LokiAnimationPlugin(
+            {
+                "plugin": {"enabled": True},
+                "dragon": {**config.get("dragon", {}), "persist": False},
+                "display": {
+                    "background": "circuit_board",
+                    "time_based_background": True,
+                },
+            }
+        )
+        plugin.on_start(None)
+        try:
+            self.assertTrue(plugin._animator.time_based_background)
+            self.assertEqual(plugin._animator.background_name, "circuit_board")
+        finally:
+            plugin.on_stop()
+
 if __name__ == "__main__":
     unittest.main()

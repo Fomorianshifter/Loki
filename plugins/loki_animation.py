@@ -169,6 +169,8 @@ class LokiAnimationPlugin(Plugin):
             display_section = self.config.get("display") if isinstance(self.config, dict) else None
             if isinstance(display_section, dict) and "background" in display_section:
                 anim_cfg["background"] = display_section.get("background")
+            if isinstance(display_section, dict) and "time_based_background" in display_section:
+                anim_cfg["time_based_background"] = display_section.get("time_based_background")
             self._animator = DragonAnimator(anim_cfg)
 
             display_cfg = _resolve_display_config(self.config)
