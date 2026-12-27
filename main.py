@@ -26,6 +26,7 @@ PLUGINS_DIR = "plugins"
 MAIN_LOOP_SLEEP = 0.0167  # seconds (60 FPS = ~16.67ms per frame for responsive UI)
 
 LOG_BUFFER_SIZE = 50
+PLUGIN_LOAD_ERRORS: dict[str, str] = {}
 _INTERACTION_MESSAGES = {
     "feed": "fed Loki",
     "play": "played with Loki",
@@ -108,6 +109,20 @@ def make_interact_handler(plugin):
         return payload
 
     return interact_handler
+
+
+def plugin_screen_lines(plugins, modules=None):
+    """Short lines naming the plugins that are running, plus ones that failed."""
+    running = sorted(plugins)
+    lines = []
+    if running:
+        lines.append("Plugins: " + ", ".join(running))
+    else:
+        lines.append("Plugins: none running")
+    for name in sorted(PLUGIN_LOAD_ERRORS):
+        if name not in plugins:
+            lines.append(f"{name}: not loaded")
+    return lines[:3]
 
 
 def plugin_status_list(plugins):
@@ -228,12 +243,18 @@ def _resolve_plugins_dir():
     return configured
 
 
+def _short_error(exc: BaseException) -> str:
+    text = f"{type(exc).__name__}: {exc}".strip()
+    return text[:120]
+
+
 def discover_plugins(custom_dir=None):
     """
     Discover built-in and configured custom plugin modules by listing files.
     Returns dict name -> module instance (module object).
     """
     plugins = {}
+    PLUGIN_LOAD_ERRORS.clear()
     p = _resolve_plugins_dir()
     if p.is_dir():
         for py in p.glob("*.py"):
@@ -243,7 +264,8 @@ def discover_plugins(custom_dir=None):
             try:
                 mod = _load_plugin_from_path(py, f"{PLUGINS_DIR}.{name}")
                 plugins[name] = mod
-            except Exception:
+            except Exception as exc:
+                PLUGIN_LOAD_ERRORS[name] = _short_error(exc)
                 logger.error("Failed to import plugin module %s:\n%s", name, traceback.format_exc())
     else:
         logger.warning("Plugins directory not found: %s", p)
@@ -376,7 +398,6 @@ def init_display(config):
         # Import lazily so the configuration UI and non-display plugins still
         # work on headless installations where Pillow is not installed.
         from display import init_display as create_display
-
         _display = create_display(display_config)
         if getattr(_display, "fb", None) is not None:
             logger.info(
@@ -464,6 +485,19 @@ def main():
     for name, plugin in plugins.items():
         logger.info("Starting plugin %s", name)
         safe_call("on_start", name, plugin, None)
+
+    if dragon_plugin is not None and callable(getattr(dragon_plugin, "set_plugin_summary", None)):
+        screen_size = None
+        fb_width = getattr(dragon_plugin._display, "width", None) if getattr(dragon_plugin, "_display", None) else None
+        fb_height = getattr(dragon_plugin._display, "height", None) if getattr(dragon_plugin, "_display", None) else None
+        if fb_width and fb_height and getattr(getattr(dragon_plugin, "_display", None), "fb", None) is not None:
+            screen_size = (fb_width, fb_height)
+        elif getattr(dragon_plugin, "_animator", None) is not None:
+            screen_size = (dragon_plugin._animator.width, dragon_plugin._animator.height)
+        try:
+            dragon_plugin.set_plugin_summary(plugin_screen_lines(plugins), screen_size)
+        except Exception:
+            logger.exception("Failed to set plugin summary on the display")
 
     publish_web_state(shared_state, plugins, log_buffer)
 

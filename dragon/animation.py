@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import math
 import random
+import threading
+import time
 from datetime import datetime
 
 try:
@@ -100,6 +102,44 @@ class DragonAnimator:
         self._clock = clock if callable(clock) else None
         self._font = ImageFont.load_default()
 
+        self.walk_enabled = _as_bool(cfg.get("walk_enabled", True), True)
+        walk_seed = cfg.get("walk_seed", 7)
+        self._walk_rng = random.Random(walk_seed if isinstance(walk_seed, int) else 7)
+        self._walk_segments: list[dict] = []
+        self._walk_lock = threading.Lock()
+
+        self.plugin_overlay = _as_bool(cfg.get("plugin_overlay", True), True)
+        self._plugin_lines: list[str] = []
+        self.screen_size: tuple[int, int] | None = None
+
+        self._reaction_lock = threading.Lock()
+        self._reaction: str | None = None
+        self._reaction_started = 0.0
+        self._reaction_until = 0.0
+        self._pose = (0, 0, 0)
+
+    def set_plugin_lines(self, lines) -> None:
+        """Set the short plugin summary drawn in the top-right corner."""
+        self._plugin_lines = [str(line)[:34] for line in (lines or []) if str(line).strip()][:4]
+
+    def start_reaction(self, kind: str, seconds: float) -> None:
+        """Start a tickle or tantrum reaction. Thread-safe."""
+        if kind not in {"tickle", "tantrum"}:
+            return
+        now = time.monotonic()
+        with self._reaction_lock:
+            self._reaction = kind
+            self._reaction_started = now
+            self._reaction_until = now + max(0.2, float(seconds))
+
+    def current_reaction(self) -> tuple[str | None, float]:
+        """Return (kind, seconds since it started), or (None, 0) when idle."""
+        now = time.monotonic()
+        with self._reaction_lock:
+            if self._reaction and now < self._reaction_until:
+                return self._reaction, now - self._reaction_started
+            return None, 0.0
+
     def render(self, state: DragonState, frame: int = 0, alert=None) -> Image.Image:
         """Return one ``RGB`` Pillow image for the current dragon state.
 
@@ -118,24 +158,170 @@ class DragonAnimator:
         self._draw_status(draw, state)
 
         scared = bool(alert)
+        reaction, reaction_age = (None, 0.0) if scared else self.current_reaction()
         bob = int(math.sin(frame / 8.0) * 2)
         cx = self.width // 2
         cy = self.height // 2 + 35 + bob
+        walk = None
         if scared:
             # Pace back and forth while the Krawl trap alert is showing.
             pace = math.sin(frame / 5.0)
             cx += int(pace * min(70, self.width * 0.16))
             cy += int(abs(math.sin(frame / 2.5)) * 3)
+        elif state.stage != "egg" and self.walk_enabled and reaction is None:
+            walk = self._walk_pose(frame, state.stage)
+            cx += walk["dx"]
+            cy += walk["bob"] + walk["squash"]
+
+        if reaction == "tickle":
+            cx += int(math.sin(reaction_age * 28.0) * 7)
+            cy += int(abs(math.sin(reaction_age * 14.0)) * -4)
+        elif reaction == "tantrum":
+            cx += int(math.sin(reaction_age * 40.0) * 4)
+            cy += int(abs(math.sin(reaction_age * 9.0)) * 5)
+
+        self._pose = (cx, cy, {"hatchling": 0.65, "juvenile": 0.90, "adult": 1.20}.get(state.stage, 1.0))
 
         if state.stage == "egg":
             self._draw_egg(draw, cx, cy, state, frame, scared=scared)
         else:
-            self._draw_dragon(draw, cx, cy, state, frame, scared=scared)
+            self._draw_dragon(draw, cx, cy, state, frame, scared=scared, walk=walk, reaction=reaction)
+
+        if reaction == "tickle":
+            self._draw_sparkles(draw, cx, cy, reaction_age)
+        elif reaction == "tantrum":
+            self._draw_tantrum(draw, cx, cy, reaction_age)
+
+        if self.plugin_overlay:
+            self._draw_plugin_overlay(draw)
 
         if scared:
             self._draw_alert_banner(draw, alert)
 
         return img
+
+    def _walk_pose(self, frame: int, stage: str) -> dict:
+        """Return the walk offset, bob, squash, leg swing, and facing for frame.
+
+        Walks are split into segments. Each segment picks a random direction
+        and a stride length, walks with a lumbering gait, then pauses briefly
+        before turning or continuing. The pose depends only on the frame
+        number, so rendering the same frame twice gives the same picture.
+        """
+        scale = {"hatchling": 0.65, "juvenile": 0.90, "adult": 1.20}.get(stage, 1.0)
+        half_width = int(112 * scale)
+        limit = max(0, self.width // 2 - half_width - 6)
+        still = {"dx": 0, "bob": 0, "squash": 0, "swing": 0.0, "lift": 0.0, "facing": 1, "walking": False}
+        if limit <= 0 or frame < 0:
+            return still
+
+        with self._walk_lock:
+            segments = self._walk_segments
+            if not segments:
+                segments.append(self._new_walk_segment(0, 0.0, None, limit))
+            while segments[-1]["end"] <= frame:
+                last = segments[-1]
+                segments.append(self._new_walk_segment(last["end"], last["end_x"], last["direction"], limit))
+            segment = next(seg for seg in segments if seg["start"] <= frame < seg["end"])
+
+        direction = segment["direction"]
+        local = frame - segment["start"]
+        if local >= segment["walk_frames"]:
+            return {**still, "dx": int(round(segment["end_x"])), "facing": direction}
+
+        cycle = segment["cycle"]
+        progress = local / max(1, segment["walk_frames"])
+        eased = progress * progress * (3 - 2 * progress)
+        x = segment["start_x"] + (segment["end_x"] - segment["start_x"]) * eased
+        phase = (local % cycle) / cycle
+        swing = math.sin(phase * 2 * math.pi)
+        lift = abs(math.cos(phase * 2 * math.pi))
+        # Two downsteps per cycle, when a foot lands (swing at its extremes).
+        squash = int(round((1 - lift) ** 2 * 4 * scale))
+        bob = -int(round(lift * 3 * scale))
+        return {
+            "dx": int(round(x)),
+            "bob": bob,
+            "squash": squash,
+            "swing": swing,
+            "lift": lift,
+            "facing": direction,
+            "walking": True,
+        }
+
+    def _new_walk_segment(self, start: int, start_x: float, previous: int | None, limit: int) -> dict:
+        rng = self._walk_rng
+        if previous is None or rng.random() < 0.6:
+            direction = rng.choice((-1, 1))
+        else:
+            direction = previous
+        if start_x * direction > limit * 0.55:
+            direction = -direction
+        distance = rng.uniform(0.45, 0.9) * limit
+        target = max(-limit, min(limit, start_x + direction * distance))
+        if abs(target - start_x) < limit * 0.2:
+            direction = -direction
+            target = max(-limit, min(limit, start_x + direction * distance))
+        direction = 1 if target >= start_x else -1
+        cycle = max(8, int(round(1.6 * self.fps)))
+        steps = max(2, int(round(abs(target - start_x) / max(6.0, limit * 0.12))))
+        walk_frames = steps * cycle
+        pause = rng.randint(max(1, int(1.0 * self.fps)), max(2, int(2.5 * self.fps)))
+        return {
+            "start": start,
+            "end": start + walk_frames + pause,
+            "walk_frames": walk_frames,
+            "cycle": cycle,
+            "start_x": float(start_x),
+            "end_x": float(target),
+            "direction": direction,
+        }
+
+    def _draw_sparkles(self, draw: ImageDraw.ImageDraw, cx: int, cy: int, age: float) -> None:
+        colors = ((255, 240, 140), (255, 255, 255), (255, 190, 230), (170, 230, 255))
+        for index in range(9):
+            angle = index * (2 * math.pi / 9) + age * 2.2
+            radius = 78 + 18 * math.sin(age * 6 + index)
+            sx = cx + int(math.cos(angle) * radius * 1.25)
+            sy = cy - 10 + int(math.sin(angle) * radius * 0.8)
+            size = 3 + int(3 * (0.5 + 0.5 * math.sin(age * 9 + index * 1.7)))
+            color = colors[index % len(colors)]
+            draw.line((sx - size, sy, sx + size, sy), fill=color, width=2)
+            draw.line((sx, sy - size, sx, sy + size), fill=color, width=2)
+
+    def _draw_tantrum(self, draw: ImageDraw.ImageDraw, cx: int, cy: int, age: float) -> None:
+        puff = int((age * 12) % 14)
+        for side in (-1, 1):
+            px = cx + side * (70 + puff)
+            py = cy - 70 - puff // 2
+            draw.ellipse((px - 7, py - 5, px + 7, py + 5), fill=(210, 210, 215))
+            draw.ellipse((px + side * 8 - 4, py - 9, px + side * 8 + 4, py - 1), fill=(180, 180, 190))
+        label = "Hmph!"
+        draw.text((cx + 58, cy - 96), label, font=self._font, fill=(255, 120, 110))
+
+    def _draw_plugin_overlay(self, draw: ImageDraw.ImageDraw) -> None:
+        lines = list(self._plugin_lines)
+        if self.screen_size:
+            lines.insert(0, f"Screen {self.screen_size[0]}x{self.screen_size[1]}")
+        elif not lines:
+            lines = [f"Screen {self.width}x{self.height}"]
+        if not lines:
+            return
+        widths = []
+        for line in lines:
+            try:
+                widths.append(int(draw.textlength(line, font=self._font)))
+            except Exception:
+                widths.append(len(line) * 6)
+        box_w = max(widths) + 12
+        box_h = len(lines) * 12 + 8
+        right = self.width - 6
+        left = right - box_w
+        top = 6
+        draw.rounded_rectangle((left, top, right, top + box_h), radius=6, fill=(8, 14, 28), outline=(70, 90, 130))
+        for index, line in enumerate(lines):
+            draw.text((left + 6, top + 4 + index * 12), line, font=self._font, fill=(200, 220, 245))
+
 
     # Private helpers
 
@@ -211,8 +397,7 @@ class DragonAnimator:
         sun_x = self.width - 92
         sun_y = int(self.height * 0.62)
         draw.ellipse((sun_x - 46, sun_y - 46, sun_x + 46, sun_y + 46), fill=(255, 196, 110))
-        draw.ellipse((sun_x - 30, sun_y - 30, sun_x + 30, sun_y + 30), fill=(255, 226, 140))
-        for index, (base_x, y, scale) in enumerate(((40, 78, 1.1), (180, 54, 0.8), (300, 96, 1.0))):
+        draw.ellipse((sun_x - 30, sun_y - 30, sun_x + 30, sun_y + 30), fill=(255, 226, 140))        for index, (base_x, y, scale) in enumerate(((40, 78, 1.1), (180, 54, 0.8), (300, 96, 1.0))):
             x = (base_x + frame * (1 + index % 2)) % (self.width + 80) - 40
             self._draw_cloud(draw, x, y, scale, (255, 214, 186))
 
@@ -445,6 +630,8 @@ class DragonAnimator:
         state: DragonState,
         frame: int,
         scared: bool = False,
+        walk: dict | None = None,
+        reaction: str | None = None,
     ) -> None:
         scale_map = {"hatchling": 0.65, "juvenile": 0.90, "adult": 1.20}
         scale = scale_map.get(state.stage, 1.0)
@@ -609,8 +796,7 @@ class DragonAnimator:
         sleeping = state.mood_name == "sleepy"
         periodic_blink = self.blink_enabled and self._is_periodic_blink(frame)
         blink = (sleeping or periodic_blink) and not scared
-        for eye_x in (x - s(14), x + s(14)):
-            if scared:
+        for eye_x in (x - s(14), x + s(14)):            if scared:
                 # Big wide frightened eyes: large whites, small pupils.
                 draw.ellipse(
                     (eye_x - s(12), eye_y - s(9), eye_x + s(12), eye_y + s(16)),
@@ -665,7 +851,15 @@ class DragonAnimator:
                 fill=shadow,
             )
         mouth_y = y - s(15)
-        if scared:
+        if reaction == "tantrum":
+            draw.arc(
+                (x - s(12), mouth_y + s(3), x + s(12), mouth_y + s(12)),
+                190,
+                350,
+                fill=(30, 30, 45),
+                width=max(1, s(2)),
+            )
+        elif scared:
             draw.ellipse(
                 (x - s(7), mouth_y, x + s(7), mouth_y + s(11)),
                 fill=(30, 30, 45),
@@ -684,6 +878,32 @@ class DragonAnimator:
                 fill=(30, 30, 45),
                 width=max(1, s(2)),
             )
+
+        # Walking feet step in front of the body so each stride is visible.
+        walking = bool(walk and walk.get("walking"))
+        squash = int(walk.get("squash", 0)) if walk else 0
+        if walking or squash:
+            facing = walk.get("facing", 1) if walk else 1
+            swing_value = float(walk.get("swing", 0.0)) if walk else 0.0
+            lift_value = float(walk.get("lift", 0.0)) if walk else 0.0
+            for side, phase_sign in ((-1, 1), (1, -1)):
+                stride = swing_value * phase_sign * facing
+                lifted = lift_value if stride > 0 else 0.0
+                foot_x = x + side * s(30) + int(round(stride * s(22)))
+                foot_top = y + s(48) + squash - int(round(lifted * s(12)))
+                foot_bottom = y + s(72) - int(round(lifted * s(12)))
+                draw.ellipse(
+                    (foot_x - s(16), foot_top, foot_x + s(16), foot_bottom),
+                    fill=body_color,
+                    outline=highlight,
+                    width=max(1, s(2)),
+                )
+                toe_y = foot_bottom - s(4)
+                draw.line(
+                    (foot_x - s(8), toe_y, foot_x + s(10), toe_y + s(1)),
+                    fill=(235, 207, 157),
+                    width=max(2, s(3)),
+                )
 
         # Forearms sit over the chest and finish in pale claws.
         for side in (-1, 1):

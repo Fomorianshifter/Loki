@@ -397,8 +397,7 @@ def _read_cpu_load():
 def _read_ram():
     """Return (used/total text, used percent) from /proc/meminfo, or (None, None)."""
     try:
-        values = {}
-        with open("/proc/meminfo", encoding="utf-8") as meminfo:
+        values = {}        with open("/proc/meminfo", encoding="utf-8") as meminfo:
             for line in meminfo:
                 parts = line.split()
                 if len(parts) >= 2 and parts[0] in ("MemTotal:", "MemAvailable:"):
@@ -658,16 +657,28 @@ class ConfigWebUI:
                 continue
             configured[name] = value
         files = _plugin_files(self._plugin_directories(data))
+        top_plugins = _table(data, "plugins")
         names = sorted(set(configured) | files, key=str.lower)
         catalog = []
         for name in names:
             table = configured.get(name)
+            enabled = _plugin_enabled(table) if isinstance(table, dict) else False
+            top = top_plugins.get(name)
+            # The loader reads [plugins.<name>] for most plugins. Prefer that
+            # table when it has an enabled flag, so the card matches what runs.
+            if isinstance(top, dict) and "enabled" in top and name != "krawl_honeypot":
+                enabled = _plugin_enabled(top)
+            if name == "krawl_honeypot":
+                if isinstance(table, dict) and table.get("enabled") is False:
+                    enabled = False
+                if isinstance(top, dict) and top.get("enabled") is False:
+                    enabled = False
             catalog.append(
                 {
                     "name": name,
-                    "enabled": _plugin_enabled(table) if isinstance(table, dict) else False,
+                    "enabled": enabled,
                     "has_file": name in files,
-                    "in_config": name in configured,
+                    "in_config": name in configured or isinstance(top, dict),
                 }
             )
         return catalog
@@ -703,7 +714,18 @@ class ConfigWebUI:
         original = self.config_path.read_text(encoding="utf-8")
         tables = _table(data, "main", "plugins")
         table = tables.get(name)
-        if isinstance(table, dict) and "enabled" in table:
+        top_table = _table(data, "plugins").get(name)
+        if (
+            name != "krawl_honeypot"
+            and isinstance(top_table, dict)
+            and "enabled" in top_table
+        ):
+            updated = data
+            _set_value(updated, ("plugins", name, "enabled"), target)
+            if isinstance(table, dict) and "enabled" in table:
+                _set_value(updated, ("main", "plugins", name, "enabled"), target)
+            self._save(updated)
+        elif isinstance(table, dict) and "enabled" in table:
             updated = data
             _set_value(updated, ("main", "plugins", name, "enabled"), target)
             self._save(updated)
@@ -774,8 +796,7 @@ class ConfigWebUI:
                         f'<input type="text" name="{escaped_field}" id="{escaped_field}" '
                         f'value="{html.escape(_display_value(value), quote=True)}">'
                     )
-                rows.append(
-                    f'<div class="config-field" data-search="{search}">'
+                rows.append(                    f'<div class="config-field" data-search="{search}">'
                     f'<label for="{escaped_field}">{label}</label>'
                     f'<div class="control">{control}</div>'
                     f'</div>'

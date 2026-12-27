@@ -146,6 +146,12 @@ class LokiAnimationPlugin(Plugin):
         self._frame_index = 0
         self._alert_message = ""
         self._alert_until = 0.0
+        self._touch = None
+        self._touch_cfg = {}
+        self._tap_times: list[float] = []
+        self._last_tickle_xp = float("-inf")
+        self._tantrum_until = 0.0
+        self._last_touch_result = ""
 
     # Plugin lifecycle
 
@@ -175,7 +181,12 @@ class LokiAnimationPlugin(Plugin):
                 anim_cfg["time_based_background"] = display_section.get("time_based_background")
             if isinstance(display_section, dict) and "blink_enabled" in display_section:
                 anim_cfg["blink_enabled"] = display_section.get("blink_enabled")
+            if isinstance(display_section, dict):
+                for key in ("walk_enabled", "plugin_overlay"):
+                    if key in display_section:
+                        anim_cfg[key] = display_section.get(key)
             self._animator = DragonAnimator(anim_cfg)
+            self._touch_cfg = dict(display_section) if isinstance(display_section, dict) else {}
 
             display_cfg = _resolve_display_config(self.config)
             self._display = _get_display(anim_cfg, display_cfg)
@@ -191,6 +202,7 @@ class LokiAnimationPlugin(Plugin):
                 name="dragon-render",
             )
             self._thread.start()
+            self._start_touch()
 
             logger.info(
                 "[LokiAnimation] started — stage=%s level=%d XP=%d",
@@ -206,6 +218,11 @@ class LokiAnimationPlugin(Plugin):
 
     def on_stop(self) -> None:
         self._stop_flag = True
+        if self._touch is not None:
+            try:
+                self._touch.stop()
+            except Exception:
+                logger.debug("[LokiAnimation] touch reader stop failed", exc_info=True)
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=2.0)
 
@@ -217,6 +234,82 @@ class LokiAnimationPlugin(Plugin):
                     logger.exception("[LokiAnimation] failed to save state on stop")
 
         logger.info("[LokiAnimation] stopped")
+
+    def _start_touch(self) -> None:
+        """Listen for touchscreen taps. Missing hardware is not an error."""
+        enabled = self._touch_cfg.get("touch_enabled", True)
+        if isinstance(enabled, str):
+            enabled = enabled.strip().lower() in {"1", "true", "yes", "on"}
+        if not enabled:
+            logger.info("[LokiAnimation] touch tickle disabled in config")
+            return
+        try:
+            from dragon.touch import TouchReader
+
+            device = self._touch_cfg.get("touch_device", "auto")
+            self._touch = TouchReader(self.on_tap, device=device)
+            self._touch.start()
+        except Exception:
+            logger.exception("[LokiAnimation] touch reader could not start; continuing without touch")
+            self._touch = None
+
+    def _touch_number(self, key: str, default: float, minimum: float) -> float:
+        try:
+            value = float(self._touch_cfg.get(key, default))
+        except (TypeError, ValueError):
+            return default
+        return value if value >= minimum else default
+
+    def on_tap(self, now: float | None = None) -> str:
+        """Handle one screen tap: tickle Loki, or throw a tantrum if over-touched.
+
+        Returns "tickle", "cooldown", "tantrum", or "ignored".
+        """
+        now = time.monotonic() if now is None else float(now)
+        cooldown = self._touch_number("tickle_cooldown_seconds", 3.0, 0.0)
+        window = self._touch_number("tantrum_window_seconds", 6.0, 0.5)
+        limit = int(self._touch_number("tantrum_taps", 6, 2))
+
+        with self._lock:
+            if self._state is None or self._animator is None:
+                return "ignored"
+            if now < self._tantrum_until:
+                self._last_touch_result = "tantrum"
+                return "tantrum"
+
+            self._tap_times = [t for t in self._tap_times if now - t <= window]
+            self._tap_times.append(now)
+            if len(self._tap_times) >= limit:
+                self._tap_times.clear()
+                seconds = self._touch_number("tantrum_seconds", 4.0, 0.5)
+                self._tantrum_until = now + seconds
+                self._animator.start_reaction("tantrum", seconds)
+                self._state.mood = max(0, self._state.mood - 8)
+                self._last_touch_result = "tantrum"
+                logger.info("[LokiAnimation] over-touched; Loki throws a tantrum")
+                return "tantrum"
+
+            self._animator.start_reaction("tickle", 1.6)
+            if now - self._last_tickle_xp < cooldown:
+                self._last_touch_result = "cooldown"
+                return "cooldown"
+            self._last_tickle_xp = now
+            self._state.interact("play")
+            if self._store:
+                try:
+                    self._store.save(self._state)
+                except Exception:
+                    logger.exception("[LokiAnimation] failed to save state after tickle")
+            self._last_touch_result = "tickle"
+            return "tickle"
+
+    def set_plugin_summary(self, lines, screen_size=None) -> None:
+        """Show running plugins and the screen size in the corner of the display."""
+        if self._animator is None:
+            return
+        self._animator.set_plugin_lines(lines)
+        if screen_size:
+            self._animator.screen_size = tuple(int(v) for v in screen_size)
 
     # Public interaction API
 
@@ -304,8 +397,7 @@ class LokiAnimationPlugin(Plugin):
         while not self._stop_flag:
             t0 = time.monotonic()
             try:
-                with self._lock:
-                    state = self._state
+                with self._lock:                    state = self._state
                     frame = self._frame_index
                     self._frame_index += 1
 
