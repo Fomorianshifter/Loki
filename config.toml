@@ -429,7 +429,7 @@ shutdown = 2
 [main.plugins.ups_hat_c]
 
 enabled = false
-label_on = true  # show BAT label
+label_on = false  # show BAT label
 shutdown = 5  # shutdown at battery %
 
 # PiSugar 2/3 unified plugin (parked: overlaps pisugar3)
