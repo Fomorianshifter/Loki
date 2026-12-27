@@ -482,6 +482,10 @@ def main():
         except Exception:
             logger.exception("Failed to bind Krawl honeypot to the dragon")
 
+    map_source = getattr(krawl_plugin, "map_snapshot", None)
+    if web_ui is not None and callable(map_source):
+        web_ui.krawl_map_source = map_source
+
     # Call on_start for each plugin (safe)
     for name, plugin in plugins.items():
         logger.info("Starting plugin %s", name)

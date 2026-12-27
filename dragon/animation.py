@@ -118,6 +118,52 @@ class DragonAnimator:
         self._reaction_until = 0.0
         self._pose = (0, 0, 0)
 
+        self._map_source = None
+        self._map_panel = None
+        self._map_snapshot = None
+        self._map_read_at = float("-inf")
+        self._layout_scale = 1.0
+
+    def set_attacker_map(self, source) -> None:
+        """Show the Krawl attacker map along the bottom of the screen.
+
+        source is a callable returning a map snapshot, or None to hide it.
+        """
+        if not callable(source) or self.width < 320 or self.height < 240:
+            self._map_source = None
+            self._map_panel = None
+            return
+        from dragon.attacker_map import AttackerMapPanel
+
+        panel_h = max(96, min(124, int(self.height * 0.37)))
+        self._map_panel = AttackerMapPanel(self.width, panel_h)
+        self._map_snapshot = None
+        self._map_read_at = float("-inf")
+        self._map_source = source
+
+    def _read_map(self):
+        source = self._map_source
+        if source is None:
+            return None
+        now = time.monotonic()
+        if self._map_snapshot is None or now - self._map_read_at >= 0.5:
+            try:
+                snapshot = source()
+            except Exception:
+                snapshot = self._map_snapshot or {"entries": [], "error": "Map unavailable"}
+            self._map_snapshot = snapshot if isinstance(snapshot, dict) else {"entries": []}
+            self._map_read_at = now
+            return self._map_snapshot
+        elapsed = now - self._map_read_at
+        entries = self._map_snapshot.get("entries") or []
+        if not any(e.get("pulse") is not None for e in entries):
+            return self._map_snapshot
+        advanced = dict(self._map_snapshot)
+        advanced["entries"] = [
+            dict(e, pulse=e["pulse"] + elapsed) if e.get("pulse") is not None else e for e in entries
+        ]
+        return advanced
+
     def set_plugin_lines(self, lines) -> None:
         """Set the plugin summary drawn in the top-right corner."""
         self._plugin_lines = [str(line).strip() for line in (lines or []) if str(line).strip()]
@@ -162,6 +208,17 @@ class DragonAnimator:
         bob = int(math.sin(frame / 8.0) * 2)
         cx = self.width // 2
         cy = self.height // 2 + 35 + bob
+        panel = self._map_panel
+        map_top = self.height
+        self._layout_scale = 1.0
+        if panel is not None:
+            map_top = self.height - panel.height
+            stage_top = 62
+            stage_h = map_top - stage_top
+            stage_scale = {"hatchling": 0.65, "juvenile": 0.90, "adult": 1.20}.get(state.stage, 1.15)
+            needed = 200.0 * stage_scale + 8
+            self._layout_scale = max(0.45, min(1.0, stage_h / needed))
+            cy = stage_top + int(stage_h * 0.52) + bob
         walk = None
         if scared:
             # Pace back and forth while the Krawl trap alert is showing.
@@ -180,9 +237,12 @@ class DragonAnimator:
             cx += int(math.sin(reaction_age * 40.0) * 4)
             cy += int(abs(math.sin(reaction_age * 9.0)) * 5)
 
-        self._pose = (cx, cy, {"hatchling": 0.65, "juvenile": 0.90, "adult": 1.20}.get(state.stage, 1.0))
+        self._pose = (cx, cy, {"hatchling": 0.65, "juvenile": 0.90, "adult": 1.20}.get(state.stage, 1.0) * self._layout_scale)
 
-        if state.stage == "egg":
+        if state.stage == "egg" and self._layout_scale < 1.0:
+            self._draw_scaled_egg(img, cx, cy, state, frame, scared)
+            draw = ImageDraw.Draw(img)
+        elif state.stage == "egg":
             self._draw_egg(draw, cx, cy, state, frame, scared=scared)
         else:
             self._draw_dragon(draw, cx, cy, state, frame, scared=scared, walk=walk, reaction=reaction)
@@ -195,10 +255,27 @@ class DragonAnimator:
         if self.plugin_overlay:
             self._draw_plugin_overlay(draw)
 
+        if panel is not None:
+            snapshot = self._read_map()
+            if snapshot is not None:
+                panel.draw(img, map_top, snapshot)
+                draw = ImageDraw.Draw(img)
+
         if scared:
             self._draw_alert_banner(draw, alert)
 
         return img
+
+    def _draw_scaled_egg(self, img, cx, cy, state, frame, scared) -> None:
+        sprite = Image.new("RGBA", (180, 200), (0, 0, 0, 0))
+        self._draw_egg(ImageDraw.Draw(sprite), 90, 100, state, frame, scared=scared)
+        scale = self._layout_scale
+        size = (max(1, int(180 * scale)), max(1, int(200 * scale)))
+        sprite = sprite.resize(size, Image.BILINEAR)
+        img.paste(sprite, (cx - int(90 * scale), cy - int(100 * scale)), sprite)
+        draw = ImageDraw.Draw(img)
+        caption = "Keep Loki company to hatch!"
+        draw.text((cx - self._text_width(draw, caption) // 2, cy + int(84 * scale)), caption, font=self._font, fill=(255, 220, 130))
 
     def _walk_pose(self, frame: int, stage: str) -> dict:
         """Return the walk offset, bob, squash, leg swing, and facing for frame.
@@ -281,7 +358,7 @@ class DragonAnimator:
         colors = ((255, 240, 140), (255, 255, 255), (255, 190, 230), (170, 230, 255))
         for index in range(9):
             angle = index * (2 * math.pi / 9) + age * 2.2
-            radius = 78 + 18 * math.sin(age * 6 + index)
+            radius = (78 + 18 * math.sin(age * 6 + index)) * self._layout_scale
             sx = cx + int(math.cos(angle) * radius * 1.25)
             sy = cy - 10 + int(math.sin(angle) * radius * 0.8)
             size = 3 + int(3 * (0.5 + 0.5 * math.sin(age * 9 + index * 1.7)))
@@ -291,13 +368,14 @@ class DragonAnimator:
 
     def _draw_tantrum(self, draw: ImageDraw.ImageDraw, cx: int, cy: int, age: float) -> None:
         puff = int((age * 12) % 14)
+        k = self._layout_scale
         for side in (-1, 1):
-            px = cx + side * (70 + puff)
-            py = cy - 70 - puff // 2
+            px = cx + side * int((70 + puff) * k)
+            py = cy - int(70 * k) - puff // 2
             draw.ellipse((px - 7, py - 5, px + 7, py + 5), fill=(210, 210, 215))
             draw.ellipse((px + side * 8 - 4, py - 9, px + side * 8 + 4, py - 1), fill=(180, 180, 190))
         label = "Hmph!"
-        draw.text((cx + 58, cy - 96), label, font=self._font, fill=(255, 120, 110))
+        draw.text((cx + int(58 * k), cy - int(96 * k)), label, font=self._font, fill=(255, 120, 110))
 
     def _text_width(self, draw: ImageDraw.ImageDraw, text: str) -> int:
         try:
@@ -574,6 +652,14 @@ class DragonAnimator:
     def _draw_alert_banner(self, draw: ImageDraw.ImageDraw, alert) -> None:
         message = alert if isinstance(alert, str) and alert.strip() else "KRAWL ALERT"
         message = message.strip()[:48]
+        panel = self._map_panel
+        if panel is not None:
+            bottom = self.height - panel.height
+            top = bottom - 20
+            draw.rectangle((0, top, self.width, bottom), fill=(120, 16, 28))
+            draw.rectangle((0, top, self.width, top + 2), fill=(255, 196, 72))
+            draw.text((12, top + 6), message, font=self._font, fill=(255, 236, 210))
+            return
         top = self.height - 36
         draw.rectangle((0, top, self.width, self.height), fill=(120, 16, 28))
         draw.rectangle((0, top, self.width, top + 3), fill=(255, 196, 72))
@@ -618,7 +704,8 @@ class DragonAnimator:
             fill=(255, 210, 80),
             width=2,
         )
-        draw.text((x - 64, y + 95), "Keep Loki company to hatch!", font=self._font, fill=(255, 220, 130))
+        if self._layout_scale >= 1.0:
+            draw.text((x - 64, y + 95), "Keep Loki company to hatch!", font=self._font, fill=(255, 220, 130))
 
 
     def _blink_interval_bounds(self) -> tuple[int, int]:
@@ -662,7 +749,7 @@ class DragonAnimator:
         reaction: str | None = None,
     ) -> None:
         scale_map = {"hatchling": 0.65, "juvenile": 0.90, "adult": 1.20}
-        scale = scale_map.get(state.stage, 1.0)
+        scale = scale_map.get(state.stage, 1.0) * self._layout_scale
 
         def s(v: float) -> int:
             return int(v * scale)
@@ -948,7 +1035,15 @@ class DragonAnimator:
                 width=max(2, s(4)),
             )
 
-        if state.stage == "adult":
+        if state.stage == "adult" and self._layout_scale < 1.0:
+            caption = "Ancient flame awakens"
+            draw.text(
+                (x - self._text_width(draw, caption) // 2, y + s(76)),
+                caption,
+                font=self._font,
+                fill=(255, 170, 70),
+            )
+        elif state.stage == "adult":
             draw.text(
                 (x - s(45), y + s(82)),
                 "Ancient flame awakens",

@@ -19,6 +19,11 @@ live Krawl metrics scrape:
 Configuration is read from [main.plugins.krawl_honeypot] in config.toml.
 A [plugins.krawl_honeypot] table, when present, overrides matching keys.
 Krawl being offline, slow, or not installed never crashes Loki.
+
+The same poller also reads the attacker locations Krawl has already saved,
+for the map on the screen and the web dashboard. Optional keys:
+map_enabled (default true), map_on_screen (default true), map_limit
+(default 40) and map_db_path (optional read-only SQLite fallback).
 """
 
 from __future__ import annotations
@@ -51,6 +56,10 @@ DEFAULTS = {
     "timeout_seconds": 3.0,
     "cooldown_seconds": 30.0,
     "alert_seconds": 12.0,
+    "map_enabled": True,
+    "map_on_screen": True,
+    "map_limit": 40,
+    "map_db_path": "",
 }
 
 TRIGGER_METRICS = (
@@ -134,6 +143,10 @@ def resolve_config(config) -> dict:
     merged["timeout_seconds"] = _as_float(merged.get("timeout_seconds"), 3.0, 0.2)
     merged["cooldown_seconds"] = _as_float(merged.get("cooldown_seconds"), 30.0, 0.0)
     merged["alert_seconds"] = _as_float(merged.get("alert_seconds"), 12.0, 1.0)
+    merged["map_enabled"] = _as_bool(merged.get("map_enabled"), True)
+    merged["map_on_screen"] = _as_bool(merged.get("map_on_screen"), True)
+    merged["map_limit"] = int(min(100, _as_float(merged.get("map_limit"), 40, 5)))
+    merged["map_db_path"] = str(merged.get("map_db_path") or "").strip()
     return merged
 
 
@@ -233,10 +246,43 @@ class KrawlHoneypotPlugin(Plugin):
             "alert_active": False,
             "alert_message": "",
         }
+        self._map = None
+        if self.settings["enabled"] and self.settings["map_enabled"]:
+            try:
+                from dragon.attacker_feed import DEFAULT_DB_PATHS, AttackerMapFeed
+
+                db_paths = DEFAULT_DB_PATHS
+                if self.settings["map_db_path"]:
+                    db_paths = (self.settings["map_db_path"],) + DEFAULT_DB_PATHS
+                self._map = AttackerMapFeed(
+                    self.metrics_url[: -len("/metrics")],
+                    timeout=self.settings["timeout_seconds"],
+                    limit=self.settings["map_limit"],
+                    db_paths=db_paths,
+                )
+            except Exception:
+                logger.exception("[Krawl] attacker map could not start")
 
     def bind_dragon(self, dragon) -> None:
         """Remember the dragon animation plugin that draws the scared alert."""
         self._dragon = dragon
+        attach = getattr(dragon, "set_attacker_map", None)
+        if self._map is not None and self.settings["map_on_screen"] and callable(attach):
+            try:
+                attach(self._map.snapshot)
+            except Exception:
+                logger.exception("[Krawl] could not attach the attacker map to the screen")
+
+    def map_snapshot(self) -> dict:
+        """Return the cached attacker locations for the web dashboard."""
+        if self._map is None:
+            return {"enabled": False, "online": False, "entries": [], "error": "", "version": 0}
+        return self._map.snapshot()
+
+    def refresh_map(self, now: float | None = None, force_recent: bool = False) -> dict:
+        if self._map is None:
+            return self.map_snapshot()
+        return self._map.refresh(now=now, force_recent=force_recent)
 
     @property
     def metrics_url(self) -> str:
@@ -371,10 +417,15 @@ class KrawlHoneypotPlugin(Plugin):
     def _poll_loop(self) -> None:
         interval = self.settings["poll_interval_seconds"]
         while not self._stop.is_set():
+            before = self.state
             try:
                 self.poll_once()
             except Exception:
                 logger.exception("[Krawl] poll failed")
+            if self._map is not None and not self._stop.is_set():
+                after = self.state
+                busy = any(before.get(k) != after.get(k) for k in ("accesses", "honeypot_triggers", "total_attacks"))
+                self.refresh_map(force_recent=busy and before.get("online", False))
             self._stop.wait(interval)
 
 

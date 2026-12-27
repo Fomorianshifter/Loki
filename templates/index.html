@@ -11,6 +11,7 @@
         .bar { height: 8px; background: #222; border-radius: 4px; overflow: hidden; }
         .bar > div { height: 100%; background: #4ade80; transition: width 0.3s; }
     </style>
+    <link rel="stylesheet" href="/static/krawl_map.css">
 </head>
 <body class="p-4 max-w-6xl mx-auto">
     <header class="flex justify-between items-center mb-6 pb-4 border-b border-gray-700">
@@ -76,6 +77,42 @@
             </div>
         </div>
     </div>
+
+    <section id="kmap-card" class="card kmap-card" hidden>
+        <div class="kmap-head">
+            <h2 class="kmap-title"><span id="kmap-dot" class="kmap-dot"></span>Krawl Attackers</h2>
+            <span id="kmap-meta" class="kmap-meta" aria-live="polite">Connecting to Krawl…</span>
+        </div>
+        <div class="kmap-body">
+            <div>
+                <div id="kmap-view" class="kmap-view" role="img" aria-label="World map of recent Krawl attackers">
+                    <canvas id="kmap-canvas"></canvas>
+                    <div class="kmap-zoom">
+                        <button type="button" id="kmap-in" aria-label="Zoom in">+</button>
+                        <button type="button" id="kmap-out" aria-label="Zoom out">−</button>
+                        <button type="button" id="kmap-reset" aria-label="Reset view" title="Reset view">⌂</button>
+                    </div>
+                    <div id="kmap-empty" class="kmap-empty" hidden></div>
+                    <div id="kmap-tip" class="kmap-tip" hidden></div>
+                    <div id="kmap-credit" class="kmap-credit">© Esri, HERE, Garmin, © OpenStreetMap contributors</div>
+                </div>
+                <div class="kmap-legend">
+                    <span><i style="background:#ff5c52"></i>Attacker</span>
+                    <span><i style="background:#f2a63b"></i>Bad crawler</span>
+                    <span><i style="background:#60a5fa"></i>Local network</span>
+                    <span>IP locations are approximate</span>
+                </div>
+            </div>
+            <div class="kmap-side">
+                <h3>Recent locations</h3>
+                <ul id="kmap-list" class="kmap-list"></ul>
+                <div id="kmap-local" class="kmap-local" hidden>
+                    <h3>Local network</h3>
+                    <ul id="kmap-local-list" class="kmap-list"></ul>
+                </div>
+            </div>
+        </div>
+    </section>
 
     <div class="card p-4 mt-4">
         <h2 class="text-lg mb-2">Logs</h2>
@@ -243,5 +280,6 @@
         setInterval(refreshStatus, 2000);
         refreshStatus();
     </script>
+    <script src="/static/krawl_map.js"></script>
 </body>
 </html>

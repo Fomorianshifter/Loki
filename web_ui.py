@@ -27,6 +27,10 @@ except ModuleNotFoundError:
     tomllib = None
 
 _SECRET_NAMES = {"api_key", "password", "secret", "token"}
+_MAP_ASSETS = {
+    "/static/krawl_map.js": ("krawl_map.js", "text/javascript; charset=utf-8"),
+    "/static/krawl_map.css": ("krawl_map.css", "text/css; charset=utf-8"),
+}
 
 _logger = logging.getLogger(__name__)
 
@@ -490,6 +494,7 @@ class ConfigWebUI:
         self.csrf_token = secrets.token_urlsafe(32)
         self.server: ThreadingHTTPServer | None = None
         self.thread: threading.Thread | None = None
+        self.krawl_map_source = None
 
     def _load(self) -> dict:
         if tomllib is None:
@@ -569,6 +574,17 @@ class ConfigWebUI:
                 "alert_message": krawl.get("alert_message", ""),
             }
         return payload
+
+    def _krawl_map_snapshot(self) -> dict:
+        source = self.krawl_map_source or self.shared_state.get("krawl_map")
+        if not callable(source):
+            return {"enabled": False, "online": False, "entries": [], "error": "", "version": 0}
+        try:
+            snapshot = source()
+        except Exception:
+            _logger.debug("Reading the Krawl map failed", exc_info=True)
+            return {"enabled": True, "online": False, "entries": [], "error": "Map unavailable", "version": 0}
+        return snapshot if isinstance(snapshot, dict) else {"enabled": False, "online": False, "entries": []}
 
     def _interact_handler(self):
         handler = self.shared_state.get("interact_handler")
@@ -947,6 +963,24 @@ button:hover {{ background: #374151; }}
                         self._send_json(HTTPStatus.OK, payload)
                     return
 
+                if route.path == "/api/krawl/map":
+                    body = json.dumps(server_instance._krawl_map_snapshot()).encode("utf-8")
+                    self._send_bytes("application/json", body, "no-store")
+                    return
+
+                if route.path == "/api/krawl/land":
+                    from dragon.world_land import LAND_RINGS
+                    body = json.dumps({"scale": 2, "rings": LAND_RINGS}).encode("utf-8")
+                    self._send_bytes("application/json", body, "private, max-age=86400")
+                    return
+
+                asset = _MAP_ASSETS.get(route.path)
+                if asset is not None:
+                    name, content_type = asset
+                    asset_path = Path(__file__).parent / "templates" / name
+                    self._send_bytes(content_type, asset_path.read_bytes(), "no-cache")
+                    return
+
                 if route.path == "/api/status":
                     self.send_response(HTTPStatus.OK)
                     self.send_header("Content-Type", "application/json")
@@ -975,6 +1009,15 @@ button:hover {{ background: #374151; }}
                     return
 
                 self.send_error(HTTPStatus.NOT_FOUND)
+
+            def _send_bytes(self, content_type, body, cache_control) -> None:
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", cache_control)
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                self.wfile.write(body)
 
             def _send_json(self, status, payload) -> None:
                 body = json.dumps(payload).encode("utf-8")

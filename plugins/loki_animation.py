@@ -152,6 +152,7 @@ class LokiAnimationPlugin(Plugin):
         self._last_tickle_xp = float("-inf")
         self._tantrum_until = 0.0
         self._last_touch_result = ""
+        self._map_source = None
 
     # Plugin lifecycle
 
@@ -186,6 +187,8 @@ class LokiAnimationPlugin(Plugin):
                     if key in display_section:
                         anim_cfg[key] = display_section.get(key)
             self._animator = DragonAnimator(anim_cfg)
+            if self._map_source is not None:
+                self.set_attacker_map(self._map_source)
             self._touch_cfg = dict(display_section) if isinstance(display_section, dict) else {}
 
             display_cfg = _resolve_display_config(self.config)
@@ -302,6 +305,16 @@ class LokiAnimationPlugin(Plugin):
                     logger.exception("[LokiAnimation] failed to save state after tickle")
             self._last_touch_result = "tickle"
             return "tickle"
+
+    def set_attacker_map(self, source) -> None:
+        '''Show the Krawl attacker map at the bottom of the main screen.'''
+        self._map_source = source
+        if self._animator is None:
+            return
+        try:
+            self._animator.set_attacker_map(source)
+        except Exception:
+            logger.exception("[LokiAnimation] attacker map could not be shown")
 
     def set_plugin_summary(self, lines, screen_size=None) -> None:
         """Show running plugins and the screen size in the corner of the display."""
