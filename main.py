@@ -488,12 +488,9 @@ def main():
 
     if dragon_plugin is not None and callable(getattr(dragon_plugin, "set_plugin_summary", None)):
         screen_size = None
-        fb_width = getattr(dragon_plugin._display, "width", None) if getattr(dragon_plugin, "_display", None) else None
-        fb_height = getattr(dragon_plugin._display, "height", None) if getattr(dragon_plugin, "_display", None) else None
-        if fb_width and fb_height and getattr(getattr(dragon_plugin, "_display", None), "fb", None) is not None:
-            screen_size = (fb_width, fb_height)
-        elif getattr(dragon_plugin, "_animator", None) is not None:
-            screen_size = (dragon_plugin._animator.width, dragon_plugin._animator.height)
+        animator = getattr(dragon_plugin, "_animator", None)
+        if animator is not None:
+            screen_size = (animator.width, animator.height)
         try:
             dragon_plugin.set_plugin_summary(plugin_screen_lines(plugins), screen_size)
         except Exception:

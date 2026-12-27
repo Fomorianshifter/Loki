@@ -119,8 +119,8 @@ class DragonAnimator:
         self._pose = (0, 0, 0)
 
     def set_plugin_lines(self, lines) -> None:
-        """Set the short plugin summary drawn in the top-right corner."""
-        self._plugin_lines = [str(line)[:34] for line in (lines or []) if str(line).strip()][:4]
+        """Set the plugin summary drawn in the top-right corner."""
+        self._plugin_lines = [str(line).strip() for line in (lines or []) if str(line).strip()]
 
     def start_reaction(self, kind: str, seconds: float) -> None:
         """Start a tickle or tantrum reaction. Thread-safe."""
@@ -299,23 +299,50 @@ class DragonAnimator:
         label = "Hmph!"
         draw.text((cx + 58, cy - 96), label, font=self._font, fill=(255, 120, 110))
 
+    def _text_width(self, draw: ImageDraw.ImageDraw, text: str) -> int:
+        try:
+            return int(draw.textlength(text, font=self._font))
+        except Exception:
+            return len(text) * 6
+
+    def _wrap_overlay_line(self, draw: ImageDraw.ImageDraw, line: str, max_width: int) -> list[str]:
+        if self._text_width(draw, line) <= max_width:
+            return [line]
+        rows: list[str] = []
+        current = ""
+        for piece in line.split(" "):
+            candidate = piece if not current else f"{current} {piece}"
+            if current and self._text_width(draw, candidate) > max_width:
+                rows.append(current)
+                current = piece
+            else:
+                current = candidate
+        if current:
+            rows.append(current)
+        return rows or [line]
+
+    def _plugin_overlay_lines(self, draw: ImageDraw.ImageDraw, max_width: int) -> list[str]:
+        source = [f"Screen {self.width}x{self.height}"]
+        source.extend(self._plugin_lines)
+        lines: list[str] = []
+        for line in source:
+            lines.extend(self._wrap_overlay_line(draw, line, max_width))
+        return lines
+
     def _draw_plugin_overlay(self, draw: ImageDraw.ImageDraw) -> None:
-        lines = list(self._plugin_lines)
-        if self.screen_size:
-            lines.insert(0, f"Screen {self.screen_size[0]}x{self.screen_size[1]}")
-        elif not lines:
-            lines = [f"Screen {self.width}x{self.height}"]
+        status_right = 268
+        gap = 8
+        right = self.width - 6
+        max_box = right - (status_right + gap)
+        if max_box < 40:
+            return
+        max_text = max_box - 12
+        lines = self._plugin_overlay_lines(draw, max_text)
         if not lines:
             return
-        widths = []
-        for line in lines:
-            try:
-                widths.append(int(draw.textlength(line, font=self._font)))
-            except Exception:
-                widths.append(len(line) * 6)
-        box_w = max(widths) + 12
+        widths = [self._text_width(draw, line) for line in lines]
+        box_w = min(max_box, max(widths) + 12)
         box_h = len(lines) * 12 + 8
-        right = self.width - 6
         left = right - box_w
         top = 6
         draw.rounded_rectangle((left, top, right, top + box_h), radius=6, fill=(8, 14, 28), outline=(70, 90, 130))
@@ -370,8 +397,7 @@ class DragonAnimator:
             color = stops[-1][1]
             for index in range(len(stops) - 1):
                 left_at, left_color = stops[index]
-                right_at, right_color = stops[index + 1]
-                if left_at <= position <= right_at:
+                right_at, right_color = stops[index + 1]                if left_at <= position <= right_at:
                     span = max(0.0001, right_at - left_at)
                     color = self._blend(left_color, right_color, (position - left_at) / span)
                     break
@@ -397,7 +423,8 @@ class DragonAnimator:
         sun_x = self.width - 92
         sun_y = int(self.height * 0.62)
         draw.ellipse((sun_x - 46, sun_y - 46, sun_x + 46, sun_y + 46), fill=(255, 196, 110))
-        draw.ellipse((sun_x - 30, sun_y - 30, sun_x + 30, sun_y + 30), fill=(255, 226, 140))        for index, (base_x, y, scale) in enumerate(((40, 78, 1.1), (180, 54, 0.8), (300, 96, 1.0))):
+        draw.ellipse((sun_x - 30, sun_y - 30, sun_x + 30, sun_y + 30), fill=(255, 226, 140))
+        for index, (base_x, y, scale) in enumerate(((40, 78, 1.1), (180, 54, 0.8), (300, 96, 1.0))):
             x = (base_x + frame * (1 + index % 2)) % (self.width + 80) - 40
             self._draw_cloud(draw, x, y, scale, (255, 214, 186))
 
@@ -769,8 +796,7 @@ class DragonAnimator:
         )
         draw.ellipse(
             (x - s(32), y - s(25), x + s(25), y - s(1)),
-            fill=highlight,
-        )
+            fill=highlight,        )
 
         # Horns and short back spines add a more recognizable silhouette.
         for side in (-1, 1):
@@ -796,7 +822,8 @@ class DragonAnimator:
         sleeping = state.mood_name == "sleepy"
         periodic_blink = self.blink_enabled and self._is_periodic_blink(frame)
         blink = (sleeping or periodic_blink) and not scared
-        for eye_x in (x - s(14), x + s(14)):            if scared:
+        for eye_x in (x - s(14), x + s(14)):
+            if scared:
                 # Big wide frightened eyes: large whites, small pupils.
                 draw.ellipse(
                     (eye_x - s(12), eye_y - s(9), eye_x + s(12), eye_y + s(16)),

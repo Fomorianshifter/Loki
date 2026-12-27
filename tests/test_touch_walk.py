@@ -126,3 +126,23 @@ class WalkAndOverlayTests(unittest.TestCase):
         animator.start_reaction("tickle", 2.0)
         after = animator.render(state, 5).tobytes()
         self.assertNotEqual(before, after)
+
+    def test_overlay_keeps_full_plugin_names_and_visible_size(self):
+        from PIL import Image, ImageDraw
+
+        animator = DragonAnimator({"width": 480, "height": 320, "background": "digital_rain"})
+        animator.set_plugin_lines([
+            "Plugins: krawl, honeypot, loki_animation",
+            "display-password: not loaded",
+        ])
+        animator.screen_size = (320, 480)
+        self.assertIn("loki_animation", animator._plugin_lines[0])
+        draw = ImageDraw.Draw(Image.new("RGB", (480, 320)))
+        lines = animator._plugin_overlay_lines(draw, 186)
+        joined = " ".join(lines)
+        self.assertEqual(lines[0], "Screen 480x320")
+        self.assertNotIn("320x480", joined)
+        self.assertIn("loki_animation", joined)
+        self.assertIn("display-password: not loaded", joined)
+        for line in lines:
+            self.assertLessEqual(animator._text_width(draw, line), 186)
