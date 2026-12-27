@@ -136,13 +136,14 @@ class TestConfigWebUI(unittest.TestCase):
         ui = ConfigWebUI("config.toml", host="10.0.0.2")
         self.assertEqual(str(ui.client_network), "10.0.0.0/24")
 
-    def test_hides_secret_fields(self):
+    def test_includes_secret_fields(self):
         fields = dict(
             _flatten_settings(
                 {"plugins": {"wpa_sec": {"api_key": "do-not-display", "enabled": True}}}
             )
         )
-        self.assertNotIn(("plugins", "wpa_sec", "api_key"), fields)
+        self.assertIn(("plugins", "wpa_sec", "api_key"), fields)
+        self.assertEqual(fields[("plugins", "wpa_sec", "api_key")], "do-not-display")
         self.assertTrue(fields[("plugins", "wpa_sec", "enabled")])
 
     def test_parses_existing_value_types(self):
@@ -169,7 +170,7 @@ class TestConfigWebUI(unittest.TestCase):
         request._is_allowed_client = lambda: True
         request.send_error = mock.Mock()
 
-        with mock.patch.object(ui, "_load", side_effect=AssertionError("_load should not be called")):
+        with mock.patch.object(ui, "_load", return_value={"enabled": True}):
             with mock.patch.object(
                 ui, "_save", side_effect=AssertionError("_save should not be called")
             ):
@@ -203,7 +204,7 @@ class TestConfigWebUI(unittest.TestCase):
 
         request.send_error.assert_not_called()
         request.send_response.assert_called_once_with(HTTPStatus.SEE_OTHER)
-        request.send_header.assert_called_once_with("Location", "/config")
+        request.send_header.assert_called_once_with("Location", "/config?saved=1")
         request.end_headers.assert_called_once()
         save_mock.assert_called_once_with({"enabled": False})
 
@@ -450,6 +451,247 @@ class TestCompanionAndTelemetry(unittest.TestCase):
         self.assertIn("/api/interact", dashboard)
         self.assertIn("companion-action-status", dashboard)
 
+
+
+class TestConfigEditorAndAuth(unittest.TestCase):
+    def _start(self, config_text, host="127.0.0.1"):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        config_path = Path(directory.name) / "config.toml"
+        config_path.write_text(config_text)
+        ui = ConfigWebUI(config_path, host=host, port=0)
+        ui.start()
+        self.addCleanup(ui.stop)
+        return ui, ui.server.server_address[1], config_path
+
+    def _request(self, port, path, method="GET", body=None, headers=None):
+        from urllib.request import Request
+        from urllib.error import HTTPError
+
+        request = Request(
+            f"http://127.0.0.1:{port}{path}",
+            data=body,
+            method=method,
+            headers=headers or {},
+        )
+        try:
+            with urlopen(request) as response:
+                return response.status, dict(response.headers), response.read().decode()
+        except HTTPError as error:
+            return error.code, dict(error.headers), error.read().decode()
+
+    def test_dashboard_has_settings_button(self):
+        ui, port, _ = self._start("enabled = true\n")
+        status, _, dashboard = self._request(port, "/")
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertIn('href="/config"', dashboard)
+        self.assertIn(">Settings</a>", dashboard)
+
+    def test_config_page_renders_secrets_and_sections(self):
+        config = """
+[main]
+wordlist = "/home/loki/wordlists/my_custom_wordlist.txt"
+
+[main.network]
+hostname = "loki-rpi"
+
+[main.plugins.wigle]
+enabled = false
+api_key = "wigle-secret"
+
+[main.auth]
+token = "change-me"
+password = "login"
+
+[ui.web]
+auth = false
+"""
+        ui, port, _ = self._start(config)
+        status, _, page = self._request(port, "/config")
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertIn("[main]", page)
+        self.assertIn("[main.network]", page)
+        self.assertIn("[main.plugins.wigle]", page)
+        self.assertIn("[ui.web]", page)
+        self.assertIn('name="main.network.hostname"', page)
+        self.assertIn('name="main.wordlist"', page)
+        self.assertIn('name="main.plugins.wigle.enabled"', page)
+        self.assertIn('type="password" name="main.plugins.wigle.api_key"', page)
+        self.assertIn('type="password" name="main.auth.token"', page)
+        self.assertIn('type="password" name="main.auth.password"', page)
+        self.assertIn("toggle-secret", page)
+        self.assertIn(">Show</button>", page)
+        self.assertIn('id="config-search"', page)
+        self.assertIn("Back to Dashboard", page)
+        self.assertIn("background: #0a0a0a", page)
+        self.assertNotIn("Secrets are deliberately excluded", page)
+
+    def test_post_saves_secrets_and_other_types(self):
+        config = """
+# keep this comment
+[main]
+wordlist = "/old/wordlist.txt"
+count = 1
+ratio = 1.5
+
+[main.network]
+hostname = "loki-rpi"
+dns = ["1.1.1.1", "8.8.8.8"]
+
+[main.plugins.wigle]
+enabled = false
+api_key = ""
+"""
+        ui, port, config_path = self._start(config)
+        status, _, page = self._request(port, "/config")
+        self.assertEqual(status, HTTPStatus.OK)
+        import re
+        from html import unescape
+        import tomllib
+
+        csrf = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
+        snapshot = unescape(re.search(r'name="_snapshot" value="([^"]+)"', page).group(1))
+        body = urlencode(
+            {
+                "csrf_token": csrf,
+                "_snapshot": snapshot,
+                "main.wordlist": "/home/loki/wordlists/custom.txt",
+                "main.count": "7",
+                "main.ratio": "2.5",
+                "main.network.hostname": "loki",
+                "main.network.dns": "['9.9.9.9', '1.1.1.1']",
+                "main.plugins.wigle.enabled": "true",
+                "main.plugins.wigle.api_key": "encoded-token",
+            }
+        ).encode()
+        from urllib.request import Request, HTTPRedirectHandler, build_opener
+        from urllib.error import HTTPError
+
+        class NoRedirect(HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+
+        request = Request(
+            f"http://127.0.0.1:{port}/config",
+            data=body,
+            method="POST",
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+        try:
+            build_opener(NoRedirect).open(request)
+            self.fail("expected redirect after save")
+        except HTTPError as error:
+            status = error.code
+            headers = dict(error.headers)
+        self.assertEqual(status, HTTPStatus.SEE_OTHER)
+        self.assertEqual(headers.get("Location"), "/config?saved=1")
+        saved = config_path.read_text()
+        self.assertIn("# keep this comment", saved)
+        data = tomllib.loads(saved)
+        self.assertEqual(data["main"]["wordlist"], "/home/loki/wordlists/custom.txt")
+        self.assertEqual(data["main"]["count"], 7)
+        self.assertEqual(data["main"]["ratio"], 2.5)
+        self.assertEqual(data["main"]["network"]["hostname"], "loki")
+        self.assertEqual(data["main"]["network"]["dns"], ["9.9.9.9", "1.1.1.1"])
+        self.assertTrue(data["main"]["plugins"]["wigle"]["enabled"])
+        self.assertEqual(data["main"]["plugins"]["wigle"]["api_key"], "encoded-token")
+
+        status, _, saved_page = self._request(port, "/config?saved=1")
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertIn("Configuration saved.", saved_page)
+
+    def _auth_config(self, token="change-me"):
+        return f'''
+[main.auth]
+token = "{token}"
+username = "fallback-user"
+password = "fallback-pass"
+
+[ui.web]
+auth = true
+username = "login"
+password = "login"
+'''
+
+    def _basic(self, username, password):
+        import base64
+
+        token = base64.b64encode(f"{username}:{password}".encode()).decode()
+        return {"Authorization": f"Basic {token}"}
+
+    def test_auth_required_returns_401_with_basic_challenge(self):
+        ui, port, _ = self._start(self._auth_config())
+        for path, method in (
+            ("/", "GET"),
+            ("/config", "GET"),
+            ("/api/status", "GET"),
+            ("/api/interact", "POST"),
+            ("/config", "POST"),
+        ):
+            with self.subTest(path=path, method=method):
+                status, headers, _ = self._request(
+                    port, path, method=method, body=b"" if method == "POST" else None
+                )
+                self.assertEqual(status, HTTPStatus.UNAUTHORIZED)
+                self.assertEqual(headers.get("WWW-Authenticate"), 'Basic realm="Loki"')
+
+    def test_valid_basic_auth_succeeds(self):
+        ui, port, _ = self._start(self._auth_config())
+        status, _, body = self._request(port, "/", headers=self._basic("login", "login"))
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertIn("<title>Loki</title>", body)
+        status, _, page = self._request(port, "/config", headers=self._basic("login", "login"))
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertIn("Loki configuration", page)
+
+    def test_basic_auth_falls_back_to_main_auth_credentials(self):
+        config = '''
+[main.auth]
+username = "fallback-user"
+password = "fallback-pass"
+token = "change-me"
+
+[ui.web]
+auth = true
+'''
+        ui, port, _ = self._start(config)
+        status, _, _ = self._request(
+            port, "/api/status", headers=self._basic("fallback-user", "fallback-pass")
+        )
+        self.assertEqual(status, HTTPStatus.OK)
+        status, headers, _ = self._request(port, "/api/status", headers=self._basic("login", "login"))
+        self.assertEqual(status, HTTPStatus.UNAUTHORIZED)
+        self.assertEqual(headers.get("WWW-Authenticate"), 'Basic realm="Loki"')
+
+    def test_bearer_token_succeeds_only_when_not_default(self):
+        ui, port, _ = self._start(self._auth_config("strong-token"))
+        status, _, _ = self._request(
+            port, "/api/status", headers={"Authorization": "Bearer strong-token"}
+        )
+        self.assertEqual(status, HTTPStatus.OK)
+
+        ui, port, _ = self._start(self._auth_config("change-me"))
+        status, headers, _ = self._request(
+            port, "/api/status", headers={"Authorization": "Bearer change-me"}
+        )
+        self.assertEqual(status, HTTPStatus.UNAUTHORIZED)
+        self.assertEqual(headers.get("WWW-Authenticate"), 'Basic realm="Loki"')
+
+    def test_wrong_credentials_return_401(self):
+        ui, port, _ = self._start(self._auth_config("strong-token"))
+        status, headers, _ = self._request(port, "/", headers=self._basic("login", "wrong"))
+        self.assertEqual(status, HTTPStatus.UNAUTHORIZED)
+        self.assertEqual(headers.get("WWW-Authenticate"), 'Basic realm="Loki"')
+        status, headers, _ = self._request(
+            port, "/config", headers={"Authorization": "Bearer wrong-token"}
+        )
+        self.assertEqual(status, HTTPStatus.UNAUTHORIZED)
+        self.assertEqual(headers.get("WWW-Authenticate"), 'Basic realm="Loki"')
+
+    def test_auth_disabled_when_omitted(self):
+        ui, port, _ = self._start("enabled = true\n")
+        status, _, _ = self._request(port, "/config")
+        self.assertEqual(status, HTTPStatus.OK)
 
 if __name__ == "__main__":
     unittest.main()

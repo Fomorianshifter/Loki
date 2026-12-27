@@ -129,7 +129,7 @@ fps = 0.0
 [ui.web]
 enabled = true
 address = "0.0.0.0"
-auth = false
+auth = true
 username = "login"
 password = "login"
 origin = ""

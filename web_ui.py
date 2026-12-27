@@ -4,18 +4,22 @@ or private LAN network."""
 from __future__ import annotations
 
 import ast
+import base64
+import binascii
+import hmac
 import html
 import ipaddress
 import json
 import logging
 import os
+import re
 import secrets
 import tempfile
 import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlparse
 
 try:
     import tomllib
@@ -88,8 +92,209 @@ def _flatten_settings(data: dict, prefix: tuple[str, ...] = ()):
         path = prefix + (key,)
         if isinstance(value, dict):
             yield from _flatten_settings(value, path)
-        elif not _is_secret(path):
+        else:
             yield path, value
+
+
+def _iter_sections(data: dict, prefix: tuple[str, ...] = ()):
+    """Yield (section path, scalar fields) for each TOML table, in file order."""
+    scalars = []
+    children = []
+    for key, value in data.items():
+        if isinstance(value, dict):
+            children.append((key, value))
+        else:
+            scalars.append((prefix + (key,), value))
+    if scalars:
+        yield prefix, scalars
+    for key, value in children:
+        yield from _iter_sections(value, prefix + (key,))
+
+
+def _display_value(value) -> str:
+    if isinstance(value, list):
+        return str(value)
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def _digest_equal(left, right) -> bool:
+    return hmac.compare_digest(str(left).encode("utf-8"), str(right).encode("utf-8"))
+
+
+def _table(data: dict, *keys: str) -> dict:
+    current = data
+    for key in keys:
+        if not isinstance(current, dict):
+            return {}
+        current = current.get(key)
+    return current if isinstance(current, dict) else {}
+
+
+def _web_auth_enabled(data: dict) -> bool:
+    value = _table(data, "ui", "web").get("auth", False)
+    if isinstance(value, str):
+        return value.strip().lower() == "true"
+    return bool(value)
+
+
+def _basic_credentials(data: dict) -> tuple[str, str]:
+    web = _table(data, "ui", "web")
+    auth = _table(data, "main", "auth")
+    username = web["username"] if "username" in web and web["username"] is not None else auth.get("username", "")
+    password = web["password"] if "password" in web and web["password"] is not None else auth.get("password", "")
+    return str(username), str(password)
+
+
+def _request_authorized(header: str | None, data: dict) -> bool:
+    if not _web_auth_enabled(data):
+        return True
+    if not header:
+        return False
+    scheme, _, rest = header.strip().partition(" ")
+    scheme = scheme.lower()
+    rest = rest.strip()
+    if scheme == "basic":
+        try:
+            decoded = base64.b64decode(rest, validate=True).decode("utf-8")
+        except (binascii.Error, UnicodeDecodeError, ValueError):
+            return False
+        username, separator, password = decoded.partition(":")
+        if not separator:
+            return False
+        expected_user, expected_password = _basic_credentials(data)
+        return _digest_equal(username, expected_user) and _digest_equal(password, expected_password)
+    if scheme == "bearer":
+        expected = str(_table(data, "main", "auth").get("token", "") or "")
+        if not rest or not expected or expected == "change-me":
+            return False
+        return _digest_equal(rest, expected)
+    return False
+
+
+def _comment_index(text: str) -> int | None:
+    in_string = None
+    escape = False
+    for index, char in enumerate(text):
+        if in_string:
+            if in_string == '"' and char == chr(92) and not escape:
+                escape = True
+                continue
+            if char == in_string and not escape:
+                in_string = None
+            escape = False
+            continue
+        if char in ('"', "'"):
+            in_string = char
+        elif char == "#":
+            return index
+    return None
+
+
+def _bracket_delta(text: str) -> int:
+    depth = 0
+    in_string = None
+    escape = False
+    for char in text:
+        if in_string:
+            if in_string == '"' and char == chr(92) and not escape:
+                escape = True
+                continue
+            if char == in_string and not escape:
+                in_string = None
+            escape = False
+            continue
+        if char in ('"', "'"):
+            in_string = char
+        elif char == "[":
+            depth += 1
+        elif char == "]":
+            depth -= 1
+    return depth
+
+
+def _rewrite_toml(original: str, new_data: dict) -> str:
+    """Update changed values in place so comments and unchanged formatting stay."""
+    if tomllib is None:
+        raise RuntimeError("The local web UI requires Python 3.11 or later")
+    old_data = tomllib.loads(original)
+    old_values = {".".join(path): value for path, value in _flatten_settings(old_data)}
+    new_values = {".".join(path): value for path, value in _flatten_settings(new_data)}
+    changed = {
+        field: new_values[field]
+        for field in new_values
+        if field in old_values and old_values[field] != new_values[field]
+    }
+    if not changed:
+        return original
+
+    lines = original.splitlines(keepends=True)
+    output = []
+    section: tuple[str, ...] = ()
+    index = 0
+    seen = set()
+    key_pattern = re.compile(r"^(\s*)([A-Za-z0-9_-]+)(\s*=\s*)(.*)$")
+
+    while index < len(lines):
+        line = lines[index]
+        stripped = line.strip()
+        comment_at = _comment_index(stripped)
+        header_source = stripped if comment_at is None else stripped[:comment_at].strip()
+        if header_source.startswith("[") and header_source.endswith("]") and not header_source.startswith("[["):
+            section = tuple(part.strip() for part in header_source[1:-1].split(".") if part.strip())
+            output.append(line)
+            index += 1
+            continue
+
+        match = key_pattern.match(line.rstrip("\r\n"))
+        if not match or stripped.startswith("#"):
+            output.append(line)
+            index += 1
+            continue
+
+        indent, key, equals, remainder = match.groups()
+        field = ".".join(section + (key,))
+        value_and_comment = remainder
+        end = index
+        depth = _bracket_delta(value_and_comment.split("#", 1)[0] if _comment_index(value_and_comment) is None else value_and_comment[:_comment_index(value_and_comment)])
+        while depth > 0 and end + 1 < len(lines):
+            end += 1
+            value_and_comment += lines[end]
+            comment_at = _comment_index(lines[end])
+            piece = lines[end] if comment_at is None else lines[end][:comment_at]
+            depth += _bracket_delta(piece)
+
+        if field not in changed:
+            output.extend(lines[index:end + 1])
+            index = end + 1
+            continue
+
+        seen.add(field)
+        block = "".join(lines[index:end + 1])
+        newline = "\n"
+        if block.endswith("\r\n"):
+            newline = "\r\n"
+        elif block.endswith("\n"):
+            newline = "\n"
+        else:
+            newline = ""
+        comment = ""
+        last = lines[end].rstrip("\r\n")
+        comment_at = _comment_index(last)
+        if comment_at is not None:
+            comment = "  " + last[comment_at:].rstrip()
+        output.append(f"{indent}{key}{equals}{_toml_value(changed[field])}{comment}{newline}")
+        index = end + 1
+
+    missing = [field for field in changed if field not in seen]
+    if missing:
+        raise ValueError("could not update configuration fields: " + ", ".join(missing))
+
+    rewritten = "".join(output)
+    if tomllib.loads(rewritten) != new_data:
+        raise ValueError("saved configuration did not match the submitted values")
+    return rewritten
 
 
 def _parse_value(value: str, current):
@@ -362,13 +567,18 @@ class ConfigWebUI:
         return HTTPStatus.OK, payload
 
     def _save(self, data: dict) -> None:
+        if self.config_path.exists():
+            original = self.config_path.read_text(encoding="utf-8")
+            contents = _rewrite_toml(original, data) if original.strip() else _dump_toml(data)
+        else:
+            contents = _dump_toml(data)
         fd, temporary_path = tempfile.mkstemp(
             dir=self.config_path.parent, prefix=f".{self.config_path.name}.", suffix=".tmp"
         )
         try:
             os.fchmod(fd, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as temporary:
-                temporary.write(_dump_toml(data))
+                temporary.write(contents)
             os.replace(temporary_path, self.config_path)
         except Exception:
             if os.path.exists(temporary_path):
@@ -381,27 +591,126 @@ class ConfigWebUI:
         snapshot = json.dumps(
             {".".join(path): _toml_value(value) for path, value in _flatten_settings(data)}
         )
-        rows = []
-        for path, value in _flatten_settings(data):
-            field = ".".join(path)
-            escaped_field = html.escape(field, quote=True)
-            if isinstance(value, bool):
-                control = (
-                    f'<select name="{escaped_field}"><option value="true"'
-                    f'{" selected" if value else ""}>true</option><option value="false"'
-                    f'{" selected" if not value else ""}>false</option></select>'
+        sections = []
+        for section, fields in _iter_sections(data):
+            title = ".".join(section) if section else "top level"
+            heading = f"[{title}]" if section else title
+            rows = []
+            for path, value in fields:
+                field = ".".join(path)
+                escaped_field = html.escape(field, quote=True)
+                label = html.escape(path[-1])
+                search = html.escape(f"{heading} {field} {path[-1]}", quote=True)
+                if isinstance(value, bool):
+                    control = (
+                        f'<select name="{escaped_field}" id="{escaped_field}">'
+                        f'<option value="true"{" selected" if value else ""}>true</option>'
+                        f'<option value="false"{" selected" if not value else ""}>false</option>'
+                        "</select>"
+                    )
+                elif _is_secret(path):
+                    control = (
+                        f'<div class="secret-row">'
+                        f'<input type="password" name="{escaped_field}" id="{escaped_field}" '
+                        f'value="{html.escape(_display_value(value), quote=True)}" '
+                        f'autocomplete="off" spellcheck="false">'
+                        f'<button type="button" class="toggle-secret" data-target="{escaped_field}">Show</button>'
+                        f'</div>'
+                    )
+                else:
+                    control = (
+                        f'<input type="text" name="{escaped_field}" id="{escaped_field}" '
+                        f'value="{html.escape(_display_value(value), quote=True)}">'
+                    )
+                rows.append(
+                    f'<div class="config-field" data-search="{search}">'
+                    f'<label for="{escaped_field}">{label}</label>'
+                    f'<div class="control">{control}</div>'
+                    f'</div>'
                 )
-            else:
-                control = f'<input name="{escaped_field}" value="{html.escape(str(value), quote=True)}">'
-            rows.append(f"<tr><th>{escaped_field}</th><td>{control}</td></tr>")
-        notice = f"<p class=\"notice\">{html.escape(message)}</p>" if message else ""
+            sections.append(
+                f'<section class="card config-section" data-section="{html.escape(heading, quote=True)}">'
+                f'<h2>{html.escape(heading)}</h2>'
+                + "".join(rows)
+                + "</section>"
+            )
+        notice = f'<p class="notice" role="status">{html.escape(message)}</p>' if message else ""
         return f"""<!doctype html>
-<html><head><meta charset="utf-8"><title>Loki configuration</title>
-<style>body{{font-family:sans-serif;max-width:900px;margin:2rem auto}}table{{border-collapse:collapse;width:100%}}th,td{{padding:.5rem;border-bottom:1px solid #ddd;text-align:left}}input{{width:100%;box-sizing:border-box}}.notice{{color:#075}}</style>
-</head><body><h1>Loki configuration</h1>
-<p><a href="/">Return to dashboard</a></p>
-<p>Changes are saved to {html.escape(str(self.config_path))}. Fully restart Loki to apply them. Secrets are deliberately excluded; configure the WPA-SEC key with <code>LOKI_WPA_SEC_API_KEY</code>.</p>
-{notice}<form method="post"><input type="hidden" name="csrf_token" value="{self.csrf_token}"><input type="hidden" name="_snapshot" value="{html.escape(snapshot, quote=True)}"><table>{''.join(rows)}</table><p><button type="submit">Save configuration</button></p></form></body></html>"""
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Loki configuration</title>
+<style>
+body {{ background: #0a0a0a; color: #e0e0e0; font-family: system-ui, sans-serif; margin: 0; }}
+.wrap {{ max-width: 960px; margin: 0 auto; padding: 1rem; }}
+header {{ display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.25rem; padding-bottom: 1rem; border-bottom: 1px solid #374151; }}
+h1 {{ font-size: 1.5rem; font-weight: 600; margin: 0; }}
+a {{ color: #4ade80; text-decoration: none; }}
+a:hover {{ text-decoration: underline; }}
+.card {{ background: #161616; border: 1px solid #333; border-radius: 8px; padding: 1rem; margin-bottom: 1rem; }}
+h2 {{ font-size: 1.05rem; margin: 0 0 0.75rem; color: #4ade80; }}
+.config-field {{ display: grid; grid-template-columns: minmax(8rem, 16rem) 1fr; gap: 0.75rem; align-items: center; margin: 0.45rem 0; }}
+label {{ color: #d1d5db; font-size: 0.95rem; overflow-wrap: anywhere; }}
+input, select {{ width: 100%; box-sizing: border-box; background: #0a0a0a; color: #e0e0e0; border: 1px solid #333; border-radius: 6px; padding: 0.45rem 0.6rem; }}
+.secret-row {{ display: flex; gap: 0.5rem; align-items: center; }}
+.secret-row input {{ flex: 1; }}
+button {{ background: #1f2937; color: #4ade80; border: 1px solid #333; border-radius: 6px; padding: 0.45rem 0.8rem; cursor: pointer; }}
+button:hover {{ background: #374151; }}
+.notice {{ background: #052e16; color: #86efac; border: 1px solid #166534; border-radius: 8px; padding: 0.75rem 1rem; }}
+.hint {{ color: #9ca3af; font-size: 0.9rem; }}
+#config-search {{ margin: 0.75rem 0 1rem; }}
+@media (max-width: 640px) {{ .config-field {{ grid-template-columns: 1fr; }} }}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>Loki configuration</h1>
+<a href="/">Back to Dashboard</a>
+</header>
+<p class="hint">Changes are saved to {html.escape(str(self.config_path))}. Fully restart Loki to apply them.</p>
+{notice}
+<label for="config-search">Search settings</label>
+<input id="config-search" type="search" placeholder="Filter by section or key, such as wigle, hostname, or api_key" autocomplete="off">
+<form method="post" action="/config">
+<input type="hidden" name="csrf_token" value="{self.csrf_token}">
+<input type="hidden" name="_snapshot" value="{html.escape(snapshot, quote=True)}">
+{''.join(sections)}
+<p><button type="submit">Save configuration</button></p>
+</form>
+</div>
+<script>
+(function () {{
+    var search = document.getElementById("config-search");
+    function applyFilter() {{
+        var query = (search.value || "").trim().toLowerCase();
+        document.querySelectorAll(".config-section").forEach(function (section) {{
+            var visible = 0;
+            section.querySelectorAll(".config-field").forEach(function (field) {{
+                var haystack = (field.getAttribute("data-search") || "").toLowerCase();
+                var show = !query || haystack.indexOf(query) !== -1;
+                field.hidden = !show;
+                if (show) visible += 1;
+            }});
+            section.hidden = visible === 0;
+        }});
+    }}
+    search.addEventListener("input", applyFilter);
+    document.querySelectorAll(".toggle-secret").forEach(function (button) {{
+        button.addEventListener("click", function () {{
+            var input = document.getElementById(button.getAttribute("data-target"));
+            if (!input) return;
+            var hidden = input.type === "password";
+            input.type = hidden ? "text" : "password";
+            button.textContent = hidden ? "Hide" : "Show";
+        }});
+    }});
+}})();
+</script>
+</body>
+</html>"""
+
 
     def _handler(self):
         server_instance = self
@@ -421,12 +730,32 @@ class ConfigWebUI:
                     for network in server_instance.client_networks
                 )
 
+            def _reject_unauthorized(self) -> None:
+                body = b"Unauthorized"
+                self.send_response(HTTPStatus.UNAUTHORIZED)
+                self.send_header("WWW-Authenticate", 'Basic realm="Loki"')
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def _is_authorized(self) -> bool:
+                try:
+                    data = server_instance._load()
+                except Exception:
+                    return False
+                return _request_authorized(self.headers.get("Authorization"), data)
+
             def do_GET(self):
                 if not self._is_allowed_client():
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return
+                if not Handler._is_authorized(self):
+                    Handler._reject_unauthorized(self)
+                    return
 
-                if self.path == "/api/status":
+                route = urlparse(self.path)
+                if route.path == "/api/status":
                     self.send_response(HTTPStatus.OK)
                     self.send_header("Content-Type", "application/json")
                     self.end_headers()
@@ -435,7 +764,7 @@ class ConfigWebUI:
                     )
                     return
 
-                if self.path == "/":
+                if route.path == "/":
                     self.send_response(HTTPStatus.OK)
                     self.send_header("Content-Type", "text/html; charset=utf-8")
                     self.end_headers()
@@ -443,11 +772,13 @@ class ConfigWebUI:
                     self.wfile.write(template_path.read_bytes())
                     return
 
-                if self.path == "/config":
+                if route.path == "/config":
+                    query = parse_qs(route.query)
+                    message = "Configuration saved." if query.get("saved") == ["1"] else ""
                     self.send_response(HTTPStatus.OK)
                     self.send_header("Content-Type", "text/html; charset=utf-8")
                     self.end_headers()
-                    self.wfile.write(server_instance._page().encode("utf-8"))
+                    self.wfile.write(server_instance._page(message).encode("utf-8"))
                     return
 
                 self.send_error(HTTPStatus.NOT_FOUND)
@@ -485,8 +816,12 @@ class ConfigWebUI:
                 if not self._is_allowed_client():
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return
+                if not Handler._is_authorized(self):
+                    Handler._reject_unauthorized(self)
+                    return
 
-                if self.path == "/api/interact":
+                route = urlparse(self.path)
+                if route.path == "/api/interact":
                     kind = self._read_interaction_kind()
                     if kind is None:
                         self._send_json(
@@ -498,7 +833,7 @@ class ConfigWebUI:
                     self._send_json(status, payload)
                     return
 
-                if self.path != "/config":
+                if route.path != "/config":
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return
 
@@ -532,7 +867,7 @@ class ConfigWebUI:
                             _set_value(data, path, _parse_value(form[field][0], current))
                     server_instance._save(data)
                     self.send_response(HTTPStatus.SEE_OTHER)
-                    self.send_header("Location", "/config")
+                    self.send_header("Location", "/config?saved=1")
                     self.end_headers()
                 except (ValueError, TypeError, RuntimeError) as error:
                     self.send_response(HTTPStatus.BAD_REQUEST)
