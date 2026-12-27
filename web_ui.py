@@ -425,6 +425,53 @@ def read_system_metrics() -> dict:
     }
 
 
+
+_PLUGIN_METADATA_TABLES = {"loaders", "security"}
+_PLUGIN_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+
+
+def _plugin_enabled(table: dict) -> bool:
+    value = table.get("enabled", False)
+    if isinstance(value, str):
+        return value.strip().lower() == "true"
+    return bool(value)
+
+
+def _plugin_files(directories) -> set[str]:
+    names = set()
+    for directory in directories:
+        path = Path(directory)
+        if not path.is_dir():
+            continue
+        for py in path.glob("*.py"):
+            if py.name == "__init__.py" or py.stem.startswith("_"):
+                continue
+            names.add(py.stem)
+    return names
+
+
+def _insert_plugin_enabled(original: str, name: str, enabled: bool) -> str:
+    """Add an enabled key or a plugin table without rewriting the rest of the file."""
+    header = f"[main.plugins.{name}]"
+    lines = original.splitlines(keepends=True)
+    section_index = None
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        comment_at = _comment_index(stripped)
+        header_source = stripped if comment_at is None else stripped[:comment_at].strip()
+        if header_source == header:
+            section_index = index
+            break
+    assignment = f"enabled = {'true' if enabled else 'false'}\n"
+    if section_index is None:
+        prefix = original if original.endswith("\n") or not original else original + "\n"
+        if prefix and not prefix.endswith("\n\n"):
+            prefix += "\n"
+        return prefix + header + "\n" + assignment
+    insert_at = section_index + 1
+    lines.insert(insert_at, assignment)
+    return "".join(lines)
+
 class ConfigWebUI:
     """Serve a CSRF-protected editor on loopback, Loki's USB network, or the LAN."""
 
@@ -566,6 +613,95 @@ class ConfigWebUI:
         payload["dragon"] = companion
         return HTTPStatus.OK, payload
 
+
+    def _plugin_directories(self, data: dict) -> list[Path]:
+        directories = [Path(__file__).resolve().parent / "plugins", Path.cwd() / "plugins"]
+        plugins = _table(data, "main", "plugins")
+        configured = plugins.get("directory")
+        if isinstance(configured, str) and configured.strip():
+            directories.append(Path(configured).expanduser())
+        custom = _table(data, "main").get("custom_plugins")
+        if isinstance(custom, str) and custom.strip():
+            directories.append(Path(custom).expanduser())
+        unique = []
+        seen = set()
+        for directory in directories:
+            key = str(directory)
+            if key not in seen:
+                seen.add(key)
+                unique.append(directory)
+        return unique
+
+    def _plugin_catalog(self, data: dict | None = None) -> list[dict]:
+        if data is None:
+            data = self._load()
+        tables = _table(data, "main", "plugins")
+        configured = {}
+        for name, value in tables.items():
+            if name in _PLUGIN_METADATA_TABLES or not isinstance(value, dict):
+                continue
+            configured[name] = value
+        files = _plugin_files(self._plugin_directories(data))
+        names = sorted(set(configured) | files, key=str.lower)
+        catalog = []
+        for name in names:
+            table = configured.get(name)
+            catalog.append(
+                {
+                    "name": name,
+                    "enabled": _plugin_enabled(table) if isinstance(table, dict) else False,
+                    "has_file": name in files,
+                    "in_config": name in configured,
+                }
+            )
+        return catalog
+
+    def _write_config_text(self, contents: str) -> None:
+        fd, temporary_path = tempfile.mkstemp(
+            dir=self.config_path.parent, prefix=f".{self.config_path.name}.", suffix=".tmp"
+        )
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as temporary:
+                temporary.write(contents)
+            os.replace(temporary_path, self.config_path)
+        except Exception:
+            if os.path.exists(temporary_path):
+                os.unlink(temporary_path)
+            raise
+
+    def _toggle_plugin(self, name: str, enabled=None) -> dict:
+        if not isinstance(name, str) or not _PLUGIN_NAME.match(name) or name in _PLUGIN_METADATA_TABLES:
+            raise ValueError("invalid plugin")
+        data = self._load()
+        catalog = {item["name"]: item for item in self._plugin_catalog(data)}
+        if name not in catalog:
+            raise KeyError(name)
+        current = catalog[name]["enabled"]
+        if enabled is None:
+            target = not current
+        elif isinstance(enabled, bool):
+            target = enabled
+        else:
+            raise ValueError("enabled must be true or false")
+        original = self.config_path.read_text(encoding="utf-8")
+        tables = _table(data, "main", "plugins")
+        table = tables.get(name)
+        if isinstance(table, dict) and "enabled" in table:
+            updated = data
+            _set_value(updated, ("main", "plugins", name, "enabled"), target)
+            self._save(updated)
+        else:
+            contents = _insert_plugin_enabled(original, name, target)
+            parsed = tomllib.loads(contents)
+            plugin_table = _table(parsed, "main", "plugins").get(name)
+            if not isinstance(plugin_table, dict) or _plugin_enabled(plugin_table) != target:
+                raise ValueError("could not update plugin")
+            self._write_config_text(contents)
+        refreshed = {item["name"]: item for item in self._plugin_catalog()}
+        result = refreshed[name]
+        return {"ok": True, "plugin": result, **result}
+
     def _save(self, data: dict) -> None:
         if self.config_path.exists():
             original = self.config_path.read_text(encoding="utf-8")
@@ -585,7 +721,7 @@ class ConfigWebUI:
                 os.unlink(temporary_path)
             raise
 
-    def _page(self, message: str = "", data: dict | None = None) -> str:
+    def _page(self, message: str = "", data: dict | None = None, search_query: str = "") -> str:
         if data is None:
             data = self._load()
         snapshot = json.dumps(
@@ -672,7 +808,7 @@ button:hover {{ background: #374151; }}
 <p class="hint">Changes are saved to {html.escape(str(self.config_path))}. Fully restart Loki to apply them.</p>
 {notice}
 <label for="config-search">Search settings</label>
-<input id="config-search" type="search" placeholder="Filter by section or key, such as wigle, hostname, or api_key" autocomplete="off">
+<input id="config-search" type="search" placeholder="Filter by section or key, such as wigle, hostname, or api_key" autocomplete="off" value="{html.escape(search_query, quote=True)}">
 <form method="post" action="/config">
 <input type="hidden" name="csrf_token" value="{self.csrf_token}">
 <input type="hidden" name="_snapshot" value="{html.escape(snapshot, quote=True)}">
@@ -697,6 +833,9 @@ button:hover {{ background: #374151; }}
         }});
     }}
     search.addEventListener("input", applyFilter);
+    if ((search.value || "").trim()) {{
+        applyFilter();
+    }}
     document.querySelectorAll(".toggle-secret").forEach(function (button) {{
         button.addEventListener("click", function () {{
             var input = document.getElementById(button.getAttribute("data-target"));
@@ -755,6 +894,20 @@ button:hover {{ background: #374151; }}
                     return
 
                 route = urlparse(self.path)
+                if route.path in ("/api/plugins", "/api/state"):
+                    try:
+                        catalog = server_instance._plugin_catalog()
+                    except Exception:
+                        self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": "could not read plugins"})
+                        return
+                    if route.path == "/api/plugins":
+                        self._send_json(HTTPStatus.OK, {"ok": True, "plugins": catalog})
+                    else:
+                        payload = server_instance._status_snapshot()
+                        payload["plugin_catalog"] = catalog
+                        self._send_json(HTTPStatus.OK, payload)
+                    return
+
                 if route.path == "/api/status":
                     self.send_response(HTTPStatus.OK)
                     self.send_header("Content-Type", "application/json")
@@ -775,10 +928,11 @@ button:hover {{ background: #374151; }}
                 if route.path == "/config":
                     query = parse_qs(route.query)
                     message = "Configuration saved." if query.get("saved") == ["1"] else ""
+                    search_query = query.get("q", [""])[0]
                     self.send_response(HTTPStatus.OK)
                     self.send_header("Content-Type", "text/html; charset=utf-8")
                     self.end_headers()
-                    self.wfile.write(server_instance._page(message).encode("utf-8"))
+                    self.wfile.write(server_instance._page(message, search_query=search_query).encode("utf-8"))
                     return
 
                 self.send_error(HTTPStatus.NOT_FOUND)
@@ -821,6 +975,41 @@ button:hover {{ background: #374151; }}
                     return
 
                 route = urlparse(self.path)
+                if route.path == "/api/plugins/toggle":
+                    try:
+                        length = int(self.headers.get("Content-Length", "0") or "0")
+                    except ValueError:
+                        length = -1
+                    if length < 0 or length > 4096:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid request"})
+                        return
+                    raw = self.rfile.read(length).decode("utf-8", errors="replace") if length else ""
+                    try:
+                        payload = json.loads(raw or "{}")
+                    except json.JSONDecodeError:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid json"})
+                        return
+                    if not isinstance(payload, dict) or not isinstance(payload.get("plugin"), str):
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "plugin is required"})
+                        return
+                    enabled = payload["enabled"] if "enabled" in payload else None
+                    if enabled is not None and not isinstance(enabled, bool):
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "enabled must be true or false"})
+                        return
+                    try:
+                        result = server_instance._toggle_plugin(payload["plugin"].strip(), enabled)
+                    except KeyError:
+                        self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "unknown plugin"})
+                        return
+                    except ValueError as error:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+                        return
+                    except (OSError, RuntimeError, TypeError) as error:
+                        self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": str(error)})
+                        return
+                    self._send_json(HTTPStatus.OK, result)
+                    return
+
                 if route.path == "/api/interact":
                     kind = self._read_interaction_kind()
                     if kind is None:

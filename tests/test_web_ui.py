@@ -693,5 +693,183 @@ auth = true
         status, _, _ = self._request(port, "/config")
         self.assertEqual(status, HTTPStatus.OK)
 
+
+class TestPluginDashboard(unittest.TestCase):
+    def _start(self, config_text, plugin_files=None):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        config_path = root / "config.toml"
+        config_path.write_text(config_text)
+        if plugin_files:
+            plugin_dir = root / "plugins"
+            plugin_dir.mkdir()
+            for name in plugin_files:
+                (plugin_dir / name).write_text("# plugin\n")
+        ui = ConfigWebUI(config_path, port=0)
+        ui.start()
+        self.addCleanup(ui.stop)
+        return ui, ui.server.server_address[1], config_path
+
+    def _request(self, port, path, method="GET", body=None, headers=None):
+        from urllib.request import Request
+        from urllib.error import HTTPError
+
+        request = Request(
+            f"http://127.0.0.1:{port}{path}",
+            data=body,
+            method=method,
+            headers=headers or {},
+        )
+        try:
+            with urlopen(request) as response:
+                return response.status, dict(response.headers), response.read().decode()
+        except HTTPError as error:
+            return error.code, dict(error.headers), error.read().decode()
+
+    def test_plugin_listing_merges_config_and_files(self):
+        config = """
+[main.plugins]
+enabled = true
+
+[main.plugins.loaders]
+python_enabled = true
+
+[main.plugins.security]
+sandbox = "restricted"
+
+[main.plugins.wigle]
+enabled = false
+
+[main.plugins.status]
+enabled = true
+"""
+        ui, port, _ = self._start(config)
+        status, _, body = self._request(port, "/api/plugins")
+        self.assertEqual(status, HTTPStatus.OK)
+        payload = json.loads(body)
+        names = [item["name"] for item in payload["plugins"]]
+        self.assertNotIn("loaders", names)
+        self.assertNotIn("security", names)
+        self.assertIn("wigle", names)
+        self.assertIn("status", names)
+        self.assertIn("loki_animation", names)
+        self.assertEqual(names, sorted(names, key=str.lower))
+        by_name = {item["name"]: item for item in payload["plugins"]}
+        self.assertFalse(by_name["wigle"]["enabled"])
+        self.assertTrue(by_name["wigle"]["in_config"])
+        self.assertFalse(by_name["wigle"]["has_file"])
+        self.assertTrue(by_name["loki_animation"]["has_file"])
+        self.assertTrue(by_name["status"]["enabled"])
+
+        status, _, state_body = self._request(port, "/api/state")
+        self.assertEqual(status, HTTPStatus.OK)
+        state = json.loads(state_body)
+        self.assertEqual(state["plugin_catalog"], payload["plugins"])
+
+    def test_toggle_turns_plugin_on_and_off(self):
+        config = """
+# keep plugin comment
+[main.plugins.wigle]
+enabled = false
+api_key = ""
+"""
+        ui, port, config_path = self._start(config)
+        body = json.dumps({"plugin": "wigle", "enabled": True}).encode()
+        status, _, response = self._request(
+            port,
+            "/api/plugins/toggle",
+            method="POST",
+            body=body,
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(status, HTTPStatus.OK)
+        payload = json.loads(response)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["name"], "wigle")
+        self.assertTrue(payload["enabled"])
+        saved = config_path.read_text()
+        self.assertIn("# keep plugin comment", saved)
+        import tomllib
+        self.assertTrue(tomllib.loads(saved)["main"]["plugins"]["wigle"]["enabled"])
+
+        body = json.dumps({"plugin": "wigle"}).encode()
+        status, _, response = self._request(
+            port,
+            "/api/plugins/toggle",
+            method="POST",
+            body=body,
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(status, HTTPStatus.OK)
+        payload = json.loads(response)
+        self.assertFalse(payload["enabled"])
+        self.assertFalse(tomllib.loads(config_path.read_text())["main"]["plugins"]["wigle"]["enabled"])
+
+    def test_toggle_requires_auth_when_enabled(self):
+        config = """
+[main.auth]
+token = "change-me"
+username = "login"
+password = "login"
+
+[ui.web]
+auth = true
+username = "login"
+password = "login"
+
+[main.plugins.wigle]
+enabled = false
+"""
+        ui, port, config_path = self._start(config)
+        body = json.dumps({"plugin": "wigle", "enabled": True}).encode()
+        status, headers, _ = self._request(
+            port,
+            "/api/plugins/toggle",
+            method="POST",
+            body=body,
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(status, HTTPStatus.UNAUTHORIZED)
+        self.assertEqual(headers.get("WWW-Authenticate"), 'Basic realm="Loki"')
+        import tomllib
+        self.assertFalse(tomllib.loads(config_path.read_text())["main"]["plugins"]["wigle"]["enabled"])
+
+        import base64
+        token = base64.b64encode(b"login:login").decode()
+        status, _, response = self._request(
+            port,
+            "/api/plugins/toggle",
+            method="POST",
+            body=body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Basic {token}",
+            },
+        )
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertTrue(json.loads(response)["enabled"])
+
+        status, headers, _ = self._request(port, "/api/plugins")
+        self.assertEqual(status, HTTPStatus.UNAUTHORIZED)
+        self.assertEqual(headers.get("WWW-Authenticate"), 'Basic realm="Loki"')
+
+    def test_config_query_prefills_search(self):
+        ui, port, _ = self._start("[main.plugins.wigle]\nenabled = false\n")
+        status, _, page = self._request(port, "/config?q=wigle")
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertIn('id="config-search"', page)
+        self.assertIn('value="wigle"', page)
+        self.assertIn("applyFilter();", page)
+
+    def test_dashboard_plugins_card_has_toggle_and_config_link(self):
+        ui, port, _ = self._start("enabled = true\n")
+        status, _, dashboard = self._request(port, "/")
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertIn('id="plugins-list"', dashboard)
+        self.assertIn("/api/plugins/toggle", dashboard)
+        self.assertIn("/config?q=", dashboard)
+        self.assertIn('id="plugin-search"', dashboard)
+
 if __name__ == "__main__":
     unittest.main()
