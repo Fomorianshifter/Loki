@@ -293,7 +293,7 @@ def instantiate_plugins(modules, config=None):
             logger.info("Plugin %s disabled in config; skipping", name)
             continue
         if name == "loki_animation":
-            cfg = {"plugin": cfg, "dragon": (config or {}).get("dragon", {}), "plugins": plugin_configs}
+            cfg = {"plugin": cfg, "dragon": (config or {}).get("dragon", {}), "plugins": plugin_configs, "display": (config or {}).get("display", {})}
         try:
             instances[name] = plugin_class(cfg)
         except Exception:

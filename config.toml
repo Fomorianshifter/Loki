@@ -157,6 +157,9 @@ width = 480
 height = 320
 fps = 10
 
+[display]
+background = "digital_rain"
+
 # Affects: display, display-password, ui.display, dragon.animation (draws dragon frames through the plugins.display framebuffer, sized by dragon.animation, on the same screen display-password draws to)
 [plugins.loki_animation]
 enabled = true

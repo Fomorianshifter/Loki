@@ -27,6 +27,24 @@ except ImportError as exc:  # pragma: no cover
 from dragon.state import DragonState
 
 
+
+BACKGROUND_NAMES = ("digital_rain", "circuit_board", "starfield")
+_BACKGROUND_BASE = {
+    "digital_rain": (4, 10, 28),
+    "circuit_board": (6, 16, 18),
+    "starfield": (3, 5, 16),
+}
+
+
+def normalize_background_name(value) -> str:
+    """Return a supported background name, falling back to digital_rain."""
+    if isinstance(value, str):
+        name = value.strip().lower().replace("-", "_").replace(" ", "_")
+        if name in BACKGROUND_NAMES:
+            return name
+    return "digital_rain"
+
+
 class DragonAnimator:
     """Renders one RGB Pillow frame per call to :meth:`render`.
 
@@ -39,12 +57,8 @@ class DragonAnimator:
         self.width: int = int(cfg.get("width", 480))
         self.height: int = int(cfg.get("height", 320))
         self.fps: int = max(1, int(cfg.get("fps", 10)))
-        bg = cfg.get("background", [12, 18, 38])
-        self.background: tuple[int, int, int] = (
-            tuple(int(c) for c in bg[:3])  # type: ignore[assignment]
-            if isinstance(bg, (list, tuple))
-            else (12, 18, 38)
-        )
+        self.background_name = normalize_background_name(cfg.get("background", "digital_rain"))
+        self.background = _BACKGROUND_BASE[self.background_name]
         self._font = ImageFont.load_default()
 
     def render(self, state: DragonState, frame: int = 0) -> Image.Image:
@@ -74,38 +88,102 @@ class DragonAnimator:
     # Private helpers
 
     def _draw_background(self, draw: ImageDraw.ImageDraw, frame: int) -> None:
-        # A softly shaded cave wall gives the dragon some depth without
-        # requiring a large background image on the device.
-        wall_bottom = max(0, self.height - 55)
-        for top in range(0, wall_bottom, 4):
-            shade = top / max(1, wall_bottom)
-            color = (12 + int(12 * shade), 18 + int(13 * shade), 38 + int(15 * shade))
-            draw.rectangle((0, top, self.width, min(wall_bottom, top + 3)), fill=color)
+        if self.background_name == "circuit_board":
+            self._draw_circuit_board(draw, frame)
+        elif self.background_name == "starfield":
+            self._draw_starfield(draw, frame)
+        else:
+            self._draw_digital_rain(draw, frame)
 
-        draw.polygon(
-            [(0, 0), (0, 72), (30, 48), (57, 65), (91, 21), (119, 53),
-             (154, 0), (self.width - 154, 0), (self.width - 120, 45),
-             (self.width - 85, 18), (self.width - 54, 62), (self.width - 25, 40),
-             (self.width, 68), (self.width, 0)],
-            fill=(10, 15, 30),
+    def _draw_digital_rain(self, draw: ImageDraw.ImageDraw, frame: int) -> None:
+        draw.rectangle((0, 0, self.width, self.height), fill=(4, 10, 28))
+        column_width = 12
+        columns = max(1, self.width // column_width)
+        glyphs = "01<>+*"
+        for column in range(columns):
+            x = column * column_width + 3
+            speed = 2 + (column % 3)
+            length = 10 + (column % 5)
+            span = self.height + length * 8
+            head = (frame * speed + column * 17) % span - length * 4
+            for step in range(length):
+                y = head - step * 8
+                if y < -8 or y > self.height:
+                    continue
+                if step == 0:
+                    color = (70, 190, 220)
+                elif step < 3:
+                    color = (28, 110, 170)
+                else:
+                    color = (12, 48, 92)
+                glyph = glyphs[(column + step + frame // 3) % len(glyphs)]
+                draw.text((x, y), glyph, font=self._font, fill=color)
+
+    def _draw_circuit_board(self, draw: ImageDraw.ImageDraw, frame: int) -> None:
+        draw.rectangle((0, 0, self.width, self.height), fill=(5, 14, 16))
+        trace = (18, 78, 82)
+        glow = (36, 150, 140)
+        pad = (28, 120, 112)
+        traces = []
+        for row in range(6):
+            y = 28 + row * 48
+            points = []
+            x = -10
+            going_down = row % 2 == 0
+            while x < self.width + 20:
+                points.append((x, y))
+                x += 46 + (row % 3) * 8
+                points.append((x, y))
+                bend = 18 if going_down else -18
+                x += 18
+                y = max(8, min(self.height - 8, y + bend))
+                points.append((x, y))
+                going_down = not going_down
+                x += 36
+            traces.append(points)
+            draw.line(points, fill=trace, width=2)
+            for px, py in points[1:-1:3]:
+                draw.ellipse((px - 3, py - 3, px + 3, py + 3), outline=pad, width=1)
+                draw.ellipse((px - 1, py - 1, px + 1, py + 1), fill=glow)
+
+        for index, points in enumerate(traces):
+            if len(points) < 2:
+                continue
+            segment = (frame // 2 + index * 3) % (len(points) - 1)
+            x1, y1 = points[segment]
+            x2, y2 = points[segment + 1]
+            travel = ((frame * 3 + index * 11) % 24) / 24
+            px = int(x1 + (x2 - x1) * travel)
+            py = int(y1 + (y2 - y1) * travel)
+            draw.ellipse((px - 2, py - 2, px + 2, py + 2), fill=(90, 220, 200))
+
+    def _draw_starfield(self, draw: ImageDraw.ImageDraw, frame: int) -> None:
+        draw.rectangle((0, 0, self.width, self.height), fill=(3, 5, 16))
+        draw.ellipse(
+            (self.width // 2 - 150, 40, self.width // 2 + 40, 230),
+            fill=(16, 12, 42),
         )
         draw.ellipse(
-            (self.width // 2 - 105, 70, self.width // 2 + 105, wall_bottom + 70),
-            fill=(24, 34, 57),
+            (self.width // 2 - 40, 90, self.width // 2 + 170, 280),
+            fill=(10, 18, 40),
         )
-        draw.rectangle((0, wall_bottom, self.width, self.height), fill=(30, 24, 40))
-        draw.line(
-            (0, wall_bottom, self.width, wall_bottom),
-            fill=(97, 63, 54),
-            width=2,
-        )
-
-        # A few drifting embers add life to the scene, but stay subdued.
-        for i in range(9):
-            x = (i * 71 + frame) % max(1, self.width)
-            y = 66 + ((i * 43 - frame // 3) % max(1, wall_bottom - 66))
-            radius = 1 if i % 3 else 2
-            draw.ellipse((x, y, x + radius, y + radius), fill=(175, 113, 72))
+        for index in range(70):
+            x = (index * 67 + 13) % max(1, self.width)
+            y = (index * 41 + 7) % max(1, self.height)
+            twinkle = (math.sin((frame + index * 3) / 5.0) + 1) / 2
+            if index % 3 == 0:
+                base = 90 + int(120 * twinkle)
+                color = (base, base, min(255, base + 30))
+                radius = 1
+            elif index % 3 == 1:
+                base = 50 + int(80 * twinkle)
+                color = (base, base + 10, min(255, base + 40))
+                radius = 1
+            else:
+                base = 30 + int(50 * twinkle)
+                color = (base, base, base + 20)
+                radius = 0
+            draw.ellipse((x, y, x + radius, y + radius), fill=color)
 
     def _draw_status(self, draw: ImageDraw.ImageDraw, state: DragonState) -> None:
         draw.text((12, 10), f"LOKI - {state.title}", font=self._font, fill="white")

@@ -165,7 +165,10 @@ class LokiAnimationPlugin(Plugin):
             )
             self._state = self._store.load(self._dragon_cfg)
 
-            anim_cfg = dragon_raw.get("animation", {})
+            anim_cfg = dict(dragon_raw.get("animation", {}) or {})
+            display_section = self.config.get("display") if isinstance(self.config, dict) else None
+            if isinstance(display_section, dict) and "background" in display_section:
+                anim_cfg["background"] = display_section.get("background")
             self._animator = DragonAnimator(anim_cfg)
 
             display_cfg = _resolve_display_config(self.config)
