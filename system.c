@@ -24,7 +24,7 @@
 #include "eeprom_driver.h"
 #include "flipper_uart.h"
 
-/* ===== SYSTEM STATE ===== */
+/* SYSTEM STATE */
 typedef struct {
     uint8_t initialized;
     uint8_t gpio_ready;
@@ -37,7 +37,7 @@ typedef struct {
 
 static system_state_t system_state = {0};
 
-/* ===== PUBLIC IMPLEMENTATION ===== */
+/* PUBLIC IMPLEMENTATION */
 
 hal_status_t system_init(void)
 {

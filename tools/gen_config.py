@@ -50,9 +50,73 @@ def format_hex(value: object) -> str:
     return f"0x{value:X}"
 
 
+BOARD_PROFILES = ("rpi_zero_2w", "rpi4")
+BOARD_SELECTOR_KEYS = {"board", *BOARD_PROFILES}
+DEVICE_TREE_MODEL_PATHS = (
+    pathlib.Path("/proc/device-tree/model"),
+    pathlib.Path("/sys/firmware/devicetree/base/model"),
+)
+
+
+def read_device_tree_model() -> str:
+    """Return the board model string, or an empty string when not on a Pi."""
+    for path in DEVICE_TREE_MODEL_PATHS:
+        try:
+            model = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        model = model.replace(chr(0), "").strip()
+        if model:
+            return model
+    return ""
+
+
+def detect_board(model: str | None = None) -> str | None:
+    """Map a device-tree model string to rpi4 or rpi_zero_2w, else None."""
+    text = read_device_tree_model() if model is None else str(model)
+    lowered = text.replace(chr(0), "").strip().lower()
+    if "raspberry pi 4" in lowered or "raspberry pi compute module 4" in lowered:
+        return "rpi4"
+    if "zero 2" in lowered:
+        return "rpi_zero_2w"
+    return None
+
+
+def resolve_board(board: dict[str, object], model: str | None = None) -> str:
+    """Resolve the board selector to rpi4 or rpi_zero_2w.
+
+    "auto" detects the running board. Unknown hosts fall back to rpi4,
+    which matches the top-level [build.board] defaults.
+    """
+    selector = board.get("board", "auto")
+    if isinstance(selector, str):
+        selector = selector.strip().lower()
+    else:
+        selector = "auto"
+    if selector in BOARD_PROFILES:
+        return selector
+    detected = detect_board(model)
+    if detected in BOARD_PROFILES:
+        return detected
+    return "rpi4"
+
+
+def apply_board_profile(board: dict[str, object], model: str | None = None) -> dict[str, object]:
+    """Overlay the selected board profile onto the top-level board keys."""
+    chosen = resolve_board(board, model)
+    merged = dict(board)
+    profile = board.get(chosen)
+    if isinstance(profile, dict):
+        for key, value in profile.items():
+            if not isinstance(value, dict):
+                merged[key] = value
+    merged["_resolved_board"] = chosen
+    return merged
+
+
 def write_defines(lines: list[str], section: dict[str, object]) -> None:
     for key, value in section.items():
-        if isinstance(value, dict):
+        if isinstance(value, dict) or key in BOARD_SELECTOR_KEYS or key == "_resolved_board":
             continue
         lines.append(f"#define {key:<28} {format_value(value)}")
 
@@ -76,15 +140,15 @@ def emit_board(board: dict[str, object]) -> None:
         "",
         BANNER,
         "",
-        "/* ===== BOARD CONFIGURATION ===== */",
+        "/* BOARD CONFIGURATION */",
     ]
     write_defines(lines, board)
 
     if "hex" in board:
-        lines.extend(["", "/* ===== HEX CONSTANTS ===== */"])
+        lines.extend(["", "/* HEX CONSTANTS */"])
         write_hex_defines(lines, board["hex"])
     if "raw" in board:
-        lines.extend(["", "/* ===== RAW CONSTANTS ===== */"])
+        lines.extend(["", "/* RAW CONSTANTS */"])
         write_raw_defines(lines, board["raw"])
 
     lines.extend(["", "#endif /* BOARD_CONFIG_H */", ""])
@@ -98,15 +162,15 @@ def emit_pinout(pinout: dict[str, object]) -> None:
         "",
         BANNER,
         "",
-        "/* ===== PINOUT CONFIGURATION ===== */",
+        "/* PINOUT CONFIGURATION */",
     ]
     write_defines(lines, pinout)
 
     if "hex" in pinout:
-        lines.extend(["", "/* ===== HEX CONSTANTS ===== */"])
+        lines.extend(["", "/* HEX CONSTANTS */"])
         write_hex_defines(lines, pinout["hex"])
     if "raw" in pinout:
-        lines.extend(["", "/* ===== RAW CONSTANTS ===== */"])
+        lines.extend(["", "/* RAW CONSTANTS */"])
         write_raw_defines(lines, pinout["raw"])
 
     lines.extend(["", "#endif /* PINOUT_H */", ""])
@@ -166,7 +230,7 @@ def main() -> int:
         print(str(error), file=sys.stderr)
         return 1
 
-    emit_board(board)
+    emit_board(apply_board_profile(board))
     emit_pinout(pinout)
     emit_master_config()
     print("Generated board_config.h, pinout.h, config.h")

@@ -9,7 +9,7 @@
 #include "types.h"
 #include "board_config.h"
 
-/* ===== SD CARD INTERFACE ===== */
+/* SD CARD INTERFACE */
 
 /**
  * Initialize SD card

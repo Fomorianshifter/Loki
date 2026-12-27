@@ -30,9 +30,7 @@
 
 #include <string.h>   /* memset */
 
-/* ===================================================================
- * INTERNAL HELPERS
- * =================================================================== */
+/* INTERNAL HELPERS */
 
 /** Clamp a uint8_t value to [0, 100]. */
 static uint8_t clamp100(int32_t v)
@@ -42,9 +40,7 @@ static uint8_t clamp100(int32_t v)
     return (uint8_t)v;
 }
 
-/* ===================================================================
- * STRING TABLES
- * =================================================================== */
+/* STRING TABLES */
 
 const char *loki_stage_name(loki_stage_t stage)
 {
@@ -97,9 +93,7 @@ const char *loki_food_name(loki_food_t food)
 }
 
 
-/* ===================================================================
- * INIT
- * =================================================================== */
+/* INIT */
 
 void loki_init(loki_state_t *state)
 {
@@ -124,9 +118,7 @@ void loki_init(loki_state_t *state)
 }
 
 
-/* ===================================================================
- * TICK — time-based stat drift
- * =================================================================== */
+/* TICK — time-based stat drift */
 
 /**
  * @brief Internal: apply per-minute rate over @p delta_seconds using
@@ -163,12 +155,12 @@ void loki_tick(loki_state_t *state, uint32_t delta_seconds)
 
     state->uptime_seconds += delta_seconds;
 
-    /* --- Hunger increases over time --- */
+    /* Hunger increases over time */
     uint32_t hunger_inc = accumulate_rate(&hunger_rem, delta_seconds,
                                           LOKI_HUNGER_RATE);
     state->hunger = clamp100((int32_t)state->hunger + (int32_t)hunger_inc);
 
-    /* --- Energy drains over time (unless sleeping restores it) --- */
+    /* Energy drains over time (unless sleeping restores it) */
     if (state->mood == LOKI_MOOD_SLEEPY) {
         /* While Loki is sleeping, energy recovers at LOKI_ENERGY_RECOVERY_MULT
          * times the normal drain rate */
@@ -181,7 +173,7 @@ void loki_tick(loki_state_t *state, uint32_t delta_seconds)
         state->energy = clamp100((int32_t)state->energy - (int32_t)energy_dec);
     }
 
-    /* --- Happiness decays when hungry or neglected --- */
+    /* Happiness decays when hungry or neglected */
     uint32_t happy_dec = accumulate_rate(&happy_rem, delta_seconds,
                                           LOKI_HAPPY_DECAY);
     /* Decay is doubled when very hungry */
@@ -190,7 +182,7 @@ void loki_tick(loki_state_t *state, uint32_t delta_seconds)
     }
     state->happiness = clamp100((int32_t)state->happiness - (int32_t)happy_dec);
 
-    /* --- Eating animation timer --- */
+    /* Eating animation timer */
     if (state->eating_ticks > 0) {
         state->eating_ticks--;
     }
@@ -200,9 +192,7 @@ void loki_tick(loki_state_t *state, uint32_t delta_seconds)
 }
 
 
-/* ===================================================================
- * FEED
- * =================================================================== */
+/* FEED */
 
 void loki_feed(loki_state_t *state, loki_food_t food)
 {
@@ -262,9 +252,7 @@ void loki_feed(loki_state_t *state, loki_food_t food)
 }
 
 
-/* ===================================================================
- * INTERACT
- * =================================================================== */
+/* INTERACT */
 
 void loki_interact(loki_state_t *state)
 {
@@ -298,9 +286,7 @@ void loki_interact(loki_state_t *state)
 }
 
 
-/* ===================================================================
- * MOOD UPDATE
- * =================================================================== */
+/* MOOD UPDATE */
 
 void loki_update_mood(loki_state_t *state)
 {
@@ -336,9 +322,7 @@ void loki_update_mood(loki_state_t *state)
 }
 
 
-/* ===================================================================
- * STAGE PROGRESSION
- * =================================================================== */
+/* STAGE PROGRESSION */
 
 void loki_check_progression(loki_state_t *state)
 {
@@ -381,9 +365,7 @@ void loki_check_progression(loki_state_t *state)
 }
 
 
-/* ===================================================================
- * ANIMATION STATE SELECTION
- * =================================================================== */
+/* ANIMATION STATE SELECTION */
 
 loki_anim_t loki_get_animation_state(const loki_state_t *state)
 {
@@ -433,9 +415,7 @@ loki_anim_t loki_get_animation_state(const loki_state_t *state)
 }
 
 
-/* ===================================================================
- * STATUS PRINT
- * =================================================================== */
+/* STATUS PRINT */
 
 void loki_print_status(const loki_state_t *state)
 {

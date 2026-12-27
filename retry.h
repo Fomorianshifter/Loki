@@ -11,7 +11,7 @@
 
 #include "types.h"
 
-/* ===== RETRY CONFIGURATION ===== */
+/* RETRY CONFIGURATION */
 
 typedef struct {
     uint8_t max_attempts;      /* Maximum retry attempts (1 = no retry) */
@@ -25,7 +25,7 @@ extern const retry_config_t RETRY_BALANCED;    /* 5 attempts, moderate delay */
 extern const retry_config_t RETRY_CONSERVATIVE; /* 2 attempts, long delay */
 extern const retry_config_t RETRY_NONE;        /* No retry */
 
-/* ===== RETRY WRAPPER MACROS ===== */
+/* RETRY WRAPPER MACROS */
 
 /**
  * @def RETRY
@@ -52,7 +52,7 @@ extern const retry_config_t RETRY_NONE;        /* No retry */
  *   }
  */
 
-/* ===== CORE RETRY FUNCTION ===== */
+/* CORE RETRY FUNCTION */
 
 /**
  * Execute function with automatic retries on failure

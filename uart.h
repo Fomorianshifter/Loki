@@ -15,17 +15,17 @@
 
 #include "types.h"
 
-/* ===== UART DEFINITIONS ===== */
+/* UART DEFINITIONS */
 typedef enum {
     UART_PORT_1   = 1,  /* Primary UART (RS-485 HAT / Flipper Zero) */
     UART_PORT_COUNT = 1,
 } uart_port_t;
 
-/* ===== CALLBACKS ===== */
+/* CALLBACKS */
 typedef void (*uart_rx_callback_t)(uint8_t byte);
 typedef void (*uart_tx_complete_callback_t)(void);
 
-/* ===== PUBLIC API ===== */
+/* PUBLIC API */
 
 /**
  * Initialize UART port

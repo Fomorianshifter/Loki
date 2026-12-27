@@ -9,7 +9,7 @@
 #include "types.h"
 #include "board_config.h"
 
-/* ===== FLIPPER MESSAGE PROTOCOL ===== */
+/* FLIPPER MESSAGE PROTOCOL */
 
 #define FLIPPER_MSG_HEADER_SIZE     2
 #define FLIPPER_MSG_CMD_OFFSET      0
@@ -35,7 +35,7 @@ typedef struct {
     uint8_t *payload;
 } flipper_message_t;
 
-/* ===== PUBLIC API ===== */
+/* PUBLIC API */
 
 /**
  * Initialize Flipper UART communication

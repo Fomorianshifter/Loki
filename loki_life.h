@@ -23,9 +23,7 @@
 #include <stdint.h>
 #include <time.h>
 
-/* ===================================================================
- * ENUMS
- * =================================================================== */
+/* ENUMS */
 
 /**
  * @brief Life stages — determines size, available animations, and behaviour.
@@ -89,9 +87,7 @@ typedef enum {
 } loki_anim_t;
 
 
-/* ===================================================================
- * STATE MODEL
- * =================================================================== */
+/* STATE MODEL */
 
 /**
  * @brief Complete runtime state of Loki.
@@ -100,32 +96,30 @@ typedef enum {
  * growth_points is unbounded and drives stage transitions.
  */
 typedef struct {
-    /* --- Life stage --- */
+    /* Life stage */
     loki_stage_t stage;       /**< Current life stage                          */
     loki_mood_t  mood;        /**< Current mood (derived, updated each tick)   */
 
-    /* --- Vital stats (0–100) --- */
+    /* Vital stats (0–100) */
     uint8_t hunger;           /**< 0 = full, 100 = starving                    */
     uint8_t happiness;        /**< 0 = miserable, 100 = ecstatic               */
     uint8_t energy;           /**< 0 = exhausted, 100 = fully rested           */
 
-    /* --- Progression --- */
+    /* Progression */
     uint32_t growth_points;   /**< Total accumulated growth points (XP)        */
     uint32_t feed_count;      /**< Lifetime number of feedings                 */
     uint32_t interact_count;  /**< Lifetime number of interactions             */
 
-    /* --- Time tracking --- */
+    /* Time tracking */
     time_t   birth_time;      /**< Unix timestamp of loki_init() call          */
     uint32_t uptime_seconds;  /**< Total simulated seconds since birth         */
 
-    /* --- Internal animation hint --- */
+    /* Internal animation hint */
     uint8_t  eating_ticks;    /**< Remaining ticks to display eating animation */
 } loki_state_t;
 
 
-/* ===================================================================
- * THRESHOLDS & RATES  (compile-time tunables)
- * =================================================================== */
+/* THRESHOLDS & RATES  (compile-time tunables) */
 
 /** Growth points required to advance each stage */
 #define LOKI_THRESHOLD_HATCHLING  50u   /**< egg       → hatchling */
@@ -151,9 +145,7 @@ typedef struct {
 #define LOKI_ENERGY_RECOVERY_MULT  3u
 
 
-/* ===================================================================
- * API
- * =================================================================== */
+/* API */
 
 /**
  * @brief Initialise Loki as a fresh egg.

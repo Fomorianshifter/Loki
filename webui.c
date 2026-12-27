@@ -25,7 +25,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
-/* ===== INTERNAL HELPERS ===== */
+/* INTERNAL HELPERS */
 
 /* Convert the port integer to a string literal for embedding in HTML */
 #define _WEBUI_STR(x)  #x
@@ -35,14 +35,14 @@
 /* Maximum size of an incoming HTTP request line we bother reading */
 #define REQUEST_BUF_SIZE 2048
 
-/* ===== MODULE STATE ===== */
+/* MODULE STATE */
 
 static pthread_t   s_thread;
 static volatile int s_running = 0;
 static int          s_listen_fd = -1;
 static time_t       s_start_time;
 
-/* ===== HTTP RESPONSE HELPERS ===== */
+/* HTTP RESPONSE HELPERS */
 
 /** Send all bytes in buf, handling partial writes. */
 static void send_all(int fd, const char *buf, size_t len)
@@ -63,7 +63,7 @@ static void send_str(int fd, const char *s)
     send_all(fd, s, strlen(s));
 }
 
-/* ===== ROUTE HANDLERS ===== */
+/* ROUTE HANDLERS */
 
 /**
  * GET /  — HTML dashboard
@@ -178,7 +178,7 @@ static void handle_not_found(int client_fd)
     send_str(client_fd, RESPONSE);
 }
 
-/* ===== CONNECTION HANDLER ===== */
+/* CONNECTION HANDLER */
 
 /**
  * Read the first line of an HTTP request and dispatch to the correct handler.
@@ -214,7 +214,7 @@ static void handle_connection(int client_fd)
     }
 }
 
-/* ===== SERVER THREAD ===== */
+/* SERVER THREAD */
 
 static void *webui_thread_func(void *arg)
 {
@@ -241,7 +241,7 @@ static void *webui_thread_func(void *arg)
     return NULL;
 }
 
-/* ===== PUBLIC API ===== */
+/* PUBLIC API */
 
 int webui_start(void)
 {

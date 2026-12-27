@@ -15,12 +15,12 @@
 #include <stdlib.h>
 #include <time.h>
 
-/* ===== LOG CONFIGURATION ===== */
+/* LOG CONFIGURATION */
 
 #define LOG_BUFFER_SIZE 2048           /* Output buffer size */
 #define TIMESTAMP_CACHE_INTERVAL_MS 1000  /* Update timestamp every 1 second */
 
-/* ===== LOG STATE ===== */
+/* LOG STATE */
 
 static log_level_t global_log_level = LOG_INFO;
 static char _log_buffer[LOG_BUFFER_SIZE] = {0};
@@ -49,7 +49,7 @@ static const char *log_colors[] = {
 };
 static const char *log_reset = "\033[0m";
 
-/* ===== TIMESTAMP CACHING ===== */
+/* TIMESTAMP CACHING */
 
 static const char* _get_cached_timestamp(void)
 {
@@ -67,7 +67,7 @@ static const char* _get_cached_timestamp(void)
     return _cached_timestamp;
 }
 
-/* ===== LAZY FILE PATH EXTRACTION ===== */
+/* LAZY FILE PATH EXTRACTION */
 
 static const char* _extract_filename(const char *file)
 {
@@ -91,7 +91,7 @@ static const char* _extract_filename(const char *file)
     return file;
 }
 
-/* ===== BUFFERED OUTPUT ===== */
+/* BUFFERED OUTPUT */
 
 static void _flush_log_buffer(void)
 {
@@ -119,7 +119,7 @@ static void _write_to_buffer(const char *data, size_t len)
     }
 }
 
-/* ===== PUBLIC IMPLEMENTATION ===== */
+/* PUBLIC IMPLEMENTATION */
 
 void log_set_level(log_level_t level)
 {

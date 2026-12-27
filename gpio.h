@@ -14,7 +14,7 @@
 
 #include "types.h"
 
-/* ===== PUBLIC API ===== */
+/* PUBLIC API */
 
 /**
  * @brief Initialize GPIO subsystem

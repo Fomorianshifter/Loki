@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* ===== MEMORY TRACKING (DEBUG MODE) ===== */
+/* MEMORY TRACKING (DEBUG MODE) */
 #ifdef DEBUG
 
 typedef struct {
@@ -74,7 +74,7 @@ static void untrack_allocation(void *ptr)
 
 #endif /* DEBUG */
 
-/* ===== PUBLIC IMPLEMENTATION ===== */
+/* PUBLIC IMPLEMENTATION */
 
 void* malloc_safe(size_t size)
 {
@@ -142,7 +142,7 @@ size_t memory_get_usage(void)
 void memory_report(void)
 {
 #ifdef DEBUG
-    LOG_INFO("=== Memory Allocation Report ===");
+    LOG_INFO("Memory Allocation Report");
     LOG_INFO("Total allocated: %zu bytes", total_allocated);
     LOG_INFO("Active allocations: %zu", alloc_count);
 
@@ -153,7 +153,6 @@ void memory_report(void)
                     i, alloc_table[i].size, alloc_table[i].ptr);
         }
     }
-    LOG_INFO("================================");
 #else
     LOG_WARN("Memory tracking disabled in Release mode");
 #endif

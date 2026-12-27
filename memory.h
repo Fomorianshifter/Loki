@@ -11,7 +11,7 @@
 
 #include <stddef.h>
 
-/* ===== SAFE ALLOCATION ===== */
+/* SAFE ALLOCATION */
 
 /**
  * Safe malloc with error checking

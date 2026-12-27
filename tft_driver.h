@@ -10,7 +10,7 @@
 #include "board_config.h"
 #include "config.h"
 
-/* ===== TFT DISPLAY CONTROL ===== */
+/* TFT DISPLAY CONTROL */
 
 /**
  * Initialize TFT display

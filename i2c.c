@@ -14,7 +14,7 @@
 #include <linux/i2c.h>
 #include <linux/i2c-dev.h>
 
-/* ===== I2C DEVICE CONTEXT ===== */
+/* I2C DEVICE CONTEXT */
 typedef struct {
     i2c_bus_t bus;
     int device_handle;
@@ -29,7 +29,7 @@ static i2c_context_t i2c_context_0 = {
     .device_handle = -1,
 };
 
-/* ===== LOCAL HELPERS ===== */
+/* LOCAL HELPERS */
 
 static int i2c_open_first_available(void)
 {
@@ -48,7 +48,7 @@ static int i2c_open_first_available(void)
     return -1;
 }
 
-/* ===== PUBLIC IMPLEMENTATION ===== */
+/* PUBLIC IMPLEMENTATION */
 
 hal_status_t i2c_init(i2c_bus_t bus, const i2c_config_t *config)
 {

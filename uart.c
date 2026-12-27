@@ -30,7 +30,7 @@
 #include <gpiod.h>
 #endif
 
-/* ===== CONSTANTS ===== */
+/* CONSTANTS */
 
 /** Default UART device on Raspberry Pi (symlink to active UART). */
 #define UART_DEFAULT_DEVICE      "/dev/serial0"
@@ -47,7 +47,7 @@
 /** Maximum length for a sysfs GPIO path string. */
 #define UART_SYSFS_PATH_LEN      64
 
-/* ===== RING BUFFER ===== */
+/* RING BUFFER */
 
 /**
  * Lock-free single-producer / single-consumer ring buffer.
@@ -84,7 +84,7 @@ static inline uint8_t rb_pop(ring_buf_t *rb)
     return b;
 }
 
-/* ===== UART CONTEXT ===== */
+/* UART CONTEXT */
 
 typedef struct {
     uart_port_t          port;
@@ -127,7 +127,7 @@ static uart_context_t uart_context_1 = {
     .rx_thread_started = 0,
 };
 
-/* ===== INTERNAL HELPERS ===== */
+/* INTERNAL HELPERS */
 
 static uart_context_t *ctx_for_port(uart_port_t port)
 {
@@ -254,7 +254,7 @@ static int configure_termios(int fd, const uart_config_t *cfg)
     return 0;
 }
 
-/* ===== RS-485 SUPPORT ===== */
+/* RS-485 SUPPORT */
 
 /**
  * Try to enable kernel RS-485 auto-direction via TIOCSRS485.
@@ -477,7 +477,7 @@ static void rs485_gpio_cleanup(uart_context_t *ctx)
     ctx->rs485_gpio_active = 0;
 }
 
-/* ===== RX BACKGROUND THREAD ===== */
+/* RX BACKGROUND THREAD */
 
 /**
  * Background thread: polls the serial fd and pushes received bytes into the
@@ -528,7 +528,7 @@ static void *uart_rx_thread_fn(void *arg)
     return NULL;
 }
 
-/* ===== PUBLIC IMPLEMENTATION ===== */
+/* PUBLIC IMPLEMENTATION */
 
 hal_status_t uart_init(uart_port_t port, const uart_config_t *config)
 {

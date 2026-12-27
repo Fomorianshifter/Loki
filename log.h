@@ -17,7 +17,7 @@
 #include <stdio.h>
 #include <time.h>
 
-/* ===== LOG LEVELS ===== */
+/* LOG LEVELS */
 typedef enum {
     LOG_CRITICAL = 0,  /* System failure, immediate action required */
     LOG_ERROR    = 1,  /* Error condition, operation failed */
@@ -26,7 +26,7 @@ typedef enum {
     LOG_DEBUG    = 4,  /* Debug information, verbose */
 } log_level_t;
 
-/* ===== DYNAMIC LOG LEVEL CONTROL ===== */
+/* DYNAMIC LOG LEVEL CONTROL */
 
 /**
  * Set global log level (messages below this level are suppressed)
@@ -40,7 +40,7 @@ void log_set_level(log_level_t level);
  */
 log_level_t log_get_level(void);
 
-/* ===== LOGGING MACROS ===== */
+/* LOGGING MACROS */
 
 /**
  * @def LOG_CRITICAL
@@ -81,7 +81,7 @@ log_level_t log_get_level(void);
 #define LOG_DEBUG(fmt, ...)  /* Debug logs disabled in release */
 #endif
 
-/* ===== CORE LOGGING FUNCTION ===== */
+/* CORE LOGGING FUNCTION */
 
 /**
  * Internal logging function (use macros instead)

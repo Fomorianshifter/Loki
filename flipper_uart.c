@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* ===== FLIPPER UART STATE ===== */
+/* FLIPPER UART STATE */
 typedef struct {
     uint8_t initialized;
     uint8_t connected;
@@ -20,7 +20,7 @@ static flipper_uart_context_t flipper_ctx = {
     .connected = 0,
 };
 
-/* ===== LOCAL HELPER FUNCTIONS ===== */
+/* LOCAL HELPER FUNCTIONS */
 
 /**
  * Calculate simple checksum for message
@@ -34,7 +34,7 @@ static uint8_t flipper_checksum(const uint8_t *data, uint16_t length)
     return checksum;
 }
 
-/* ===== PUBLIC IMPLEMENTATION ===== */
+/* PUBLIC IMPLEMENTATION */
 
 hal_status_t flipper_uart_init(void)
 {

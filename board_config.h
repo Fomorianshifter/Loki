@@ -6,16 +6,16 @@
  * Generator: tools/gen_config.py
  */
 
-/* ===== BOARD CONFIGURATION ===== */
-#define BOARD_NAME                   "Raspberry Pi Loki"
+/* BOARD CONFIGURATION */
+#define BOARD_NAME                   "Raspberry Pi 4 Loki"
 #define BOARD_VERSION                "1.0"
-#define BOARD_MODEL                  "RPI_RS485_HAT"
+#define BOARD_MODEL                  "RPI4_B_RS485_HAT"
 #define POWER_INPUT_VOLTAGE          5.0
 #define POWER_LOGIC_VOLTAGE          3.3
 #define LDO_ENABLE_DELAY_MS          10
 #define TFT_WIDTH                    480
 #define TFT_HEIGHT                   320
-#define TFT_SPI_FREQ                 8000000
+#define TFT_SPI_FREQ                 16000000
 #define TFT_TYPE                     "ILI9486"
 #define TFT_COLOR_DEPTH              16
 #define TFT_ROTATION                 90
@@ -47,12 +47,13 @@
 #define INIT_DELAY_TFT               100
 #define INIT_DELAY_FLASH             10
 #define INIT_DELAY_EEPROM            5
+#define SOC                          "BCM2711"
 
-/* ===== HEX CONSTANTS ===== */
+/* HEX CONSTANTS */
 #define FLASH_JEDEC_ID               0xEF4013
 #define EEPROM_I2C_ADDR              0x50
 
-/* ===== RAW CONSTANTS ===== */
+/* RAW CONSTANTS */
 #define UART1_PARITY                 UART_PARITY_NONE
 #define UART1_RS485_DE_GPIO          RS485_DE_GPIO
 

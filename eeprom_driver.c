@@ -9,7 +9,7 @@
 #include <string.h>
 #include <unistd.h>
 
-/* ===== EEPROM STATE ===== */
+/* EEPROM STATE */
 typedef struct {
     uint8_t initialized;
 } eeprom_context_t;
@@ -18,7 +18,7 @@ static eeprom_context_t eeprom_ctx = {
     .initialized = 0,
 };
 
-/* ===== PUBLIC IMPLEMENTATION ===== */
+/* PUBLIC IMPLEMENTATION */
 
 hal_status_t eeprom_init(void)
 {

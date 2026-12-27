@@ -8,13 +8,13 @@
 
 #include "types.h"
 
-/* ===== PWM DEFINITIONS ===== */
+/* PWM DEFINITIONS */
 typedef enum {
     PWM_CHANNEL_0 = 0,  /* TFT Backlight on GPIO Pin 7 */
     PWM_CHANNEL_COUNT = 1,
 } pwm_channel_t;
 
-/* ===== PUBLIC API ===== */
+/* PUBLIC API */
 
 /**
  * Initialize PWM channel

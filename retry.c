@@ -7,7 +7,7 @@
 #include "log.h"
 #include <unistd.h>
 
-/* ===== DEFAULT RETRY STRATEGIES ===== */
+/* DEFAULT RETRY STRATEGIES */
 
 const retry_config_t RETRY_AGGRESSIVE = {
     .max_attempts = 10,
@@ -33,7 +33,7 @@ const retry_config_t RETRY_NONE = {
     .backoff_factor = 1,
 };
 
-/* ===== PUBLIC IMPLEMENTATION ===== */
+/* PUBLIC IMPLEMENTATION */
 
 int is_retryable_error(hal_status_t error)
 {

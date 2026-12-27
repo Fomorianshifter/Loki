@@ -26,6 +26,60 @@ MAIN_LOOP_SLEEP = 0.0167  # seconds (60 FPS = ~16.67ms per frame for responsive 
 def get_config_path():
     return Path(os.environ.get("LOKI_CONFIG_PATH", str(Path(__file__).with_name("config.toml"))))
 
+BOARD_PROFILES = ("rpi_zero_2w", "rpi4")
+DEVICE_TREE_MODEL_PATHS = (
+    Path("/proc/device-tree/model"),
+    Path("/sys/firmware/devicetree/base/model"),
+)
+
+
+def read_device_tree_model():
+    """Return the board model string, or an empty string when not on a Pi."""
+    for path in DEVICE_TREE_MODEL_PATHS:
+        try:
+            model = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        model = model.replace("\x00", "").strip()
+        if model:
+            return model
+    return ""
+
+
+def detect_board(model=None):
+    """Map a device-tree model string to rpi4 or rpi_zero_2w, else None."""
+    text = read_device_tree_model() if model is None else str(model)
+    lowered = text.replace("\x00", "").strip().lower()
+    if "raspberry pi 4" in lowered or "raspberry pi compute module 4" in lowered:
+        return "rpi4"
+    if "zero 2" in lowered:
+        return "rpi_zero_2w"
+    return None
+
+
+def resolve_board(config, model=None):
+    """Resolve build.board selector to rpi4 or rpi_zero_2w.
+
+    board = "auto" detects the running board. Unknown hosts fall back to rpi4,
+    which matches the top-level [build.board] defaults.
+    """
+    board = {}
+    if isinstance(config, dict):
+        build = config.get("build", {})
+        if isinstance(build, dict) and isinstance(build.get("board"), dict):
+            board = build["board"]
+    selector = board.get("board", "auto")
+    if isinstance(selector, str):
+        selector = selector.strip().lower()
+    else:
+        selector = "auto"
+    if selector in BOARD_PROFILES:
+        return selector
+    detected = detect_board(model)
+    if detected in BOARD_PROFILES:
+        return detected
+    return "rpi4"
+
 def _load_plugin_from_path(py, module_name):
     """
     Load a plugin module from a file path. Returns the module object.
@@ -175,6 +229,9 @@ def main():
     config_file = get_config_path()
     with config_file.open("rb") as config_stream:
         config = tomllib.load(config_stream)
+
+    resolved_board = resolve_board(config)
+    logger.info("Board profile: %s", resolved_board)
 
     shared_state = {}
     web_ui = None

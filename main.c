@@ -23,10 +23,10 @@
 #include "retry.h"
 #include "webui.h"
 
-/* ===== GLOBAL STATE ===== */
+/* GLOBAL STATE */
 volatile sig_atomic_t should_exit = 0;
 
-/* ===== SIGNAL HANDLERS ===== */
+/* SIGNAL HANDLERS */
 /**
  * @brief Signal handler for graceful shutdown
  */
@@ -36,7 +36,7 @@ static void handle_signal(int sig)
     should_exit = 1;
 }
 
-/* ===== EXAMPLE: TFT DISPLAY TEST ===== */
+/* EXAMPLE: TFT DISPLAY TEST */
 /**
  * @brief Test TFT display functionality
  * 
@@ -60,7 +60,7 @@ static void test_tft_display(void)
     LOG_INFO("Display test complete");
 }
 
-/* ===== EXAMPLE: EEPROM READ/WRITE TEST ===== */
+/* EXAMPLE: EEPROM READ/WRITE TEST */
 /**
  * @brief Test EEPROM read/write with verification
  * 
@@ -104,7 +104,7 @@ static void test_eeprom(void)
     }
 }
 
-/* ===== EXAMPLE: FLASH MEMORY TEST ===== */
+/* EXAMPLE: FLASH MEMORY TEST */
 /**
  * @brief Test Flash memory JEDEC ID
  * 
@@ -130,7 +130,7 @@ static void test_flash(void)
     }
 }
 
-/* ===== EXAMPLE: FLIPPER UART TEST ===== */
+/* EXAMPLE: FLIPPER UART TEST */
 /**
  * @brief Test Flipper UART connectivity
  * 
@@ -147,7 +147,7 @@ static void test_flipper_communication(void)
     }
 }
 
-/* ===== MAIN APPLICATION ===== */
+/* MAIN APPLICATION */
 /**
  * @brief Main application entry point
  * 

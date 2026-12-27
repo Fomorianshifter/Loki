@@ -9,7 +9,7 @@
 #include "pinout.h"
 #include <string.h>
 
-/* ===== SD CARD COMMANDS ===== */
+/* SD CARD COMMANDS */
 #define SD_CMD0             0    /* GO_IDLE_STATE */
 #define SD_CMD1             1    /* SEND_OP_COND */
 #define SD_CMD8             8    /* SEND_IF_COND */
@@ -22,7 +22,7 @@
 
 #define SD_RESPONSE_TIMEOUT 1000
 
-/* ===== SD CARD STATE ===== */
+/* SD CARD STATE */
 typedef struct {
     uint8_t initialized;
     uint32_t capacity;
@@ -33,7 +33,7 @@ static sdcard_context_t sdcard_ctx = {
     .capacity = 0,
 };
 
-/* ===== LOCAL HELPER FUNCTIONS ===== */
+/* LOCAL HELPER FUNCTIONS */
 
 /**
  * Send command to SD card
@@ -60,7 +60,7 @@ static hal_status_t sdcard_read_response(uint8_t *response, uint32_t length)
     return spi_read(SPI_BUS_1, SPI1_CS0, response, length);
 }
 
-/* ===== PUBLIC IMPLEMENTATION ===== */
+/* PUBLIC IMPLEMENTATION */
 
 hal_status_t sdcard_init(void)
 {

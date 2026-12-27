@@ -8,7 +8,7 @@
 
 #include "types.h"
 
-/* ===== SYSTEM LIFECYCLE ===== */
+/* SYSTEM LIFECYCLE */
 
 /**
  * Initialize entire system (HAL + drivers)

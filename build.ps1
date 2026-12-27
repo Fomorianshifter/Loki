@@ -14,9 +14,7 @@ $buildDir = if ($Mode -eq "debug") { "build\debug" } else { "build\release" }
 $optimizeFlag = if ($Mode -eq "debug") { "-g -O0" } else { "-O3" }
 $logLevel = if ($Mode -eq "debug") { 4 } else { 2 }
 
-Write-Host "================================================" -ForegroundColor Cyan
 Write-Host "Loki Build Script for Windows PowerShell" -ForegroundColor Cyan
-Write-Host "================================================" -ForegroundColor Cyan
 Write-Host ""
 
 # Check for compiler

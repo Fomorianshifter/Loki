@@ -8,7 +8,7 @@
 
 #include "types.h"
 
-/* ===== SPI BUS DEFINITIONS ===== */
+/* SPI BUS DEFINITIONS */
 typedef enum {
     SPI_BUS_0 = 0,  /* TFT Display */
     SPI_BUS_1 = 1,  /* SD Card */
@@ -16,7 +16,7 @@ typedef enum {
     SPI_BUS_COUNT = 3,
 } spi_bus_t;
 
-/* ===== PUBLIC API ===== */
+/* PUBLIC API */
 
 /**
  * Initialize SPI bus

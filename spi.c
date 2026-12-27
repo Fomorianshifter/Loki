@@ -16,7 +16,7 @@
 #include <stdint.h>
 #include <linux/spi/spidev.h>
 
-/* ===== SPI DEVICE CONTEXT ===== */
+/* SPI DEVICE CONTEXT */
 typedef struct {
     spi_bus_t bus;
     int device_handle;
@@ -31,7 +31,7 @@ static spi_context_t spi_contexts[SPI_BUS_COUNT] = {
     {.bus = SPI_BUS_2, .initialized = 0, .device_handle = -1},
 };
 
-/* ===== LOCAL HELPER FUNCTIONS ===== */
+/* LOCAL HELPER FUNCTIONS */
 
 /**
  * Validate SPI bus number
@@ -79,7 +79,7 @@ static hal_status_t spi_open_device(spi_bus_t bus, uint8_t cs_line, spi_context_
     return HAL_OK;
 }
 
-/* ===== PUBLIC IMPLEMENTATION ===== */
+/* PUBLIC IMPLEMENTATION */
 
 hal_status_t spi_init(spi_bus_t bus, const spi_config_t *config)
 {

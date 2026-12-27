@@ -10,7 +10,7 @@
 #include <string.h>
 #include <unistd.h>
 
-/* ===== W25Q40 COMMANDS ===== */
+/* W25Q40 COMMANDS */
 #define W25Q_CMD_READ_ID       0x9F  /* Read JEDEC ID */
 #define W25Q_CMD_READ_STATUS   0x05  /* Read Status Register */
 #define W25Q_CMD_READ_DATA     0x03  /* Read Data */
@@ -22,7 +22,7 @@
 
 #define W25Q_STATUS_BUSY       0x01
 
-/* ===== FLASH STATE ===== */
+/* FLASH STATE */
 typedef struct {
     uint8_t initialized;
     uint32_t capacity;
@@ -33,7 +33,7 @@ static flash_context_t flash_ctx = {
     .capacity = FLASH_CAPACITY,
 };
 
-/* ===== LOCAL HELPER FUNCTIONS ===== */
+/* LOCAL HELPER FUNCTIONS */
 
 /**
  * Wait for flash to be ready
@@ -73,7 +73,7 @@ static hal_status_t flash_write_enable(void)
     return spi_write(SPI_BUS_2, SPI2_CS0, &cmd, 1);
 }
 
-/* ===== PUBLIC IMPLEMENTATION ===== */
+/* PUBLIC IMPLEMENTATION */
 
 hal_status_t flash_init(void)
 {

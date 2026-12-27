@@ -30,7 +30,7 @@ static struct gpiod_chip *gpio_chip = NULL;
 static gpio_line_state_t gpio_lines[256] = {0};
 #endif
 
-/* ===== LOCAL FUNCTIONS ===== */
+/* LOCAL FUNCTIONS */
 
 #ifndef HAVE_LIBGPIOD
 static const char *GPIO_SYSFS_PATH = "/sys/class/gpio";
@@ -204,7 +204,7 @@ error:
 }
 #endif
 
-/* ===== PUBLIC IMPLEMENTATION ===== */
+/* PUBLIC IMPLEMENTATION */
 
 hal_status_t gpio_init(void)
 {

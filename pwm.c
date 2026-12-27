@@ -6,7 +6,7 @@
 #include "pwm.h"
 #include "gpio.h"
 
-/* ===== PWM CHANNEL CONTEXT ===== */
+/* PWM CHANNEL CONTEXT */
 typedef struct {
     pwm_channel_t channel;
     uint32_t pin;
@@ -26,7 +26,7 @@ static pwm_channel_context_t pwm_channel_0 = {
     .initialized = 0,
 };
 
-/* ===== PUBLIC IMPLEMENTATION ===== */
+/* PUBLIC IMPLEMENTATION */
 
 hal_status_t pwm_init(pwm_channel_t channel, const pwm_config_t *config)
 {

@@ -16,7 +16,7 @@
 #ifndef WEBUI_H
 #define WEBUI_H
 
-/* ===== CONFIGURATION ===== */
+/* CONFIGURATION */
 
 #ifndef WEBUI_ENABLED
 #define WEBUI_ENABLED 1
@@ -30,7 +30,7 @@
 #define WEBUI_BIND_ADDR "0.0.0.0"
 #endif
 
-/* ===== PUBLIC API ===== */
+/* PUBLIC API */
 
 /**
  * @brief Start the Web UI HTTP server in a background thread.

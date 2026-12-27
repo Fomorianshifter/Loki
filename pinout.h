@@ -6,7 +6,7 @@
  * Generator: tools/gen_config.py
  */
 
-/* ===== PINOUT CONFIGURATION ===== */
+/* PINOUT CONFIGURATION */
 #define GPIO_TFT_DC                  27
 #define GPIO_TFT_RST                 22
 #define GPIO_TFT_BL                  255
@@ -33,10 +33,10 @@
 #define PIN_GND                      6
 #define PWM_FREQ_DEFAULT             1000
 
-/* ===== HEX CONSTANTS ===== */
+/* HEX CONSTANTS */
 #define EEPROM_ADDR                  0x50
 
-/* ===== RAW CONSTANTS ===== */
+/* RAW CONSTANTS */
 #define TFT_CS                       SPI0_CS0
 #define SD_CS                        SPI1_CS0
 #define FLASH_CS                     SPI2_CS0

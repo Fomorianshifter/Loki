@@ -10,7 +10,7 @@
 #include "types.h"
 #include "board_config.h"
 
-/* ===== LOKI CREDITS FLASH INTERFACE ===== */
+/* LOKI CREDITS FLASH INTERFACE */
 
 /**
  * Initialize flash memory

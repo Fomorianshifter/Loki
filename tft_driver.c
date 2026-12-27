@@ -15,7 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* ===== COMMON ILI948x COMMANDS ===== */
+/* COMMON ILI948x COMMANDS */
 #define ILI948X_SWRESET         0x01
 #define ILI948X_SLPOUT          0x11
 #define ILI948X_DISPOFF         0x28
@@ -26,7 +26,7 @@
 #define ILI948X_MADCTL          0x36  /* Memory access control */
 #define ILI948X_COLMOD          0x3A  /* Interface pixel format */
 
-/* ===== ILI9488 COMMANDS ===== */
+/* ILI9488 COMMANDS */
 #define ILI9488_SWRESET         ILI948X_SWRESET
 #define ILI9488_SLPOUT          ILI948X_SLPOUT
 #define ILI9488_DISPOFF         ILI948X_DISPOFF
@@ -37,7 +37,7 @@
 #define ILI9488_MADCTL          ILI948X_MADCTL
 #define ILI9488_COLMOD          ILI948X_COLMOD
 
-/* ===== ILI9486-SPECIFIC COMMANDS ===== */
+/* ILI9486-SPECIFIC COMMANDS */
 #define ILI9486_IFMODE          0xB0
 #define ILI9486_FRMCTR1         0xB1
 #define ILI9486_DISCTRL         0xB6
@@ -46,7 +46,7 @@
 #define ILI9486_PWCTRL3         0xC2
 #define ILI9486_VMCTRL1         0xC5
 
-/* ===== TFT STATE ===== */
+/* TFT STATE */
 typedef struct {
     uint8_t initialized;
     uint8_t rotation;
@@ -63,7 +63,7 @@ static tft_context_t tft_ctx = {
     .uses_18bit_pixels = 0,
 };
 
-/* ===== LOCAL HELPER FUNCTIONS ===== */
+/* LOCAL HELPER FUNCTIONS */
 
 /**
  * Send command byte to TFT
@@ -216,7 +216,7 @@ static hal_status_t tft_set_address_window(uint16_t x0, uint16_t y0, uint16_t x1
     return HAL_OK;
 }
 
-/* ===== PUBLIC IMPLEMENTATION ===== */
+/* PUBLIC IMPLEMENTATION */
 
 hal_status_t tft_init(void)
 {

@@ -8,13 +8,13 @@
 
 #include "types.h"
 
-/* ===== I2C BUS DEFINITIONS ===== */
+/* I2C BUS DEFINITIONS */
 typedef enum {
     I2C_BUS_0 = 0,  /* EEPROM, and optional sensors */
     I2C_BUS_COUNT = 1,
 } i2c_bus_t;
 
-/* ===== PUBLIC API ===== */
+/* PUBLIC API */
 
 /**
  * Initialize I2C bus

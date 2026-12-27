@@ -9,7 +9,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-/* ===== STATUS CODES ===== */
+/* STATUS CODES */
 typedef enum {
     HAL_OK           = 0,
     HAL_ERROR        = -1,
@@ -20,7 +20,7 @@ typedef enum {
     HAL_NOT_SUPPORTED = -6,
 } hal_status_t;
 
-/* ===== SPI CONFIGURATION ===== */
+/* SPI CONFIGURATION */
 typedef enum {
     SPI_MODE_0 = 0,  /* CPOL=0, CPHA=0 */
     SPI_MODE_1 = 1,  /* CPOL=0, CPHA=1 */
@@ -41,7 +41,7 @@ typedef struct {
     uint8_t cs_line;         /* Chip-select line index (0 or 1) — selects /dev/spidevX.Y */
 } spi_config_t;
 
-/* ===== I2C CONFIGURATION ===== */
+/* I2C CONFIGURATION */
 typedef enum {
     I2C_STANDARD_MODE   = 100000,   /* 100 kHz */
     I2C_FAST_MODE       = 400000,   /* 400 kHz */
@@ -53,7 +53,7 @@ typedef struct {
     uint8_t address_bits;    /* 7 or 10 bit addressing */
 } i2c_config_t;
 
-/* ===== UART CONFIGURATION ===== */
+/* UART CONFIGURATION */
 typedef enum {
     UART_DATA_BITS_5 = 5,
     UART_DATA_BITS_6 = 6,
@@ -85,7 +85,7 @@ typedef struct {
     uint32_t rs485_turnaround_us;    /* TX→RX turnaround delay in microseconds        */
 } uart_config_t;
 
-/* ===== GPIO CONFIGURATION ===== */
+/* GPIO CONFIGURATION */
 typedef enum {
     GPIO_MODE_INPUT = 0,
     GPIO_MODE_OUTPUT = 1,
@@ -109,21 +109,21 @@ typedef struct {
     gpio_pull_t pull;
 } gpio_config_t;
 
-/* ===== PWM CONFIGURATION ===== */
+/* PWM CONFIGURATION */
 typedef struct {
     uint32_t pin;
     uint32_t frequency;  /* Hz */
     uint8_t duty_cycle;  /* 0-100 */
 } pwm_config_t;
 
-/* ===== MEMORY OPERATIONS ===== */
+/* MEMORY OPERATIONS */
 typedef struct {
     uint32_t address;
     uint32_t length;
     uint8_t *data;
 } memory_operation_t;
 
-/* ===== COLOR DEFINITIONS ===== */
+/* COLOR DEFINITIONS */
 typedef uint16_t color_t;  /* 16-bit RGB565 color */
 
 #define RGB565(r, g, b) (((r & 0xF8) << 8) | ((g & 0xFC) << 3) | ((b & 0xF8) >> 3))
