@@ -186,5 +186,49 @@ class PluginLoaderTests(unittest.TestCase):
         self.assertTrue(hasattr(modules["loki_animation"], "Plugin"))
 
 
+class WebStatePublishTests(unittest.TestCase):
+    def test_dragon_snapshot_includes_hunger_and_xp_next(self):
+        plugin = LokiAnimationPlugin({})
+        plugin._state = DragonState(xp=0, hunger=20, last_updated=time.time())
+        snapshot = plugin.state
+        self.assertEqual(snapshot["hunger"], 20)
+        self.assertEqual(snapshot["xp_next"], 5)
+        self.assertIn("water", snapshot)
+        self.assertEqual(snapshot["interactions"], 0)
+
+    def test_publish_web_state_exposes_handler_plugins_and_logs(self):
+        plugin = LokiAnimationPlugin({})
+        plugin._state = DragonState(xp=0, hunger=20, last_updated=time.time())
+        plugin._store = None
+        buffer = main.RingBufferLogHandler()
+        buffer.setFormatter(main.logging.Formatter("%(message)s"))
+        record = main.logging.LogRecord("loki", main.logging.INFO, __file__, 1, "hello loki", (), None)
+        buffer.emit(record)
+
+        shared = {}
+        plugins = {"loki_animation": plugin, "display-password": object()}
+        main.publish_web_state(shared, plugins, buffer)
+
+        self.assertEqual(shared["dragon"]["hunger"], 20)
+        self.assertEqual(
+            shared["plugins"],
+            [
+                {"name": "loki_animation", "status": "active"},
+                {"name": "display-password", "status": "active"},
+            ],
+        )
+        self.assertEqual(shared["logs"], ["hello loki"])
+        result = shared["interact_handler"]("feed")
+        self.assertIsNotNone(result)
+        self.assertEqual(result["interactions"], 1)
+        self.assertIn("fed Loki", result["message"])
+        self.assertLess(result["hunger"], 20)
+
+    def test_interact_handler_returns_none_before_start(self):
+        plugin = LokiAnimationPlugin({})
+        handler = main.make_interact_handler(plugin)
+        self.assertIsNone(handler("talk"))
+
+
 if __name__ == "__main__":
     unittest.main()

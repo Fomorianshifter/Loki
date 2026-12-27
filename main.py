@@ -7,9 +7,11 @@ Robust main loop for Loki:
 - graceful shutdown
 """
 
+import collections
 import importlib.util
 import logging
 import sys
+import threading
 import time
 import traceback
 import os
@@ -22,6 +24,116 @@ logger = logging.getLogger("loki")
 # Configurable values
 PLUGINS_DIR = "plugins"
 MAIN_LOOP_SLEEP = 0.0167  # seconds (60 FPS = ~16.67ms per frame for responsive UI)
+
+LOG_BUFFER_SIZE = 50
+_INTERACTION_MESSAGES = {
+    "feed": "fed Loki",
+    "play": "played with Loki",
+    "care": "cared for Loki",
+    "talk": "talked to Loki",
+    "rest": "let Loki rest",
+}
+
+
+class RingBufferLogHandler(logging.Handler):
+    """Keep the most recent formatted log lines for the web dashboard."""
+
+    def __init__(self, maxlen=LOG_BUFFER_SIZE):
+        super().__init__()
+        self.records = collections.deque(maxlen=maxlen)
+        self._buffer_lock = threading.Lock()
+
+    def emit(self, record):
+        try:
+            line = self.format(record)
+        except Exception:
+            line = record.getMessage()
+        with self._buffer_lock:
+            self.records.append(line)
+
+    def snapshot(self):
+        with self._buffer_lock:
+            return list(self.records)
+
+
+_log_buffer = None
+
+
+def install_log_buffer():
+    """Attach one ring-buffer handler to the root logger and return it."""
+    global _log_buffer
+    if _log_buffer is None:
+        handler = RingBufferLogHandler()
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+        logging.getLogger().addHandler(handler)
+        _log_buffer = handler
+    return _log_buffer
+
+
+def dragon_snapshot(plugin):
+    """Return the dragon plugin's JSON-serialisable state, or None."""
+    if plugin is None:
+        return None
+    try:
+        snapshot = getattr(plugin, "state", None)
+    except Exception:
+        logger.debug("Reading dragon state failed", exc_info=True)
+        return None
+    return snapshot if isinstance(snapshot, dict) else None
+
+
+def make_interact_handler(plugin):
+    """Build a thread-safe callback that runs a companion interaction.
+
+    The callback returns the updated dragon snapshot plus the interaction
+    result and a short feedback message, or None when the dragon is not
+    ready yet.
+    """
+    def interact_handler(kind):
+        before = dragon_snapshot(plugin) or {}
+        result = plugin.interact(kind)
+        if result is None:
+            return None
+        after = dragon_snapshot(plugin) or {}
+        payload = dict(after)
+        try:
+            gained = int(after.get("xp", 0)) - int(before.get("xp", 0))
+        except (TypeError, ValueError):
+            gained = 0
+        action = _INTERACTION_MESSAGES.get(kind, kind)
+        payload["kind"] = kind
+        payload["result"] = result
+        payload["xp_gained"] = gained
+        payload["message"] = f"+{gained} XP \u2014 {action}!"
+        return payload
+
+    return interact_handler
+
+
+def plugin_status_list(plugins):
+    """Describe loaded plugins for the dashboard as {name, status} entries."""
+    entries = []
+    for name, plugin in plugins.items():
+        status = "active"
+        if name == "loki_animation" and dragon_snapshot(plugin) is None:
+            status = "idle"
+        entries.append({"name": name, "status": status})
+    return entries
+
+
+def publish_web_state(shared_state, plugins, log_buffer=None):
+    """Expose dragon status, the interaction handler, plugins, and logs."""
+    dragon_plugin = plugins.get("loki_animation")
+    if dragon_plugin is not None and callable(getattr(dragon_plugin, "interact", None)):
+        shared_state["interact_handler"] = make_interact_handler(dragon_plugin)
+        shared_state["loki_animation_plugin"] = dragon_plugin
+    snapshot = dragon_snapshot(dragon_plugin)
+    if snapshot is not None:
+        shared_state["dragon"] = snapshot
+    shared_state["plugins"] = plugin_status_list(plugins)
+    if log_buffer is not None:
+        shared_state["logs"] = log_buffer.snapshot()
+
 
 def get_config_path():
     return Path(os.environ.get("LOKI_CONFIG_PATH", str(Path(__file__).with_name("config.toml"))))
@@ -279,6 +391,7 @@ def main():
     logger.info("Board profile: %s", resolved_board)
 
     shared_state = {}
+    log_buffer = install_log_buffer()
     web_ui = None
     web_config = config.get("ui", {}).get("web", {})
     if web_config.get("enabled", False):
@@ -322,6 +435,8 @@ def main():
         logger.info("Starting plugin %s", name)
         safe_call("on_start", name, plugin, None)
 
+    publish_web_state(shared_state, plugins, log_buffer)
+
     # Main loop: aggregate plugin states and call on_tick.
     # Reuse the same shared_state dict the web UI holds a reference to so
     # /api/status always sees live data.
@@ -342,6 +457,8 @@ def main():
             # Call on_tick for each plugin with shared_state
             for name, plugin in plugins.items():
                 safe_call("on_tick", name, plugin, shared_state)
+
+            publish_web_state(shared_state, plugins, log_buffer)
 
             # Sleep a short while; keep this outside plugin calls
             time.sleep(MAIN_LOOP_SLEEP)

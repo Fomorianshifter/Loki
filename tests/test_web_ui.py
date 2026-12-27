@@ -289,5 +289,167 @@ class TestConfigWebUI(unittest.TestCase):
                 ui.stop()
 
 
+class TestCompanionAndTelemetry(unittest.TestCase):
+    def _start(self, shared_state=None, host="127.0.0.1"):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        config_path = Path(directory.name) / "config.toml"
+        config_path.write_text("enabled = true\n")
+        ui = ConfigWebUI(config_path, host=host, port=0, shared_state=shared_state)
+        ui.start()
+        self.addCleanup(ui.stop)
+        return ui, ui.server.server_address[1]
+
+    def _post(self, port, body, content_type="application/json", path="/api/interact"):
+        from urllib.request import Request
+        from urllib.error import HTTPError
+
+        request = Request(
+            f"http://127.0.0.1:{port}{path}",
+            data=body,
+            method="POST",
+            headers={"Content-Type": content_type},
+        )
+        try:
+            with urlopen(request) as response:
+                return response.status, json.loads(response.read().decode())
+        except HTTPError as error:
+            raw = error.read().decode()
+            try:
+                payload = json.loads(raw)
+            except json.JSONDecodeError:
+                payload = {"raw": raw}
+            return error.code, payload
+
+    def test_valid_interactions_return_updated_companion(self):
+        calls = []
+
+        def handler(kind):
+            calls.append(kind)
+            return {
+                "stage": "egg",
+                "level": 0,
+                "xp": len(calls),
+                "xp_next": 5,
+                "mood": "content",
+                "hunger": 10,
+                "water": 0,
+                "interactions": len(calls),
+                "message": f"+1 XP fed {kind}",
+                "xp_gained": 1,
+            }
+
+        ui, port = self._start({"interact_handler": handler})
+        for kind in ("feed", "play", "care", "talk", "rest"):
+            with self.subTest(kind=kind):
+                status, payload = self._post(port, json.dumps({"kind": kind}).encode())
+                self.assertEqual(status, HTTPStatus.OK)
+                self.assertTrue(payload["ok"])
+                self.assertEqual(payload["kind"], kind)
+                self.assertIn("message", payload)
+                self.assertEqual(payload["stage"], "egg")
+                self.assertIn("hunger", payload)
+        self.assertEqual(calls, ["feed", "play", "care", "talk", "rest"])
+
+    def test_form_encoded_interaction_is_accepted(self):
+        def handler(kind):
+            return {"stage": "hatchling", "level": 1, "xp": 6, "mood": "happy", "hunger": 4}
+
+        ui, port = self._start({"interact_handler": handler})
+        status, payload = self._post(
+            port, urlencode({"kind": "play"}).encode(), "application/x-www-form-urlencoded"
+        )
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertEqual(payload["kind"], "play")
+        self.assertEqual(payload["stage"], "hatchling")
+
+    def test_invalid_interaction_returns_400(self):
+        def handler(kind):
+            raise AssertionError("handler should not run")
+
+        ui, port = self._start({"interact_handler": handler})
+        status, payload = self._post(port, json.dumps({"kind": "dance"}).encode())
+        self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+        self.assertFalse(payload["ok"])
+
+        status, payload = self._post(port, b"not-json", "application/json")
+        self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+
+    def test_missing_handler_returns_503(self):
+        ui, port = self._start({})
+        status, payload = self._post(port, json.dumps({"kind": "feed"}).encode())
+        self.assertEqual(status, HTTPStatus.SERVICE_UNAVAILABLE)
+        self.assertFalse(payload["ok"])
+
+    def test_interact_rejects_public_client(self):
+        ui = ConfigWebUI("config.toml", host="0.0.0.0")
+        handler = ui._handler()
+        request = type("Request", (), {})()
+        request.client_address = ("8.8.8.8", 50000)
+        request.path = "/api/interact"
+        request.send_error = mock.Mock()
+        request._is_allowed_client = lambda: handler._is_allowed_client(request)
+        handler.do_POST(request)
+        request.send_error.assert_called_once_with(HTTPStatus.NOT_FOUND)
+
+    def test_status_includes_live_metrics_plugins_and_logs(self):
+        shared = {
+            "dragon": {
+                "stage": "egg",
+                "level": 0,
+                "xp": 0,
+                "xp_next": 5,
+                "mood": "content",
+                "hunger": 20,
+                "water": 0,
+                "interactions": 0,
+            },
+            "plugins": [{"name": "loki_animation", "status": "active"}],
+            "logs": ["started loki"],
+        }
+        ui, port = self._start(shared)
+        with urlopen(f"http://127.0.0.1:{port}/api/status") as response:
+            payload = json.loads(response.read().decode())
+        self.assertEqual(payload["stage"], "egg")
+        self.assertEqual(payload["hunger"], 20)
+        self.assertEqual(payload["xp_next"], 5)
+        self.assertEqual(payload["plugins"], [{"name": "loki_animation", "status": "active"}])
+        self.assertEqual(payload["logs"], ["started loki"])
+        self.assertIn("cpu_temp", payload)
+        self.assertIn("cpu_load", payload)
+        self.assertIn("ram", payload)
+        self.assertIn("ram_pct", payload)
+
+    def test_system_metrics_prefer_shared_state_overrides(self):
+        ui = ConfigWebUI(
+            "config.toml",
+            shared_state={"system": {"cpu_temp": 41.5, "cpu_load": 12, "ram": "1 / 2 MB", "ram_pct": 50}},
+        )
+        snapshot = ui._status_snapshot()
+        self.assertEqual(snapshot["cpu_temp"], 41.5)
+        self.assertEqual(snapshot["cpu_load"], 12)
+        self.assertEqual(snapshot["ram"], "1 / 2 MB")
+        self.assertEqual(snapshot["ram_pct"], 50)
+
+    def test_system_metric_readers_degrade_on_oserror(self):
+        import web_ui
+
+        with mock.patch.object(Path, "read_text", side_effect=OSError("missing")):
+            self.assertIsNone(web_ui._read_cpu_temp())
+        with mock.patch("builtins.open", side_effect=OSError("missing")):
+            self.assertEqual(web_ui._read_ram(), (None, None))
+        with mock.patch("os.getloadavg", side_effect=OSError("missing")):
+            self.assertIsNone(web_ui._read_cpu_load())
+
+    def test_dashboard_contains_interaction_buttons(self):
+        ui, port = self._start({})
+        with urlopen(f"http://127.0.0.1:{port}/") as response:
+            dashboard = response.read().decode()
+        for label in ("Feed", "Play", "Care", "Talk", "Rest"):
+            self.assertIn(f">{label}</button>", dashboard)
+        self.assertIn("/api/interact", dashboard)
+        self.assertIn("companion-action-status", dashboard)
+
+
 if __name__ == "__main__":
     unittest.main()

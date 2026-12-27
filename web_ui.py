@@ -150,6 +150,76 @@ def _set_value(data: dict, path: tuple[str, ...], value) -> None:
     target[path[-1]] = value
 
 
+INTERACTION_KINDS = frozenset({"feed", "play", "care", "talk", "rest"})
+_INTERACTION_MESSAGES = {
+    "feed": "Fed Loki!",
+    "play": "Played with Loki!",
+    "care": "Cared for Loki!",
+    "talk": "Talked to Loki!",
+    "rest": "Loki rested!",
+}
+_DRAGON_STATUS_KEYS = (
+    "stage",
+    "level",
+    "xp",
+    "xp_next",
+    "mood",
+    "hunger",
+    "water",
+    "interactions",
+)
+
+
+def _read_cpu_temp():
+    """Return CPU temperature in degrees Celsius, or None when unavailable."""
+    try:
+        raw = Path("/sys/class/thermal/thermal_zone0/temp").read_text(encoding="utf-8").strip()
+        return round(int(raw) / 1000.0, 1)
+    except (OSError, ValueError):
+        return None
+
+
+def _read_cpu_load():
+    """Return the 1-minute load average as a percentage of available CPUs."""
+    try:
+        load = os.getloadavg()[0]
+    except (OSError, AttributeError):
+        return None
+    cpus = os.cpu_count() or 1
+    return round(min(100.0, (load / cpus) * 100.0), 1)
+
+
+def _read_ram():
+    """Return (used/total text, used percent) from /proc/meminfo, or (None, None)."""
+    try:
+        values = {}
+        with open("/proc/meminfo", encoding="utf-8") as meminfo:
+            for line in meminfo:
+                parts = line.split()
+                if len(parts) >= 2 and parts[0] in ("MemTotal:", "MemAvailable:"):
+                    values[parts[0]] = int(parts[1])
+        total_kb = values.get("MemTotal:")
+        available_kb = values.get("MemAvailable:")
+        if not total_kb or available_kb is None:
+            return None, None
+        used_kb = max(0, total_kb - available_kb)
+        text = f"{used_kb / 1024:.0f} / {total_kb / 1024:.0f} MB"
+        return text, round(used_kb / total_kb * 100.0, 1)
+    except (OSError, ValueError):
+        return None, None
+
+
+def read_system_metrics() -> dict:
+    """Collect live Linux system readings, leaving missing values as None."""
+    ram, ram_pct = _read_ram()
+    return {
+        "cpu_temp": _read_cpu_temp(),
+        "cpu_load": _read_cpu_load(),
+        "ram": ram,
+        "ram_pct": ram_pct,
+    }
+
+
 class ConfigWebUI:
     """Serve a CSRF-protected editor on loopback, Loki's USB network, or the LAN."""
 
@@ -175,10 +245,46 @@ class ConfigWebUI:
         with self.config_path.open("rb") as config_file:
             return tomllib.load(config_file)
 
+    def _dragon_snapshot(self) -> dict:
+        plugin = self.shared_state.get("loki_animation_plugin")
+        if plugin is not None:
+            try:
+                live = getattr(plugin, "state", None)
+            except Exception:
+                live = None
+            if isinstance(live, dict):
+                return live
+        dragon = self.shared_state.get("dragon")
+        if not isinstance(dragon, dict):
+            dragon = self.shared_state.get("loki_animation")
+        return dragon if isinstance(dragon, dict) else {}
+
     def _status_snapshot(self) -> dict:
-        dragon = self.shared_state.get("loki_animation") or {}
+        dragon = self._dragon_snapshot()
         system = self.shared_state.get("system") or {}
+        if not isinstance(system, dict):
+            system = {}
         plugins = self.shared_state.get("plugins") or []
+        logs = self.shared_state.get("logs") or []
+        if callable(logs):
+            try:
+                logs = logs()
+            except Exception:
+                logs = []
+        if not isinstance(logs, list):
+            logs = list(logs) if isinstance(logs, (tuple,)) else []
+
+        live = None
+
+        def metric(key):
+            nonlocal live
+            value = system.get(key)
+            if value is not None:
+                return value
+            if live is None:
+                live = read_system_metrics()
+            return live.get(key)
+
         return {
             "stage": dragon.get("stage", "unknown"),
             "level": dragon.get("level", 0),
@@ -187,12 +293,73 @@ class ConfigWebUI:
             "mood": dragon.get("mood", "unknown"),
             "hunger": dragon.get("hunger", 0),
             "water": dragon.get("water", 0),
-            "cpu_temp": system.get("cpu_temp"),
-            "cpu_load": system.get("cpu_load"),
-            "ram": system.get("ram"),
-            "ram_pct": system.get("ram_pct"),
+            "interactions": dragon.get("interactions", 0),
+            "cpu_temp": metric("cpu_temp"),
+            "cpu_load": metric("cpu_load"),
+            "ram": metric("ram"),
+            "ram_pct": metric("ram_pct"),
             "plugins": plugins,
+            "logs": [str(line) for line in logs],
         }
+
+    def _interact_handler(self):
+        handler = self.shared_state.get("interact_handler")
+        if callable(handler):
+            return handler
+        plugin = self.shared_state.get("loki_animation_plugin")
+        if plugin is None:
+            candidate = self.shared_state.get("loki_animation")
+            if candidate is not None and callable(getattr(candidate, "interact", None)):
+                plugin = candidate
+        if plugin is not None and callable(getattr(plugin, "interact", None)):
+            return plugin.interact
+        return None
+
+    def _perform_interaction(self, kind: str):
+        """Run a companion interaction. Returns (status, payload)."""
+        if kind not in INTERACTION_KINDS:
+            return HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid interaction"}
+        handler = self._interact_handler()
+        if handler is None:
+            return HTTPStatus.SERVICE_UNAVAILABLE, {
+                "ok": False,
+                "error": "dragon plugin is not attached",
+            }
+        try:
+            result = handler(kind)
+        except ValueError:
+            return HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid interaction"}
+        except Exception:
+            _logger.exception("Companion interaction failed")
+            return HTTPStatus.INTERNAL_SERVER_ERROR, {
+                "ok": False,
+                "error": "interaction failed",
+            }
+        if result is None:
+            return HTTPStatus.SERVICE_UNAVAILABLE, {
+                "ok": False,
+                "error": "dragon plugin is not ready",
+            }
+        if not isinstance(result, dict):
+            result = {}
+
+        live = self._dragon_snapshot()
+        companion = {}
+        for key in _DRAGON_STATUS_KEYS:
+            if key in result:
+                companion[key] = result[key]
+            elif key in live:
+                companion[key] = live[key]
+        payload = {"ok": True, "kind": kind}
+        payload.update(companion)
+        if "message" in result:
+            payload["message"] = result["message"]
+        else:
+            payload["message"] = _INTERACTION_MESSAGES.get(kind, kind)
+        if "xp_gained" in result:
+            payload["xp_gained"] = result["xp_gained"]
+        payload["dragon"] = companion
+        return HTTPStatus.OK, payload
 
     def _save(self, data: dict) -> None:
         fd, temporary_path = tempfile.mkstemp(
@@ -285,8 +452,53 @@ class ConfigWebUI:
 
                 self.send_error(HTTPStatus.NOT_FOUND)
 
+            def _send_json(self, status, payload) -> None:
+                body = json.dumps(payload).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def _read_interaction_kind(self):
+                try:
+                    length = int(self.headers.get("Content-Length", "0") or "0")
+                except ValueError:
+                    return None
+                if length < 0 or length > 4096:
+                    return None
+                raw = self.rfile.read(length).decode("utf-8", errors="replace") if length else ""
+                content_type = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                if content_type == "application/json" or raw.lstrip().startswith("{"):
+                    try:
+                        data = json.loads(raw or "{}")
+                    except json.JSONDecodeError:
+                        return None
+                    if not isinstance(data, dict):
+                        return None
+                    kind = data.get("kind")
+                else:
+                    kind = parse_qs(raw, keep_blank_values=True).get("kind", [None])[0]
+                return kind if isinstance(kind, str) else None
+
             def do_POST(self):
-                if not self._is_allowed_client() or self.path != "/config":
+                if not self._is_allowed_client():
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                    return
+
+                if self.path == "/api/interact":
+                    kind = self._read_interaction_kind()
+                    if kind is None:
+                        self._send_json(
+                            HTTPStatus.BAD_REQUEST,
+                            {"ok": False, "error": "invalid interaction"},
+                        )
+                        return
+                    status, payload = server_instance._perform_interaction(kind.strip().lower())
+                    self._send_json(status, payload)
+                    return
+
+                if self.path != "/config":
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return
 

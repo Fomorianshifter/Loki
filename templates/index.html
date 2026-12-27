@@ -36,6 +36,14 @@
             </div>
             <div class="text-xs text-gray-400 mb-1">XP <span id="xp-text">0 / 0</span></div>
             <div class="bar"><div id="xp-bar" style="width:0%"></div></div>
+            <div class="grid grid-cols-3 gap-2 mt-4">
+                <button type="button" class="companion-action bg-gray-800 hover:bg-gray-700 text-green-400 text-sm py-2 rounded" data-kind="feed">Feed</button>
+                <button type="button" class="companion-action bg-gray-800 hover:bg-gray-700 text-green-400 text-sm py-2 rounded" data-kind="play">Play</button>
+                <button type="button" class="companion-action bg-gray-800 hover:bg-gray-700 text-green-400 text-sm py-2 rounded" data-kind="care">Care</button>
+                <button type="button" class="companion-action bg-gray-800 hover:bg-gray-700 text-green-400 text-sm py-2 rounded" data-kind="talk">Talk</button>
+                <button type="button" class="companion-action bg-gray-800 hover:bg-gray-700 text-green-400 text-sm py-2 rounded" data-kind="rest">Rest</button>
+            </div>
+            <p id="companion-action-status" class="text-xs text-gray-400 mt-2 min-h-[1rem]" aria-live="polite"></p>
         </div>
 
         <div class="card p-4">
@@ -79,7 +87,7 @@
         setInterval(updateClock, 1000);
         updateClock();
 
-        async function refresh() {
+        async function refreshStatus() {
             try {
                 const res = await fetch('/api/status');
                 const data = await res.json();
@@ -111,12 +119,54 @@
                 if (!(data.plugins || []).length) {
                     list.innerHTML = '<div class="text-gray-500">No plugins reported</div>';
                 }
+
+                const logBox = document.getElementById('terminal-log');
+                const lines = data.logs || [];
+                logBox.textContent = '';
+                if (!lines.length) {
+                    const empty = document.createElement('div');
+                    empty.className = 'text-gray-500';
+                    empty.textContent = 'No logs yet';
+                    logBox.appendChild(empty);
+                } else {
+                    lines.forEach(line => {
+                        const row = document.createElement('div');
+                        row.textContent = line;
+                        logBox.appendChild(row);
+                    });
+                    logBox.scrollTop = logBox.scrollHeight;
+                }
             } catch (e) {
                 console.error(e);
             }
         }
-        setInterval(refresh, 2000);
-        refresh();
+        async function interact(kind) {
+            const status = document.getElementById('companion-action-status');
+            try {
+                const res = await fetch('/api/interact', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({kind})
+                });
+                let data = {};
+                try { data = await res.json(); } catch (e) { data = {}; }
+                if (!res.ok) {
+                    status.textContent = data.error || 'Could not reach Loki';
+                    return;
+                }
+                status.textContent = data.message || '';
+                await refreshStatus();
+            } catch (e) {
+                status.textContent = 'Could not reach Loki';
+            }
+        }
+
+        document.querySelectorAll('.companion-action').forEach(button => {
+            button.addEventListener('click', () => interact(button.dataset.kind));
+        });
+
+        setInterval(refreshStatus, 2000);
+        refreshStatus();
     </script>
 </body>
 </html>

@@ -245,10 +245,26 @@ class LokiAnimationPlugin(Plugin):
                 "stage": self._state.stage,
                 "level": self._state.level,
                 "xp": self._state.xp,
+                "xp_next": self._xp_next(),
                 "mood": self._state.mood_name,
                 "title": self._state.title,
+                "hunger": self._state.hunger,
+                "water": getattr(self._state, "water", 0),
+                "energy": self._state.energy,
                 "interactions": self._state.interactions,
             }
+
+    def _xp_next(self) -> int:
+        """XP total needed to reach the next life stage (current XP once adult)."""
+        thresholds = self._state._thresholds
+        stage = self._state.stage
+        if stage == "egg":
+            return int(thresholds["hatchling"])
+        if stage == "hatchling":
+            return int(thresholds["juvenile"])
+        if stage == "juvenile":
+            return int(thresholds["adult"])
+        return max(int(self._state.xp), int(thresholds["adult"]))
 
     # Render loop (background thread)
 
