@@ -116,6 +116,8 @@ fps = 10
 
 [plugins.loki_animation]
 enabled = true
+# RGBA dragon frame so the theme backdrop (plugins/themes.py) shows through.
+transparent = true
 
 [plugins.display]
 pixel_format = "RGB565"
@@ -184,6 +186,15 @@ overlay_x = 6
 overlay_y = 6
 panel = true
 render_priority = 4
+
+# Screen themes (themes.py): lair, rick_and_morty, adventure_land, cyber,
+# space, forest. Switch live from the dashboard selector or
+# `python3 -m themes --set NAME`; saved choice beats `active`.
+[plugins.themes]
+enabled = true
+active = "rick_and_morty"
+rotate = 0
+state_path = "~/.local/share/loki/theme.txt"
 
 # Build-time hardware config
 [build.board]

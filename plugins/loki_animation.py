@@ -58,6 +58,8 @@ def _resolve_dragon_config(config) -> dict:
     animation_cfg = dict(dragon_cfg.get("animation", {}) or {})
     if "style" in plugin_cfg:
         animation_cfg["style"] = plugin_cfg["style"]
+    if "transparent" in plugin_cfg:
+        animation_cfg["transparent"] = bool(plugin_cfg["transparent"])
     if "speed" in plugin_cfg:
         try:
             speed = float(plugin_cfg["speed"])

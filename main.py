@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""
-Robust main loop for Loki:
-- safe display init with fallback
-- plugin lifecycle management with exception handling
-- shared_state aggregation for renderers/adapters
-- graceful shutdown
+"""Main loop for Loki.
+
+- display init with preview-window / terminal fallback
+- plugin discovery, lifecycle calls guarded against exceptions
+- shared_state aggregation for /api/status and renderers
+- clean shutdown on Ctrl+C
 """
 
 import importlib.util
@@ -217,6 +217,35 @@ class LokiContext:
             self.ui.unregister_renderer(name)
 
 
+def _system_stats():
+    """Best-effort CPU temp/load and RAM for the dashboard (Linux; None elsewhere)."""
+    stats = {"cpu_temp": None, "cpu_load": None, "ram": None, "ram_pct": None}
+    try:
+        load = os.getloadavg()[0]
+        stats["cpu_load"] = round(100.0 * load / max(1, os.cpu_count() or 1), 1)
+    except (OSError, AttributeError):
+        pass
+    try:
+        with open("/sys/class/thermal/thermal_zone0/temp", encoding="ascii") as handle:
+            stats["cpu_temp"] = round(int(handle.read().strip()) / 1000.0, 1)
+    except (OSError, ValueError):
+        pass
+    try:
+        meminfo = {}
+        with open("/proc/meminfo", encoding="ascii") as handle:
+            for line in handle:
+                key, _, rest = line.partition(":")
+                meminfo[key] = rest.split()[0]
+        total = int(meminfo["MemTotal"])
+        available = int(meminfo["MemAvailable"])
+        used = total - available
+        stats["ram"] = f"{used / 1024:.0f} / {total / 1024:.0f} MB"
+        stats["ram_pct"] = round(100.0 * used / total, 1)
+    except (OSError, KeyError, ValueError, IndexError):
+        pass
+    return stats
+
+
 def main():
     import tomllib
 
@@ -260,6 +289,10 @@ def main():
     # Instantiate plugin objects with per-plugin config
     plugins = instantiate_plugins(modules, config)
 
+    themes_plugin = plugins.get("themes")
+    if web_ui is not None and themes_plugin is not None and callable(getattr(themes_plugin, "switch", None)):
+        web_ui.set_theme_switcher(themes_plugin.switch)
+
     # Initialize display (safe) and one shared UI compositor for all plugins.
     display = init_display(config)
     try:
@@ -269,6 +302,8 @@ def main():
     except Exception:
         logger.exception("Failed to create shared UI compositor")
         ui = None
+    if web_ui is not None and ui is not None:
+        web_ui.set_screen_source(ui)
     context = LokiContext(config, shared_state, display, ui)
 
     # Call on_start for each plugin (safe); plugins draw through the shared UI.
@@ -284,6 +319,10 @@ def main():
         while True:
             # Build shared_state from plugin instances that expose .state
             shared_state.clear()
+            shared_state["system"] = _system_stats()
+            shared_state["plugins"] = [
+                {"name": name, "status": "active"} for name in plugins
+            ]
             for name, plugin in plugins.items():
                 # If plugin has a 'state' attribute, include it
                 try:

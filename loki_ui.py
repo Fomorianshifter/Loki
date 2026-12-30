@@ -185,6 +185,7 @@ class LokiUI:
         self._elements: dict[str, Any] = {}
         self._values: dict[str, Any] = {}
         self._renderers: dict[str, dict] = {}
+        self._background: Callable[[int, int], Any] | None = None
         self._seq = 0
         self._status = ""
         self._show_status = bool(display_cfg.get("status_bar", True))
@@ -241,6 +242,34 @@ class LokiUI:
         with self._lock:
             self._status = str(text or "")
 
+    def set_background(self, fn: Callable[[int, int], Any] | None) -> None:
+        """Set (or clear) the backdrop drawn under the winning renderer.
+
+        The callable takes `(width, height)` and returns a Pillow image (an
+        RGBA renderer is pasted on top of this backdrop instead of replacing
+        it). Used by themes so the transparent dragon frame lands on a scene.
+        """
+        with self._lock:
+            self._background = fn
+
+    def frame_png(self) -> bytes | None:
+        """PNG bytes of the last rendered frame, or None before first render."""
+        if Image is None:
+            return None
+        with self._lock:
+            image = self.last_image
+            if image is None:
+                return None
+            try:
+                import io
+
+                buffer = io.BytesIO()
+                image.convert("RGB").save(buffer, format="PNG")
+                return buffer.getvalue()
+            except Exception:
+                logger.debug("frame_png failed", exc_info=True)
+                return None
+
     # Rendering
 
     def render(self, now: float | None = None, force: bool = False) -> bool:
@@ -283,8 +312,21 @@ class LokiUI:
             elements = list(self._elements.items())
             status = self._status
             show_status = self._show_status
+            background = self._background
 
-        frame = Image.new("RGB", (self.width, self.height), (0, 0, 0))
+        frame = None
+        if background is not None:
+            try:
+                backdrop = background(self.width, self.height)
+                if backdrop is not None and hasattr(backdrop, "convert"):
+                    if backdrop.size != (self.width, self.height):
+                        backdrop = backdrop.resize((self.width, self.height))
+                    frame = backdrop.convert("RGB")
+            except Exception:
+                logger.exception("UI background failed")
+        if frame is None:
+            frame = Image.new("RGB", (self.width, self.height), (0, 0, 0))
+
         for renderer in renderers:
             try:
                 image = renderer["fn"](self.width, self.height)
@@ -297,7 +339,12 @@ class LokiUI:
                 continue
             if image.size != (self.width, self.height):
                 image = image.resize((self.width, self.height))
-            frame = image.convert("RGB")
+            if image.mode == "RGBA":
+                # Transparent renderer (e.g. the dragon frame): keep the
+                # scene behind it and composite on top.
+                frame.paste(image, (0, 0), image)
+            else:
+                frame = image.convert("RGB")
             break
         draw = ImageDraw.Draw(frame)
 
@@ -347,6 +394,7 @@ class LokiUI:
                 "fps": self.fps,
                 "rendered": self.render_count,
                 "renderers": sorted(self._renderers),
+                "background": self._background is not None,
                 "elements": sorted(self._elements),
                 "values": {k: v for k, v in self._values.items()},
                 "status": self._status,

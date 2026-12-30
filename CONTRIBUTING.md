@@ -416,7 +416,7 @@ malloc(size);
 usleep(50000);
 ```
 
-### ✅ Do this instead
+### Do this instead
 
 ```c
 /* Check return status */

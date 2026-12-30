@@ -6,7 +6,8 @@ import tempfile
 import unittest
 from http import HTTPStatus
 from unittest import mock
-from urllib.request import urlopen
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -60,6 +61,70 @@ class TestConfigWebUI(unittest.TestCase):
 
         ui.shared_state["ai_brain"] = "not a dict"
         self.assertNotIn("ai_brain", ui._status_snapshot())
+
+    def test_status_snapshot_includes_themes_and_system_fields(self):
+        ui = ConfigWebUI("config.toml")
+        ui.shared_state["themes"] = {
+            "active": "rick_and_morty",
+            "label": "Rick And Morty",
+            "available": ["lair", "rick_and_morty"],
+        }
+        ui.shared_state["system"] = {"cpu_temp": 48.5, "cpu_load": 12.0, "ram": "100 / 4000 MB", "ram_pct": 2.5}
+        snapshot = ui._status_snapshot()
+        self.assertEqual(snapshot["themes"]["active"], "rick_and_morty")
+        self.assertEqual(snapshot["themes"]["available"], ["lair", "rick_and_morty"])
+        self.assertEqual(snapshot["cpu_temp"], 48.5)
+        self.assertEqual(snapshot["ram_pct"], 2.5)
+        self.assertIn("xp_next", snapshot)
+
+    def test_serves_live_screen_png_and_theme_switch(self):
+        class Source:
+            def frame_png(self):
+                return b"\x89PNG fake"
+
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.toml"
+            config_path.write_text("enabled = true\n")
+            ui = ConfigWebUI(config_path, port=0)
+            ui.set_screen_source(Source())
+            seen = []
+            ui.set_theme_switcher(lambda name: name if name == "cyber" else None)
+            try:
+                ui.start()
+                port = ui.server.server_address[1]
+                with urlopen(f"http://127.0.0.1:{port}/screen.png") as response:
+                    self.assertEqual(response.headers["Content-Type"], "image/png")
+                    self.assertEqual(response.read(), b"\x89PNG fake")
+                request = Request(
+                    f"http://127.0.0.1:{port}/api/theme",
+                    data=b"name=cyber",
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                )
+                with urlopen(request) as response:
+                    self.assertEqual(json.loads(response.read()), {"active": "cyber"})
+                with self.assertRaises(HTTPError) as caught:
+                    urlopen(Request(
+                        f"http://127.0.0.1:{port}/api/theme",
+                        data=b"name=bogus",
+                        headers={"Content-Type": "application/x-www-form-urlencoded"},
+                    ))
+                self.assertEqual(caught.exception.code, HTTPStatus.BAD_REQUEST)
+            finally:
+                ui.stop()
+
+    def test_screen_endpoint_is_503_before_first_frame(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.toml"
+            config_path.write_text("enabled = true\n")
+            ui = ConfigWebUI(config_path, port=0)
+            try:
+                ui.start()
+                port = ui.server.server_address[1]
+                with self.assertRaises(HTTPError) as caught:
+                    urlopen(f"http://127.0.0.1:{port}/screen.png")
+                self.assertEqual(caught.exception.code, HTTPStatus.SERVICE_UNAVAILABLE)
+            finally:
+                ui.stop()
 
     def test_parses_existing_value_types(self):
         self.assertTrue(_parse_value("true", False))

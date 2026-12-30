@@ -126,6 +126,27 @@ class ConfigWebUI:
         self.csrf_token = secrets.token_urlsafe(32)
         self.server: ThreadingHTTPServer | None = None
         self.thread: threading.Thread | None = None
+        # Live screen mirror: any object with frame_png() -> bytes | None
+        # (LokiUI), wired by main.py after the compositor is built.
+        self.screen_source: object | None = None
+        self.theme_switcher = None
+
+    def set_screen_source(self, source: object | None) -> None:
+        self.screen_source = source
+
+    def set_theme_switcher(self, fn) -> None:
+        self.theme_switcher = fn
+
+    def _screen_png(self) -> bytes | None:
+        source = self.screen_source
+        frame_png = getattr(source, "frame_png", None)
+        if not callable(frame_png):
+            return None
+        try:
+            return frame_png()
+        except Exception:
+            _logger.debug("screen frame capture failed", exc_info=True)
+            return None
 
     def _load(self) -> dict:
         if tomllib is None:
@@ -136,15 +157,34 @@ class ConfigWebUI:
     def _status_snapshot(self) -> dict:
         """Build the JSON payload for ``GET /api/status`` from shared state."""
         dragon = self.shared_state.get("loki_animation")
+        system = self.shared_state.get("system")
+        if not isinstance(system, dict):
+            system = {}
         if isinstance(dragon, dict):
             snapshot = {
                 "stage": dragon.get("stage", "unknown"),
                 "level": dragon.get("level", 0),
                 "xp": dragon.get("xp", 0),
+                "xp_next": dragon.get("xp_next", 100),
                 "mood": dragon.get("mood", "unknown"),
+                "hunger": dragon.get("hunger", 0),
+                "water": dragon.get("water", 0),
             }
         else:
-            snapshot = {"stage": "unknown", "level": 0, "xp": 0, "mood": "unknown"}
+            snapshot = {
+                "stage": "unknown",
+                "level": 0,
+                "xp": 0,
+                "xp_next": 100,
+                "mood": "unknown",
+                "hunger": 0,
+                "water": 0,
+            }
+        snapshot["cpu_temp"] = system.get("cpu_temp")
+        snapshot["cpu_load"] = system.get("cpu_load")
+        snapshot["ram"] = system.get("ram")
+        snapshot["ram_pct"] = system.get("ram_pct")
+        snapshot["plugins"] = self.shared_state.get("plugins") or []
 
         capture = self.shared_state.get("capture_engines")
         if isinstance(capture, dict):
@@ -177,24 +217,15 @@ class ConfigWebUI:
                 "renderers": ui.get("renderers", []),
                 "status": ui.get("status", ""),
             }
+
+        themes = self.shared_state.get("themes")
+        if isinstance(themes, dict):
+            snapshot["themes"] = {
+                "active": themes.get("active", ""),
+                "label": themes.get("label", ""),
+                "available": list(themes.get("available") or []),
+            }
         return snapshot
-        dragon = self.shared_state.get("loki_animation") or {}
-        system = self.shared_state.get("system") or {}
-        plugins = self.shared_state.get("plugins") or []
-        return {
-            "stage": dragon.get("stage", "unknown"),
-            "level": dragon.get("level", 0),
-            "xp": dragon.get("xp", 0),
-            "xp_next": dragon.get("xp_next", 100),
-            "mood": dragon.get("mood", "unknown"),
-            "hunger": dragon.get("hunger", 0),
-            "water": dragon.get("water", 0),
-            "cpu_temp": system.get("cpu_temp"),
-            "cpu_load": system.get("cpu_load"),
-            "ram": system.get("ram"),
-            "ram_pct": system.get("ram_pct"),
-            "plugins": plugins,
-        }
 
     def _save(self, data: dict) -> None:
         fd, temporary_path = tempfile.mkstemp(
@@ -278,10 +309,54 @@ class ConfigWebUI:
                     self.wfile.write(server_instance._page().encode("utf-8"))
                     return
 
+                if self.path == "/screen.png":
+                    png = server_instance._screen_png()
+                    if png is None:
+                        self.send_response(HTTPStatus.SERVICE_UNAVAILABLE)
+                        self.send_header("Cache-Control", "no-store")
+                        self.end_headers()
+                        return
+                    self.send_response(HTTPStatus.OK)
+                    self.send_header("Content-Type", "image/png")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(png)))
+                    self.end_headers()
+                    self.wfile.write(png)
+                    return
+
                 self.send_error(HTTPStatus.NOT_FOUND)
 
             def do_POST(self):
-                if not self._is_allowed_client() or self.path != "/config":
+                if not self._is_allowed_client():
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                    return
+
+                if self.path == "/api/theme":
+                    length = int(self.headers.get("Content-Length", "0"))
+                    form = parse_qs(
+                        self.rfile.read(length).decode("utf-8"), keep_blank_values=True
+                    )
+                    name = form.get("name", [""])[0]
+                    switcher = server_instance.theme_switcher
+                    switched = None
+                    if callable(switcher):
+                        try:
+                            switched = switcher(name)
+                        except Exception:
+                            _logger.exception("theme switch failed")
+                    if not switched:
+                        self.send_response(HTTPStatus.BAD_REQUEST)
+                        self.send_header("Content-Type", "application/json")
+                        self.end_headers()
+                        self.wfile.write(json.dumps({"error": "unknown theme"}).encode("utf-8"))
+                        return
+                    self.send_response(HTTPStatus.OK)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(json.dumps({"active": switched}).encode("utf-8"))
+                    return
+
+                if self.path != "/config":
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return
 

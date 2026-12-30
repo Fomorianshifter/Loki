@@ -45,6 +45,7 @@ class DragonAnimator:
             if isinstance(bg, (list, tuple))
             else (12, 18, 38)
         )
+        self.transparent: bool = bool(cfg.get("transparent", False))
         self._font = ImageFont.load_default()
 
     def render(self, state: DragonState, frame: int = 0) -> Image.Image:
@@ -54,10 +55,15 @@ class DragonAnimator:
         :param frame: Animation frame counter; increment each call to animate.
         :return: A Pillow ``Image`` in ``"RGB"`` mode (3 bytes/pixel).
         """
-        img = Image.new("RGB", (self.width, self.height), self.background)
+        if self.transparent:
+            # RGBA frame with no wall so a theme backdrop shows through.
+            img = Image.new("RGBA", (self.width, self.height), (0, 0, 0, 0))
+        else:
+            img = Image.new("RGB", (self.width, self.height), self.background)
         draw = ImageDraw.Draw(img)
 
-        self._draw_background(draw, frame)
+        if not self.transparent:
+            self._draw_background(draw, frame)
         self._draw_status(draw, state)
 
         bob = int(math.sin(frame / 8.0) * 2)

@@ -136,6 +136,40 @@ class LokiUITests(unittest.TestCase):
         ui.close()
         self.assertTrue(display.closed)
 
+    def test_background_under_transparent_renderer_and_frame_png(self):
+        display = _FakeDisplay()
+        ui = LokiUI(display, width=16, height=16, fps=100)
+        ui.set_background(lambda w, h: Image.new("RGB", (w, h), (10, 20, 30)))
+        overlay = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+        overlay.putpixel((0, 0), (250, 0, 0, 255))
+        ui.register_renderer("dragon", lambda w, h: overlay, priority=10)
+
+        self.assertTrue(ui.render(now=1.0, force=True))
+        frame = display.frames[-1]
+        self.assertEqual(frame.getpixel((0, 0)), (250, 0, 0))
+        self.assertEqual(frame.getpixel((5, 5)), (10, 20, 30))
+        self.assertTrue(ui.state["background"])
+        png = ui.frame_png()
+        self.assertTrue(png.startswith(b"\x89PNG"))
+
+    def test_opaque_renderer_replaces_background_and_clear_restores_black(self):
+        display = _FakeDisplay()
+        ui = LokiUI(display, width=16, height=16, fps=100)
+        ui.set_background(lambda w, h: Image.new("RGB", (w, h), (10, 20, 30)))
+        ui.register_renderer("solid", lambda w, h: Image.new("RGB", (w, h), (0, 255, 0)), priority=10)
+
+        ui.render(now=1.0, force=True)
+        self.assertEqual(display.frames[-1].getpixel((0, 0)), (0, 255, 0))
+        ui.unregister_renderer("solid")
+        ui.set_background(None)
+        ui.render(now=2.0, force=True)
+        self.assertEqual(display.frames[-1].getpixel((0, 0)), (0, 0, 0))
+        self.assertFalse(ui.state["background"])
+
+    def test_frame_png_is_none_before_first_render(self):
+        ui = LokiUI(_FakeDisplay(), width=8, height=8)
+        self.assertIsNone(ui.frame_png())
+
     def test_width_height_and_fps_come_from_display_config(self):
         ui = LokiUI(
             _FakeDisplay(),
