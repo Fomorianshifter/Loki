@@ -95,7 +95,7 @@ port = 8082
 [ui.display]
 enabled = true
 rotation = 90
-type = "ili9488"
+type = "ili9486"
 backend = "spi"
 brightness = 100
 width = 480
@@ -103,7 +103,7 @@ height = 320
 color_depth = 16
 theme = "default"
 
-# Dragon companion: persistent growth/animation plugin (plugins/loki_animation.py)
+# Dragon companion
 [dragon]
 enabled = true
 persist = true
@@ -163,9 +163,7 @@ iface = ""
 port = "/dev/ttyUSB0"
 command = "scanall"
 
-# -------------------------------------------------------------------
-# Build-time hardware config (consumed by tools/gen_config.py)
-# -------------------------------------------------------------------
+# Build-time hardware config
 [build.board]
 BOARD_NAME = "Raspberry Pi Loki"
 BOARD_VERSION = "1.0"
@@ -263,7 +261,6 @@ PWM_FREQ_DEFAULT = 1000
 EEPROM_ADDR = 0x50
 
 [build.pinout.raw]
-# SPI bus 0 chip-select for TFT: SPI0_CS0 => /dev/spidev0.0, SPI0_CS1 => /dev/spidev0.1
 TFT_CS = "SPI0_CS0"
 SD_CS = "SPI1_CS0"
 FLASH_CS = "SPI2_CS0"

@@ -82,7 +82,7 @@ Exit Code 1
 
 ### Step 2: Build
 ```powershell
-cd C:\Users\nlane\Desktop\Loki
+cd C:\Loki
 .\build.ps1 -Mode release
 ```
 
@@ -273,7 +273,7 @@ A: Yes! Follow [DEPLOYMENT.md](DEPLOYMENT.md) for systemd setup
 | Resource | Purpose |
 |----------|---------|
 | [ARM Developer](https://developer.arm.com) | Get cross-compiler |
-| [Raspberry Pi](http://orangepi.org) | Hardware info |
+| [Raspberry Pi](https://www.raspberrypi.com) | Hardware info |
 | [Armbian](https://www.armbian.com) | Raspberry Pi OS |
 | [Flipper Zero](https://flipperzero.one) | Target device |
 

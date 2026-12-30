@@ -1,7 +1,7 @@
 /**
  * @file system.c
  * @brief System Initialization and Management Implementation
- * Orange Pi Zero 2W Loki Board
+ * Raspberry Pi Zero 2W Loki Board
  */
 
 #include "system.h"
