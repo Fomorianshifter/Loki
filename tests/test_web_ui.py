@@ -36,6 +36,31 @@ class TestConfigWebUI(unittest.TestCase):
         self.assertNotIn(("plugins", "wpa_sec", "api_key"), fields)
         self.assertTrue(fields[("plugins", "wpa_sec", "enabled")])
 
+    def test_status_snapshot_includes_ai_brain(self):
+        ui = ConfigWebUI("config.toml")
+        ui.shared_state["ai_brain"] = {
+            "current_action": "scan",
+            "action_probs": {"scan": 0.6, "idle": 0.4},
+            "confidence": 0.6,
+            "last_reward": 0.25,
+            "last_value": 1.5,
+            "steps": 7,
+            "learning": True,
+            "source": "bettercap",
+            "hint": "probe for new networks",
+            "observation": {"ap_count": 3},
+        }
+        brain = ui._status_snapshot()["ai_brain"]
+        self.assertEqual(brain["current_action"], "scan")
+        self.assertEqual(brain["action_probs"], {"scan": 0.6, "idle": 0.4})
+        self.assertEqual(brain["steps"], 7)
+        self.assertTrue(brain["learning"])
+        self.assertEqual(brain["observation"], {"ap_count": 3})
+        self.assertNotIn("actor_weights", brain)
+
+        ui.shared_state["ai_brain"] = "not a dict"
+        self.assertNotIn("ai_brain", ui._status_snapshot())
+
     def test_parses_existing_value_types(self):
         self.assertTrue(_parse_value("true", False))
         self.assertEqual(_parse_value("12", 1), 12)

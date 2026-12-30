@@ -154,6 +154,22 @@ class ConfigWebUI:
                 "cracks": capture.get("cracks", []),
             }
 
+        brain = self.shared_state.get("ai_brain")
+        if isinstance(brain, dict):
+            observation = brain.get("observation")
+            snapshot["ai_brain"] = {
+                "current_action": brain.get("current_action", "idle"),
+                "action_probs": brain.get("action_probs", {}),
+                "confidence": brain.get("confidence", 0.0),
+                "last_reward": brain.get("last_reward", 0.0),
+                "last_value": brain.get("last_value", 0.0),
+                "steps": brain.get("steps", 0),
+                "learning": brain.get("learning", False),
+                "source": brain.get("source", "none"),
+                "hint": brain.get("hint", ""),
+                "observation": observation if isinstance(observation, dict) else {},
+            }
+
         ui = self.shared_state.get("ui")
         if isinstance(ui, dict):
             snapshot["ui"] = {

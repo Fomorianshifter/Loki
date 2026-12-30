@@ -163,6 +163,28 @@ iface = ""
 port = "/dev/ttyUSB0"
 command = "scanall"
 
+# On-device A2C AI brain (plugins/ai_brain.py): observes Bettercap telemetry
+# (or capture_engines as a fallback), picks an action and learns from the
+# reward. State is persisted to state_path between runs.
+[plugins.ai_brain]
+enabled = true
+learning = true
+deterministic = false
+decision_interval = 3.0
+state_path = "~/.local/share/loki/a2c_state.json"
+save_every_steps = 25
+gamma = 0.95
+actor_lr = 0.05
+critic_lr = 0.10
+temperature = 1.0
+entropy_beta = 0.01
+epsilon = 0.0
+show_overlay = true
+overlay_x = 6
+overlay_y = 6
+panel = true
+render_priority = 4
+
 # Build-time hardware config
 [build.board]
 BOARD_NAME = "Raspberry Pi Loki"

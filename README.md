@@ -169,6 +169,8 @@ Plugins are Python files. Built-in plugins are in `plugins/`:
 
 - `plugins/loki_animation.py`: dragon growth, state, and animation.
 - `plugins/display-password.py`: Pwnagotchi-style plugin that shows cracked network passwords on the display.
+- `plugins/ai_brain.py`: A2C actor-critic brain that picks scan/channel-hop/focus/idle/cooldown actions from telemetry and shows a badge + policy card on the shared screen.
+- `plugins/capture_engines.py`: supervises and auto-starts the capture engines (bettercap, hcxdumptool, kismet, wifite, airgeddon, marauder, gps, hcxtools, hashcat, wpa-sec, onlinehashcrack, wigle, webgpsmap).
 
 A plugin module is loaded when it defines a `Plugin` class. File names may contain hyphens, such as `display-password.py`. Extra plugins can be dropped into the directory set by `custom_plugins` under `[main]` in `config.toml`; a custom plugin can set `PLUGIN_NAME` to choose its name. Enable or disable a plugin with `[plugins.<name>] enabled = true|false`.
 
@@ -232,6 +234,72 @@ python3 tools/gen_config.py
 ```
 
 This writes `board_config.h`, `pinout.h`, and `config.h`.
+
+## Capture engines
+
+`plugins/capture_engines.py` supervises the capture toolchain and starts every
+installed engine automatically at boot (set `[plugins.capture_engines] enabled = true`
+and `auto_start = true`):
+
+- **Daemons:** bettercap, hcxdumptool, kismet, wifite, airgeddon, marauder, gps
+  (auto-restarted with backoff while `restart = true`).
+- **Periodic:** hcxtools (converts captures to hashcat `.22000`) and hashcat.
+- **Built-in helpers:** wpa-sec, onlinehashcrack, wigle, webgpsmap.
+
+Any engine whose binary is missing shows as `missing` in the engine panel, the
+bottom status bar (`CAP 0 run/13 | 9 missing`) and
+`/api/status["capture_engines"]`, and the rest keep running. On the Pi:
+
+```bash
+bash tools/install_capture_engines.sh   # apt-installs the engines + clones wifite2/airgeddon
+sudo systemctl restart loki
+```
+
+Set the monitor-capable interface in `[plugins.capture_engines] iface` and the
+optional keys/email under `[plugins.capture_engines.engines.*]`.
+
+## A2C AI brain (Pwnagotchi-style adaptive loop)
+
+Loki includes a local actor-critic plugin at `plugins/ai_brain.py` that runs
+a lightweight A2C loop (softmax policy + linear value baseline, stdlib only).
+
+1. Enable telemetry and the AI brain in `config.toml`:
+   - `[plugins.bettercap].enabled = true`
+   - `[plugins.ai_brain].enabled = true` and `.learning = true`
+2. Start Loki normally with `python3 main.py`.
+3. Training state is saved atomically to `~/.local/share/loki/a2c_state.json`
+   every `save_every_steps` decisions (and on shutdown), and reloaded on start.
+4. Inference only: `[plugins.ai_brain].learning = false`.
+   Deterministic argmax: `[plugins.ai_brain].deterministic = true`.
+5. Tuning keys: `decision_interval`, `gamma`, `actor_lr`, `critic_lr`,
+   `temperature`, `entropy_beta`, `epsilon`, `seed`, `reward_clip`,
+   `advantage_clip`, `max_update`, `weight_limit`.
+
+The brain reads `shared_state["bettercap"]` (AP/client counts, error count,
+last HTTP status) and falls back to `shared_state["capture_engines"]["summary"]`
+(failed/error engine count) when Bettercap is absent. It publishes
+`shared_state["ai_brain"]` with the current action, action probabilities,
+confidence, reward, value, step count and observation deltas, exposed as
+`/api/status["ai_brain"]`.
+
+On the shared screen it draws a one-line badge (`AI I scan 64% r+0.12`, `I`
+inference / `L` learning) via `show_overlay`, plus a full policy-bar card
+renderer at `render_priority` (default 4, so the capture panel and dragon keep
+the frame unless they return nothing). Set `panel = false` or
+`show_overlay = false` to turn either off.
+
+## Updating Loki on the Raspberry Pi
+
+`update.sh` pulls the latest code, refreshes `requirements.txt` if it changed,
+reinstalls `loki.service` if the unit changed, and restarts the service:
+
+```bash
+ssh loki@loki.local
+cd /opt/loki && ./update.sh
+```
+
+Set `LOKI_DIR` if the clone lives somewhere other than `/opt/loki`, and
+`LOKI_SERVICE` to target a different systemd unit.
 
 ## Building the C firmware
 
