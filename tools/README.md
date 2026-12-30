@@ -44,3 +44,14 @@ does not run the generator; invoke it yourself before `make`.
 2. Run `python3 tools/gen_config.py`.
 3. The new `#define` appears in the relevant generated header with the same
    name as the TOML key and the converted value.
+
+## Boot-time provisioning
+
+`tools/provision_engines.sh` installs every capture engine (apt packages —
+adding Kismet's own apt repo when Debian 13 has no kismet candidate —
+wifite2 + airgeddon in `/opt`, `pip --user` modules) and then runs
+`tools/preflight.py`, which verifies each engine plus the monitor-mode
+interface, gpsd and the ESP32 serial port and writes
+`~/.local/share/loki/preflight.json`. Both run from `loki.service`
+`ExecStartPre`, are safe to re-run, and exit 0 even when a tool is absent
+(see "First boot on the Pi" in the main README).

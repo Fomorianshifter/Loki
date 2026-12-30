@@ -160,7 +160,7 @@ class SupervisorTests(unittest.TestCase):
             clock=clock or _Clock(),
         )
 
-    def test_start_launches_installed_engines_and_marks_missing(self):
+    def test_start_launches_installed_engines_and_degrades_the_rest(self):
         with tempfile.TemporaryDirectory() as td:
             procs = _ProcRecorder()
             clock = _Clock(100.0)
@@ -174,7 +174,7 @@ class SupervisorTests(unittest.TestCase):
             self.assertEqual(state["engines"]["hcxdumptool"]["status"], "running")
             self.assertEqual(state["engines"]["kismet"]["status"], "running")
             self.assertEqual(state["engines"]["gps"]["status"], "running")
-            self.assertEqual(state["engines"]["airgeddon"]["status"], "missing")
+            self.assertEqual(state["engines"]["airgeddon"]["status"], "degraded")
             self.assertEqual(
                 state["engines"]["airgeddon"]["install"],
                 "git clone https://github.com/v1s1t0r1sh3r4/airgeddon".replace("1sh3r4", "1sh3r3"),
@@ -185,7 +185,10 @@ class SupervisorTests(unittest.TestCase):
             sup.tick(100.0)
             state = sup.state
             self.assertEqual(state["engines"]["webgpsmap"]["status"], "ok")
-            self.assertEqual(state["engines"]["wpa_sec"]["status"], "unconfigured")
+            self.assertEqual(state["engines"]["wpa_sec"]["status"], "ok")
+            self.assertEqual(state["engines"]["wpa_sec"]["kind"], "cloud-optional")
+            self.assertEqual(state["summary"]["missing"], 0)
+            self.assertEqual(state["summary"]["unconfigured"], 0)
             json.dumps(state)  # must be JSON serialisable for shared_state/web UI
             sup.stop()
 
@@ -255,11 +258,11 @@ class SupervisorTests(unittest.TestCase):
             self.assertEqual(len(procs.procs), 3)
 
             procs.procs[-1].returncode = 137
-            sup.tick(140.0)  # restart budget of 2 used up
+            sup.tick(140.0)  # restart budget of 2 used up -> Python stand-in takes over
             engine = sup.state["engines"]["bettercap"]
-            self.assertEqual(engine["status"], "failed")
+            self.assertEqual(engine["status"], "degraded")
             self.assertEqual(engine["last_error"], "exit code 137")
-            self.assertIsNone(engine["next_run"])
+            self.assertIsNotNone(engine["next_run"])
 
             sup.start()  # relaunch after the budget reset, then stop must kill it
             self.assertEqual(len(procs.procs), 4)
@@ -470,7 +473,8 @@ class CapturePluginTests(unittest.TestCase):
             self.assertEqual(loki.ui.status, "")
             self.assertNotIn("capture_engines", loki.ui.chips)
             self.assertEqual(plugin.state["summary"]["running"], 0)
-            self.assertEqual(plugin.state["engines"]["bettercap"]["status"], "missing")
+            self.assertEqual(plugin.state["summary"]["missing"], 0)
+            self.assertEqual(plugin.state["engines"]["bettercap"]["status"], "stopped")
 
     def test_plugin_state_is_none_before_start(self):
         plugin = CaptureEnginesPlugin({})

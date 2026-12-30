@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Loki stats</title>
+<link rel="stylesheet" href="/static/loki_stats.css">
+<style>
+    body { background: #0a0a0a; color: #e0e0e0; font-family: system-ui, sans-serif; margin: 0; }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 1rem; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 1rem; padding-bottom: 0.85rem; border-bottom: 1px solid #374151; }
+    h1 { font-size: 1.5rem; font-weight: 600; margin: 0; }
+    h2 { font-size: 1.05rem; margin: 0 0 0.65rem; color: #4ade80; }
+    a { color: #4ade80; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    nav a { margin-left: 0.85rem; display: inline-block; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; }
+    .panel { background: #161616; border: 1px solid #333; border-radius: 8px; padding: 1rem; margin-bottom: 1rem; }
+    .grid .panel { margin-bottom: 0; }
+    .panel-wide { grid-column: 1 / -1; }
+    #loki-screen { width: 100%; max-width: 640px; aspect-ratio: 3 / 2; object-fit: contain; background: #000; border-radius: 6px; border: 1px solid #333; image-rendering: pixelated; display: block; }
+    .logs { max-height: 16rem; overflow-y: auto; background: #050505; }
+    .field-row { display: flex; justify-content: space-between; gap: 0.75rem; font-size: 0.9rem; padding: 0.22rem 0; border-bottom: 1px dashed #222; }
+    .field-row:last-child { border-bottom: 0; }
+    .field-row span { color: #9ca3af; }
+    @media (max-width: 640px) { nav a { margin-left: 0; margin-right: 0.85rem; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+    <header>
+        <h1>Loki stats</h1>
+        <nav aria-label="Loki pages">
+            <a href="/">Dashboard</a>
+            <a href="/#screen">Screen</a>
+            <a href="/#tools">Tools tab</a>
+            <a href="/config">Settings</a>
+            <a href="/api/stats">API JSON</a>
+        </nav>
+    </header>
+
+    <div class="grid">
+        <section class="panel" aria-label="Live screen">
+            <h2>Live screen</h2>
+            <img id="loki-screen" src="/screen.png" alt="Loki screen">
+            <div id="screen-note" class="muted" style="margin-top:0.5rem">Connecting to Loki's screen…</div>
+        </section>
+
+        <section class="panel" aria-label="System">
+            <h2>System</h2>
+            <div class="stat-card" data-stat="system">
+                <div class="metric">
+                    <div class="metric-head"><span>CPU Temp</span><span data-field="cpu_temp" id="cpu-temp">—</span></div>
+                    <div class="bar"><div class="bar-fill" data-bar="cpu_temp" id="cpu-temp-bar" style="width:0%"></div></div>
+                </div>
+                <div class="metric">
+                    <div class="metric-head"><span>CPU Load</span><span data-field="cpu_load" id="cpu-load">—</span></div>
+                    <div class="bar"><div class="bar-fill" data-bar="cpu_load" id="cpu-load-bar" style="width:0%"></div></div>
+                </div>
+                <div class="metric">
+                    <div class="metric-head"><span>RAM</span><span data-field="ram" id="ram-usage">—</span></div>
+                    <div class="bar"><div class="bar-fill" data-bar="ram_pct" id="ram-bar" style="width:0%"></div></div>
+                </div>
+                <div class="metric">
+                    <div class="metric-head"><span>Uptime</span><span data-field="uptime" id="uptime">—</span></div>
+                </div>
+            </div>
+        </section>
+
+        <section class="panel" aria-label="Companion">
+            <h2>Companion</h2>
+            <div class="stat-card" data-stat="companion">
+                <div class="field-row"><span>Stage</span><strong data-field="stage" id="dragon-stage">—</strong></div>
+                <div class="field-row"><span>Level</span><strong data-field="level" id="dragon-level">—</strong></div>
+                <div class="field-row"><span>Mood</span><strong data-field="mood" id="dragon-mood">—</strong></div>
+                <div class="field-row"><span>Hunger</span><strong data-field="hunger" id="dragon-hunger">—</strong></div>
+                <div class="field-row"><span>Water</span><strong data-field="water" id="dragon-water">—</strong></div>
+                <div class="metric">
+                    <div class="metric-head"><span>XP</span><span data-field="xp_text" id="xp-text">0 / 0</span></div>
+                    <div class="bar"><div class="bar-fill" data-bar="xp" id="xp-bar" style="width:0%"></div></div>
+                </div>
+            </div>
+        </section>
+
+        <section class="panel" aria-label="AI brain">
+            <h2>AI brain</h2>
+            <div class="stat-card" data-stat="ai"><div class="muted">Waiting for AI brain data…</div></div>
+        </section>
+
+        <section class="panel" aria-label="Krawl honeypot">
+            <h2>Krawl honeypot</h2>
+            <div class="stat-card" data-stat="krawl"><div class="muted">Waiting for Krawl data…</div></div>
+        </section>
+
+        <section class="panel" aria-label="Theme and scene">
+            <h2>Theme &amp; scene</h2>
+            <div class="stat-card" data-stat="theme"><div class="muted">Waiting for theme data…</div></div>
+        </section>
+
+        <section class="panel" aria-label="Chip dock">
+            <h2>Chip dock</h2>
+            <div class="stat-card" data-stat="chips"><div class="muted">Waiting for dock chips…</div></div>
+        </section>
+
+        <section class="panel" aria-label="Shared UI">
+            <h2>Shared UI</h2>
+            <div class="stat-card" data-stat="ui"><div class="muted">Waiting for UI state…</div></div>
+        </section>
+
+        <section class="panel panel-wide" aria-label="Capture engines">
+            <h2>Capture engines</h2>
+            <div class="stat-card" data-stat="engines"><div class="muted">Loading capture engines…</div></div>
+        </section>
+
+        <section class="panel panel-wide" aria-label="Plugins">
+            <h2>Plugins</h2>
+            <div class="stat-card" data-stat="plugins"><div class="muted">Loading plugins…</div></div>
+        </section>
+
+        <section class="panel panel-wide" aria-label="Tools">
+            <h2>Tools — every engine &amp; plugin</h2>
+            <div class="stat-card" data-stat="tools"><div class="muted">Loading tools…</div></div>
+        </section>
+
+        <section class="panel panel-wide" aria-label="Logs">
+            <h2>Logs</h2>
+            <div class="stat-card logs" data-stat="logs"><div class="muted">No logs yet</div></div>
+        </section>
+    </div>
+</div>
+<script src="/static/loki_stats.js"></script>
+<script>
+    LokiStats.bindCopy(document);
+    LokiStats.startScreen({
+        img: document.getElementById('loki-screen'),
+        note: document.getElementById('screen-note')
+    });
+    LokiStats.poll(document, { url: '/api/stats', interval: 2000 });
+</script>
+</body>
+</html>

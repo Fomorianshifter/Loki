@@ -5,134 +5,238 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Loki</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="/static/loki_stats.css">
     <style>
         body { background: #0a0a0a; color: #e0e0e0; font-family: system-ui, sans-serif; }
         .card { background: #161616; border: 1px solid #333; border-radius: 8px; }
-        .bar { height: 8px; background: #222; border-radius: 4px; overflow: hidden; }
+        .bar { height: 8px; background: #222; border-radius: 4px; overflow: hidden; margin-top: 0.3rem; }
         .bar > div { height: 100%; background: #4ade80; transition: width 0.3s; }
         #loki-screen { width: 100%; aspect-ratio: 3 / 2; object-fit: contain; background: #000;
                         border-radius: 6px; border: 1px solid #333; image-rendering: pixelated; }
+        /* Swipeable 3-page pager: screen / stats / tools. */
+        .tabs { display: flex; gap: 0.5rem; margin-bottom: 0.75rem; }
+        .tab { flex: 1 1 0; background: #161616; color: #9ca3af; border: 1px solid #333; border-radius: 8px;
+               padding: 0.55rem 0.75rem; font-size: 0.95rem; font-weight: 600; cursor: pointer; }
+        .tab[aria-selected="true"] { background: #052e16; color: #86efac; border-color: #4ade80; }
+        .pager { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth;
+                 -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; scrollbar-width: none;
+                 touch-action: pan-x pan-y; }
+        .pager::-webkit-scrollbar { display: none; }
+        .pager.dragging { scroll-snap-type: none; scroll-behavior: auto; cursor: grabbing; }
+        .pane { flex: 0 0 100%; min-width: 100%; box-sizing: border-box; scroll-snap-align: start;
+                scroll-snap-stop: always; padding: 0 1px; }
+        .pane-inner { display: flex; flex-direction: column; gap: 1rem; }
+        .swipe-hint { color: #6b7280; font-size: 0.75rem; margin: -0.35rem 0 0.6rem; }
+        .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
+        .field-row { display: flex; justify-content: space-between; gap: 0.75rem; font-size: 0.9rem; padding: 0.22rem 0; border-bottom: 1px dashed #222; }
+        .field-row:last-child { border-bottom: 0; }
+        .field-row span { color: #9ca3af; }
     </style>
     <link rel="stylesheet" href="/static/krawl_map.css">
 </head>
 <body class="p-4 max-w-6xl mx-auto">
-    <header class="flex justify-between items-center mb-6 pb-4 border-b border-gray-700">
+    <header class="flex flex-wrap justify-between items-center gap-3 mb-4 pb-4 border-b border-gray-700">
         <h1 class="text-2xl font-semibold">Loki</h1>
-        <div class="text-sm text-gray-400">
+        <div class="text-sm text-gray-400 flex flex-wrap items-center gap-3">
             <span id="system-time">--:--:--</span>
-            <a href="/config" class="ml-4 inline-block bg-gray-800 hover:bg-gray-700 text-green-400 px-3 py-1 rounded">Settings</a>
+            <a href="/stats" class="inline-block bg-gray-800 hover:bg-gray-700 text-green-400 px-3 py-1 rounded">Stats page</a>
+            <a href="/config" class="inline-block bg-gray-800 hover:bg-gray-700 text-green-400 px-3 py-1 rounded">Settings</a>
         </div>
     </header>
 
-    <div class="card p-4 mb-4">
-        <div class="flex flex-wrap justify-between items-center mb-3 gap-2">
-            <h2 class="text-lg">Live screen</h2>
-            <label class="text-sm text-gray-400">
-                Theme
-                <select id="theme-select" class="ml-2 bg-gray-900 border border-gray-700 rounded px-2 py-1 text-gray-200"></select>
-            </label>
-        </div>
-        <img id="loki-screen" alt="Loki screen" src="/screen.png">
-        <div id="screen-note" class="text-xs text-gray-500 mt-2">Connecting to Loki's screen…</div>
-    </div>
+    <nav class="tabs" role="tablist" aria-label="Loki pages">
+        <button type="button" class="tab" role="tab" id="tab-screen" data-page="screen" aria-controls="pane-screen" aria-selected="true">Screen</button>
+        <button type="button" class="tab" role="tab" id="tab-stats" data-page="stats" aria-controls="pane-stats" aria-selected="false">Stats</button>
+        <button type="button" class="tab" role="tab" id="tab-tools" data-page="tools" aria-controls="pane-tools" aria-selected="false">Tools</button>
+    </nav>
+    <div class="swipe-hint">Swipe left / right or tap a tab. Links: <a class="text-green-400" href="/stats">/stats</a> · <a class="text-green-400" href="/api/stats">/api/stats</a></div>
 
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div class="card p-4">
-            <h2 class="text-lg mb-3">Companion</h2>
-            <div class="flex items-center gap-4 mb-4">
-                <div class="w-16 h-16 bg-gray-800 rounded flex items-center justify-center text-3xl">🐉</div>
-                <div>
-                    <div>Stage: <span id="dragon-stage" class="font-medium">—</span></div>
-                    <div>Level: <span id="dragon-level" class="font-medium">—</span></div>
-                    <div>Mood: <span id="dragon-mood" class="font-medium">—</span></div>
-                    <div>Hunger: <span id="dragon-hunger" class="font-medium">—</span></div>
-                    <div>Water: <span id="dragon-water" class="font-medium">—</span></div>
-                </div>
-            </div>
-            <div class="text-xs text-gray-400 mb-1">XP <span id="xp-text">0 / 0</span></div>
-            <div class="bar"><div id="xp-bar" style="width:0%"></div></div>
-            <div class="grid grid-cols-3 gap-2 mt-4">
-                <button type="button" class="companion-action bg-gray-800 hover:bg-gray-700 text-green-400 text-sm py-2 rounded" data-kind="feed">Feed</button>
-                <button type="button" class="companion-action bg-gray-800 hover:bg-gray-700 text-green-400 text-sm py-2 rounded" data-kind="play">Play</button>
-                <button type="button" class="companion-action bg-gray-800 hover:bg-gray-700 text-green-400 text-sm py-2 rounded" data-kind="care">Care</button>
-                <button type="button" class="companion-action bg-gray-800 hover:bg-gray-700 text-green-400 text-sm py-2 rounded" data-kind="talk">Talk</button>
-                <button type="button" class="companion-action bg-gray-800 hover:bg-gray-700 text-green-400 text-sm py-2 rounded" data-kind="rest">Rest</button>
-            </div>
-            <p id="companion-action-status" class="text-xs text-gray-400 mt-2 min-h-[1rem]" aria-live="polite"></p>
-        </div>
-
-        <div class="card p-4">
-            <h2 class="text-lg mb-3">System</h2>
-            <div class="space-y-3 text-sm">
-                <div>
-                    <div class="flex justify-between"><span>CPU Temp</span><span id="cpu-temp">—</span></div>
-                    <div class="bar mt-1"><div id="cpu-temp-bar" style="width:0%; background:#facc15"></div></div>
-                </div>
-                <div>
-                    <div class="flex justify-between"><span>CPU Load</span><span id="cpu-load">—</span></div>
-                    <div class="bar mt-1"><div id="cpu-load-bar" style="width:0%"></div></div>
-                </div>
-                <div>
-                    <div class="flex justify-between"><span>RAM</span><span id="ram-usage">—</span></div>
-                    <div class="bar mt-1"><div id="ram-bar" style="width:0%"></div></div>
-                </div>
-            </div>
-        </div>
-
-        <div class="card p-4">
-            <h2 class="text-lg mb-3">Plugins</h2>
-            <input id="plugin-search" type="search" placeholder="Search plugins" autocomplete="off" class="w-full mb-3 bg-black text-sm text-gray-200 border border-gray-700 rounded px-2 py-1">
-            <div id="plugins-list" class="space-y-2 text-sm max-h-80 overflow-y-auto pr-1">
-                <div class="text-gray-500">Loading…</div>
-            </div>
-            <p id="plugin-toggle-status" class="text-xs text-gray-400 mt-2 min-h-[1rem]" aria-live="polite"></p>
-            <div class="mt-4 text-xs text-gray-500">
-                Plugin store: see pwnagotchi.org/3rd-party-plugins and the community sheet. Drop .py files into custom_plugins path and enable in config.toml.
-            </div>
-        </div>
-    </div>
-
-    <section id="kmap-card" class="card kmap-card" hidden>
-        <div class="kmap-head">
-            <h2 class="kmap-title"><span id="kmap-dot" class="kmap-dot"></span>Krawl Attackers</h2>
-            <span id="kmap-meta" class="kmap-meta" aria-live="polite">Connecting to Krawl…</span>
-        </div>
-        <div class="kmap-body">
-            <div>
-                <div id="kmap-view" class="kmap-view" role="img" aria-label="World map of recent Krawl attackers">
-                    <canvas id="kmap-canvas"></canvas>
-                    <div class="kmap-zoom">
-                        <button type="button" id="kmap-in" aria-label="Zoom in">+</button>
-                        <button type="button" id="kmap-out" aria-label="Zoom out">−</button>
-                        <button type="button" id="kmap-reset" aria-label="Reset view" title="Reset view">⌂</button>
+    <div id="pager" class="pager">
+        <section class="pane" id="pane-screen" data-page="screen" role="tabpanel" aria-labelledby="tab-screen">
+            <div class="pane-inner">
+                <div class="card p-4">
+                    <div class="flex flex-wrap justify-between items-center mb-3 gap-2">
+                        <h2 class="text-lg">Live screen</h2>
+                        <div class="flex flex-wrap items-center gap-3 text-sm text-gray-400">
+                            <label>
+                                Theme
+                                <select id="theme-select" class="ml-1 bg-gray-900 border border-gray-700 rounded px-2 py-1 text-gray-200"></select>
+                            </label>
+                            <label>
+                                Scene
+                                <select id="scene-select" class="ml-1 bg-gray-900 border border-gray-700 rounded px-2 py-1 text-gray-200"></select>
+                            </label>
+                        </div>
                     </div>
-                    <div id="kmap-empty" class="kmap-empty" hidden></div>
-                    <div id="kmap-tip" class="kmap-tip" hidden></div>
-                    <div id="kmap-credit" class="kmap-credit">© Esri, HERE, Garmin, © OpenStreetMap contributors</div>
-                </div>
-                <div class="kmap-legend">
-                    <span><i style="background:#ff5c52"></i>Attacker</span>
-                    <span><i style="background:#f2a63b"></i>Bad crawler</span>
-                    <span><i style="background:#60a5fa"></i>Local network</span>
-                    <span>IP locations are approximate</span>
-                </div>
-            </div>
-            <div class="kmap-side">
-                <h3>Recent locations</h3>
-                <ul id="kmap-list" class="kmap-list"></ul>
-                <div id="kmap-local" class="kmap-local" hidden>
-                    <h3>Local network</h3>
-                    <ul id="kmap-local-list" class="kmap-list"></ul>
+                    <img id="loki-screen" alt="Loki screen" src="/screen.png">
+                    <div id="screen-note" class="text-xs text-gray-500 mt-2">Connecting to Loki's screen…</div>
+                    <div id="scene-note" class="text-xs text-gray-400 mt-1" aria-live="polite"></div>
+                    <div class="mt-3 text-sm text-gray-400 flex flex-wrap gap-4">
+                        <a class="text-green-400" href="/stats">Open full stats page</a>
+                        <a class="text-green-400" href="#stats" data-goto="stats">Stats tab</a>
+                        <a class="text-green-400" href="#tools" data-goto="tools">Tools tab</a>
+                        <a class="text-green-400" href="/config">Settings</a>
+                        <a class="text-green-400" href="/api/stats">/api/stats JSON</a>
+                    </div>
                 </div>
             </div>
-        </div>
-    </section>
+        </section>
 
-    <div class="card p-4 mt-4">
-        <h2 class="text-lg mb-2">Logs</h2>
-        <div id="terminal-log" class="bg-black text-green-400 text-xs font-mono h-32 overflow-y-auto p-2 rounded"></div>
+        <section class="pane" id="pane-stats" data-page="stats" role="tabpanel" aria-labelledby="tab-stats">
+            <div class="pane-inner">
+                <div class="stat-grid">
+                    <div class="card p-4">
+                        <h2 class="text-lg mb-3">System</h2>
+                        <div class="stat-card" data-stat="system">
+                            <div class="metric">
+                                <div class="metric-head"><span>CPU Temp</span><span data-field="cpu_temp" id="cpu-temp">—</span></div>
+                                <div class="bar"><div class="bar-fill" data-bar="cpu_temp" id="cpu-temp-bar" style="width:0%; background:#facc15"></div></div>
+                            </div>
+                            <div class="metric">
+                                <div class="metric-head"><span>CPU Load</span><span data-field="cpu_load" id="cpu-load">—</span></div>
+                                <div class="bar"><div class="bar-fill" data-bar="cpu_load" id="cpu-load-bar" style="width:0%"></div></div>
+                            </div>
+                            <div class="metric">
+                                <div class="metric-head"><span>RAM</span><span data-field="ram" id="ram-usage">—</span></div>
+                                <div class="bar"><div class="bar-fill" data-bar="ram_pct" id="ram-bar" style="width:0%"></div></div>
+                            </div>
+                            <div class="metric">
+                                <div class="metric-head"><span>Uptime</span><span data-field="uptime" id="uptime">—</span></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card p-4">
+                        <h2 class="text-lg mb-3">Companion</h2>
+                        <div class="flex items-center gap-4 mb-3">
+                            <div class="w-16 h-16 bg-gray-800 rounded flex items-center justify-center text-3xl">🐉</div>
+                            <div>
+                                <div>Stage: <span data-field="stage" id="dragon-stage" class="font-medium">—</span></div>
+                                <div>Level: <span data-field="level" id="dragon-level" class="font-medium">—</span></div>
+                                <div>Mood: <span data-field="mood" id="dragon-mood" class="font-medium">—</span></div>
+                                <div>Hunger: <span data-field="hunger" id="dragon-hunger" class="font-medium">—</span></div>
+                                <div>Water: <span data-field="water" id="dragon-water" class="font-medium">—</span></div>
+                            </div>
+                        </div>
+                        <div class="text-xs text-gray-400 mb-1">XP <span data-field="xp_text" id="xp-text">0 / 0</span></div>
+                        <div class="bar"><div class="bar-fill" data-bar="xp" id="xp-bar" style="width:0%"></div></div>
+                        <div class="grid grid-cols-3 gap-2 mt-4">
+                            <button type="button" class="companion-action bg-gray-800 hover:bg-gray-700 text-green-400 text-sm py-2 rounded" data-kind="feed">Feed</button>
+                            <button type="button" class="companion-action bg-gray-800 hover:bg-gray-700 text-green-400 text-sm py-2 rounded" data-kind="play">Play</button>
+                            <button type="button" class="companion-action bg-gray-800 hover:bg-gray-700 text-green-400 text-sm py-2 rounded" data-kind="care">Care</button>
+                            <button type="button" class="companion-action bg-gray-800 hover:bg-gray-700 text-green-400 text-sm py-2 rounded" data-kind="talk">Talk</button>
+                            <button type="button" class="companion-action bg-gray-800 hover:bg-gray-700 text-green-400 text-sm py-2 rounded" data-kind="rest">Rest</button>
+                        </div>
+                        <p id="companion-action-status" class="text-xs text-gray-400 mt-2 min-h-[1rem]" aria-live="polite"></p>
+                    </div>
+                </div>
+
+                <div class="stat-grid">
+                    <div class="card p-4">
+                        <h2 class="text-lg mb-2">AI brain</h2>
+                        <div class="stat-card" data-stat="ai"><div class="muted">Waiting for AI brain data…</div></div>
+                    </div>
+                    <div class="card p-4">
+                        <h2 class="text-lg mb-2">Krawl honeypot</h2>
+                        <div class="stat-card" data-stat="krawl"><div class="muted">Waiting for Krawl data…</div></div>
+                    </div>
+                    <div class="card p-4">
+                        <h2 class="text-lg mb-2">Theme &amp; scene</h2>
+                        <div class="stat-card" data-stat="theme"><div class="muted">Waiting for theme data…</div></div>
+                    </div>
+                    <div class="card p-4">
+                        <h2 class="text-lg mb-2">Chip dock</h2>
+                        <div class="stat-card" data-stat="chips"><div class="muted">Waiting for dock chips…</div></div>
+                    </div>
+                    <div class="card p-4">
+                        <h2 class="text-lg mb-2">Shared UI</h2>
+                        <div class="stat-card" data-stat="ui"><div class="muted">Waiting for UI state…</div></div>
+                    </div>
+                </div>
+
+                <div class="card p-4">
+                    <div class="flex flex-wrap justify-between items-center gap-2 mb-2">
+                        <h2 class="text-lg">Capture engines</h2>
+                        <a class="text-green-400 text-sm" href="/stats">Full stats page →</a>
+                    </div>
+                    <div class="stat-card" data-stat="engines"><div class="muted">Loading capture engines…</div></div>
+                </div>
+            </div>
+        </section>
+
+        <section class="pane" id="pane-tools" data-page="tools" role="tabpanel" aria-labelledby="tab-tools">
+            <div class="pane-inner">
+                <div class="card p-4">
+                    <h2 class="text-lg mb-2">Tools — every engine &amp; plugin</h2>
+                    <p class="text-xs text-gray-400 mb-3">RUN = live · FALLBACK = built-in stand-in doing the work, one command upgrades it · OPTIONAL = works locally, one command enables cloud upload · HW = ESP32 board (Flipper devboard).</p>
+                    <div class="stat-card" data-stat="tools"><div class="muted">Loading tools…</div></div>
+                </div>
+
+                <div class="card p-4">
+                    <h2 class="text-lg mb-2">Plugins</h2>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                            <input id="plugin-search" type="search" placeholder="Search plugins" autocomplete="off" class="w-full mb-3 bg-black text-sm text-gray-200 border border-gray-700 rounded px-2 py-1">
+                            <div id="plugins-list" class="space-y-2 text-sm max-h-80 overflow-y-auto pr-1">
+                                <div class="text-gray-500">Loading…</div>
+                            </div>
+                            <p id="plugin-toggle-status" class="text-xs text-gray-400 mt-2 min-h-[1rem]" aria-live="polite"></p>
+                        </div>
+                        <div>
+                            <div class="text-sm text-gray-300 mb-2">Plugin health</div>
+                            <div class="stat-card" data-stat="plugins"><div class="muted">Loading plugin health…</div></div>
+                            <div class="mt-3 text-xs text-gray-500">
+                                Plugin store: see pwnagotchi.org/3rd-party-plugins and the community sheet. Drop .py files into custom_plugins path and enable in config.toml.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <section id="kmap-card" class="card kmap-card" hidden>
+                    <div class="kmap-head">
+                        <h2 class="kmap-title"><span id="kmap-dot" class="kmap-dot"></span>Krawl Attackers</h2>
+                        <span id="kmap-meta" class="kmap-meta" aria-live="polite">Connecting to Krawl…</span>
+                    </div>
+                    <div class="kmap-body">
+                        <div>
+                            <div id="kmap-view" class="kmap-view" role="img" aria-label="World map of recent Krawl attackers">
+                                <canvas id="kmap-canvas"></canvas>
+                                <div class="kmap-zoom">
+                                    <button type="button" id="kmap-in" aria-label="Zoom in">+</button>
+                                    <button type="button" id="kmap-out" aria-label="Zoom out">−</button>
+                                    <button type="button" id="kmap-reset" aria-label="Reset view" title="Reset view">⌂</button>
+                                </div>
+                                <div id="kmap-empty" class="kmap-empty" hidden></div>
+                                <div id="kmap-tip" class="kmap-tip" hidden></div>
+                                <div id="kmap-credit" class="kmap-credit">© Esri, HERE, Garmin, © OpenStreetMap contributors</div>
+                            </div>
+                            <div class="kmap-legend">
+                                <span><i style="background:#ff5c52"></i>Attacker</span>
+                                <span><i style="background:#f2a63b"></i>Bad crawler</span>
+                                <span><i style="background:#60a5fa"></i>Local network</span>
+                                <span>IP locations are approximate</span>
+                            </div>
+                        </div>
+                        <div class="kmap-side">
+                            <h3>Recent locations</h3>
+                            <ul id="kmap-list" class="kmap-list"></ul>
+                            <div id="kmap-local" class="kmap-local" hidden>
+                                <h3>Local network</h3>
+                                <ul id="kmap-local-list" class="kmap-list"></ul>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <div class="card p-4">
+                    <h2 class="text-lg mb-2">Logs</h2>
+                    <div id="terminal-log" class="stat-card logs bg-black text-green-400 text-xs font-mono h-32 overflow-y-auto p-2 rounded" data-stat="logs"></div>
+                </div>
+            </div>
+        </section>
     </div>
 
+    <script src="/static/loki_stats.js"></script>
     <script>
         function updateClock() {
             document.getElementById('system-time').textContent = new Date().toLocaleTimeString();
@@ -140,63 +244,166 @@
         setInterval(updateClock, 1000);
         updateClock();
 
-        async function refreshStatus() {
-            try {
-                const res = await fetch('/api/status');
-                const data = await res.json();
-                rendered = (data.ui && data.ui.rendered) || 0;
-                document.getElementById('dragon-stage').textContent = data.stage || '—';
-                document.getElementById('dragon-level').textContent = data.level ?? '—';
-                document.getElementById('dragon-mood').textContent = data.mood || '—';
-                document.getElementById('dragon-hunger').textContent = data.hunger ?? '—';
-                document.getElementById('dragon-water').textContent = data.water ?? '—';
-                const xp = data.xp || 0;
-                const next = data.xp_next || 100;
-                document.getElementById('xp-text').textContent = `${xp} / ${next}`;
-                document.getElementById('xp-bar').style.width = Math.min(100, (xp / next) * 100) + '%';
+        // Resolve a site path against the clean page origin: fetch() refuses a
+        // relative URL when the address bar carries http://user:pass@host.
+        const apiUrl = (path) => (window.LokiStats && LokiStats.originPath ? LokiStats.originPath(path, window) : path);
 
-                document.getElementById('cpu-temp').textContent = data.cpu_temp ? data.cpu_temp + '°C' : '—';
-                document.getElementById('cpu-temp-bar').style.width = data.cpu_temp ? Math.min(100, data.cpu_temp) + '%' : '0%';
-                document.getElementById('cpu-load').textContent = data.cpu_load ?? '—';
-                document.getElementById('cpu-load-bar').style.width = data.cpu_load ? data.cpu_load + '%' : '0%';
-                document.getElementById('ram-usage').textContent = data.ram ?? '—';
-                document.getElementById('ram-bar').style.width = data.ram_pct ? data.ram_pct + '%' : '0%';
+        const PAGES = ['screen', 'stats', 'tools'];
+        const pager = document.getElementById('pager');
+        const tabs = Array.from(document.querySelectorAll('.tab'));
+        let currentPage = 'screen';
 
-                const themes = data.themes;
-                if (themes && themes.available) {
-                    if (!themesLoaded) {
-                        themesLoaded = true;
-                        themes.available.forEach(name => {
-                            const opt = document.createElement('option');
-                            opt.value = name;
-                            opt.textContent = name.replace(/_/g, ' ');
-                            themeSelect.appendChild(opt);
-                        });
-                    }
-                    if (document.activeElement !== themeSelect) themeSelect.value = themes.active;
-                }
+        function setActiveTab(name) {
+            currentPage = name;
+            tabs.forEach(tab => {
+                const on = tab.dataset.page === name;
+                tab.setAttribute('aria-selected', on ? 'true' : 'false');
+                tab.tabIndex = on ? 0 : -1;
+            });
+        }
 
-                await refreshPlugins();
+        function goTo(name, smooth) {
+            const index = Math.max(0, PAGES.indexOf(name));
+            const left = (pager.clientWidth || 0) * index;
+            if (smooth && typeof pager.scrollTo === 'function') {
+                pager.scrollTo({ left: left, behavior: 'smooth' });
+            } else {
+                pager.scrollLeft = left;
+            }
+            setActiveTab(PAGES[index]);
+            try { window.history.replaceState(null, '', '#' + PAGES[index]); } catch (e) { /* file:// or sandbox */ }
+        }
 
-                const logBox = document.getElementById('terminal-log');
-                const lines = data.logs || [];
-                logBox.textContent = '';
-                if (!lines.length) {
-                    const empty = document.createElement('div');
-                    empty.className = 'text-gray-500';
-                    empty.textContent = 'No logs yet';
-                    logBox.appendChild(empty);
-                } else {
-                    lines.forEach(line => {
-                        const row = document.createElement('div');
-                        row.textContent = line;
-                        logBox.appendChild(row);
+        tabs.forEach(tab => {
+            tab.addEventListener('click', () => goTo(tab.dataset.page, true));
+            tab.addEventListener('keydown', (event) => {
+                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                const index = PAGES.indexOf(currentPage);
+                const next = event.key === 'ArrowRight' ? (index + 1) % PAGES.length : (index + PAGES.length - 1) % PAGES.length;
+                goTo(PAGES[next], true);
+                const nextTab = tabs.find(item => item.dataset.page === PAGES[next]);
+                if (nextTab) nextTab.focus();
+            });
+        });
+
+        document.querySelectorAll('[data-goto]').forEach(link => {
+            link.addEventListener('click', (event) => {
+                event.preventDefault();
+                goTo(link.dataset.goto, true);
+            });
+        });
+
+        let scrollQueued = false;
+        pager.addEventListener('scroll', () => {
+            if (scrollQueued) return;
+            scrollQueued = true;
+            window.requestAnimationFrame(() => {
+                scrollQueued = false;
+                const width = pager.clientWidth || 1;
+                const index = Math.max(0, Math.min(PAGES.length - 1, Math.round(pager.scrollLeft / width)));
+                if (PAGES[index] !== currentPage) setActiveTab(PAGES[index]);
+            });
+        }, { passive: true });
+
+        // Touch swipes use the native scroll-snap track; add mouse drag for desktop.
+        let dragState = null;
+        pager.addEventListener('pointerdown', (event) => {
+            if (event.pointerType === 'touch' || event.button !== 0) return;
+            const tag = (event.target && event.target.tagName ? event.target.tagName : '').toLowerCase();
+            if (['button', 'a', 'input', 'select', 'textarea', 'canvas', 'code'].indexOf(tag) >= 0) return;
+            dragState = { x: event.clientX, left: pager.scrollLeft };
+            pager.classList.add('dragging');
+        });
+        pager.addEventListener('pointermove', (event) => {
+            if (!dragState) return;
+            pager.scrollLeft = dragState.left - (event.clientX - dragState.x);
+        });
+        function endDrag() {
+            if (!dragState) return;
+            dragState = null;
+            pager.classList.remove('dragging');
+            const width = pager.clientWidth || 1;
+            const index = Math.max(0, Math.min(PAGES.length - 1, Math.round(pager.scrollLeft / width)));
+            goTo(PAGES[index], true);
+        }
+        pager.addEventListener('pointerup', endDrag);
+        pager.addEventListener('pointercancel', endDrag);
+        window.addEventListener('resize', () => goTo(currentPage, false));
+
+        const initialPage = (window.location.hash || '').replace('#', '');
+        if (PAGES.indexOf(initialPage) >= 0) {
+            setActiveTab(initialPage);
+            window.requestAnimationFrame(() => goTo(initialPage, false));
+        }
+
+        let rendered = 0;
+        let themeSignature = '';
+        let sceneSignature = '';
+        const themeSelect = document.getElementById('theme-select');
+        const sceneSelect = document.getElementById('scene-select');
+        const sceneNote = document.getElementById('scene-note');
+
+        function sceneText(name) {
+            if (!name) return 'Scene';
+            return LokiStats.sceneLabel(name);
+        }
+
+        function syncPickers(data) {
+            const view = LokiStats.describe(data || {});
+            const themes = view.theme;
+            if (themes.available.length) {
+                const signature = themes.available.map(item => item.name).join('|');
+                if (signature !== themeSignature) {
+                    themeSignature = signature;
+                    while (themeSelect.firstChild) themeSelect.removeChild(themeSelect.firstChild);
+                    themes.available.forEach(item => {
+                        const option = document.createElement('option');
+                        option.value = item.name;
+                        option.textContent = item.label;
+                        themeSelect.appendChild(option);
                     });
-                    logBox.scrollTop = logBox.scrollHeight;
                 }
+                if (document.activeElement !== themeSelect && themes.active) themeSelect.value = themes.active;
+            }
+            const options = themes.scenes.length ? themes.scenes : ['theme', 'dragon', 'both'];
+            const sceneSig = options.join('|');
+            if (sceneSig !== sceneSignature) {
+                sceneSignature = sceneSig;
+                while (sceneSelect.firstChild) sceneSelect.removeChild(sceneSelect.firstChild);
+                options.forEach(name => {
+                    const option = document.createElement('option');
+                    option.value = name;
+                    option.textContent = sceneText(name);
+                    sceneSelect.appendChild(option);
+                });
+            }
+            if (document.activeElement !== sceneSelect && themes.scene && themes.scene !== '—') {
+                sceneSelect.value = themes.scene;
+            }
+        }
+
+        async function fetchJson(url) {
+            try {
+                const res = await fetch(apiUrl(url), { cache: 'no-store' });
+                if (!res.ok) return null;
+                return await res.json();
+            } catch (e) {
+                return null;
+            }
+        }
+
+        async function refreshStatus() {
+            let data = await fetchJson('/api/stats');
+            if (!data) data = await fetchJson('/api/status');
+            data = data || {};
+            try {
+                const view = LokiStats.renderStats(document, data);
+                rendered = parseInt(view.ui.rendered, 10) || 0;
+                syncPickers(data);
             } catch (e) {
                 console.error(e);
             }
+            await refreshPlugins();
         }
 
         let pluginCatalog = [];
@@ -245,10 +452,10 @@
 
         async function refreshPlugins() {
             try {
-                const res = await fetch('/api/plugins');
+                const res = await fetch(apiUrl('/api/plugins'), { cache: 'no-store' });
                 if (!res.ok) return;
                 const data = await res.json();
-                pluginCatalog = data.plugins || [];
+                pluginCatalog = Array.isArray(data.plugins) ? data.plugins : [];
                 renderPlugins();
             } catch (e) {
                 console.error(e);
@@ -258,7 +465,7 @@
         async function togglePlugin(name, enabled) {
             const status = document.getElementById('plugin-toggle-status');
             try {
-                const res = await fetch('/api/plugins/toggle', {
+                const res = await fetch(apiUrl('/api/plugins/toggle'), {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({plugin: name, enabled: enabled})
@@ -271,6 +478,7 @@
                 }
                 status.textContent = name + ' is now ' + (data.enabled ? 'on' : 'off');
                 await refreshPlugins();
+                await refreshStatus();
             } catch (e) {
                 status.textContent = 'Could not update plugin';
             }
@@ -284,7 +492,7 @@
         async function interact(kind) {
             const status = document.getElementById('companion-action-status');
             try {
-                const res = await fetch('/api/interact', {
+                const res = await fetch(apiUrl('/api/interact'), {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({kind})
@@ -307,9 +515,6 @@
         });
 
         const screenImg = document.getElementById('loki-screen');
-        let rendered = 0;
-        let screenTimer = null;
-
         function refreshScreen() {
             if (rendered <= 0) return;
             const next = new Image();
@@ -320,25 +525,41 @@
             next.onerror = () => {
                 document.getElementById('screen-note').textContent = 'Waiting for the first frame…';
             };
-            next.src = '/screen.png?t=' + Date.now();
+            next.src = apiUrl('/screen.png?t=' + Date.now());
         }
 
-        let themesLoaded = false;
-        const themeSelect = document.getElementById('theme-select');
         themeSelect.addEventListener('change', async () => {
             const body = new URLSearchParams({ name: themeSelect.value });
             try {
-                const res = await fetch('/api/theme', { method: 'POST', body });
+                const res = await fetch(apiUrl('/api/theme'), { method: 'POST', body });
                 if (!res.ok) throw new Error('switch failed');
+                sceneNote.textContent = 'Theme switched to ' + themeSelect.value.replace(/_/g, ' ');
                 refreshScreen();
             } catch (e) {
-                console.error(e);
+                sceneNote.textContent = 'Could not switch theme';
+            }
+        });
+
+        sceneSelect.addEventListener('change', async () => {
+            const body = new URLSearchParams({ name: sceneSelect.value });
+            try {
+                const res = await fetch(apiUrl('/api/scene'), { method: 'POST', body });
+                let data = {};
+                try { data = await res.json(); } catch (e) { data = {}; }
+                if (!res.ok) {
+                    sceneNote.textContent = 'Scene switch is not wired in this build — set it in config.toml';
+                    return;
+                }
+                sceneNote.textContent = 'Scene set to ' + sceneText(data.active || sceneSelect.value);
+                refreshScreen();
+            } catch (e) {
+                sceneNote.textContent = 'Could not switch scene';
             }
         });
 
         setInterval(refreshStatus, 2000);
         refreshStatus();
-        screenTimer = setInterval(refreshScreen, 700);
+        setInterval(refreshScreen, 700);
     </script>
     <script src="/static/krawl_map.js"></script>
 </body>

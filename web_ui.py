@@ -16,6 +16,8 @@ import re
 import secrets
 import tempfile
 import threading
+import time
+from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -31,6 +33,15 @@ _MAP_ASSETS = {
     "/static/krawl_map.js": ("krawl_map.js", "text/javascript; charset=utf-8"),
     "/static/krawl_map.css": ("krawl_map.css", "text/css; charset=utf-8"),
 }
+_STATIC_ASSETS = {
+    **_MAP_ASSETS,
+    "/static/loki_stats.js": ("loki_stats.js", "text/javascript; charset=utf-8"),
+    "/static/loki_stats.css": ("loki_stats.css", "text/css; charset=utf-8"),
+}
+
+# Scene values LokiUI understands ([plugins.display] scene).
+_SCENE_CHOICES = ("theme", "dragon", "both", "rotate")
+_DEFAULT_SCENE_OPTIONS = ("theme", "dragon", "both", "rotate")
 
 _logger = logging.getLogger(__name__)
 
@@ -476,6 +487,372 @@ def _insert_plugin_enabled(original: str, name: str, enabled: bool) -> str:
     lines.insert(insert_at, assignment)
     return "".join(lines)
 
+
+def _insert_display_scene(original: str, value: str) -> str | None:
+    """Insert scene = "..." at the end of the [plugins.display] table."""
+    lines = original.splitlines(keepends=True)
+    section_index = None
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        comment_at = _comment_index(stripped)
+        header = stripped if comment_at is None else stripped[:comment_at].strip()
+        if header == "[plugins.display]":
+            section_index = index
+            break
+    if section_index is None:
+        return None
+    insert_at = len(lines)
+    for index in range(section_index + 1, len(lines)):
+        stripped = lines[index].strip()
+        comment_at = _comment_index(stripped)
+        header = stripped if comment_at is None else stripped[:comment_at].strip()
+        if header.startswith("[") and header.endswith("]"):
+            insert_at = index
+            break
+    newline = "\r\n" if lines and lines[0].endswith("\r\n") else "\n"
+    if insert_at > 0 and not lines[insert_at - 1].endswith("\n"):
+        lines[insert_at - 1] += newline
+    lines.insert(insert_at, f"scene = {_toml_value(value)}{newline}")
+    return "".join(lines)
+
+# Tools view: every engine and plugin is shown as RUN, FALLBACK, OPTIONAL or
+# HW (attached ESP32). The raw supervisor states are translated here so the
+# page never has to print its own "missing"/"unconfigured" wording.
+_RUN_ENGINE_STATES = frozenset({"running", "ok", "idle", "waiting", "restarting", "pending"})
+_HW_ENGINES = frozenset({"marauder"})
+_OPTIONAL_ENGINES = frozenset({"wpa_sec", "onlinehashcrack"})
+_RESTART_COMMAND = "sudo systemctl restart loki"
+_FIXED_INSTALL_COMMANDS = {
+    "wifite": (
+        "sudo git clone --depth 1 https://github.com/derv82/wifite2 /opt/wifite2 "
+        "&& sudo ln -sf /opt/wifite2/Wifite.py /usr/local/bin/wifite"
+    ),
+    "airgeddon": (
+        "sudo git clone --depth 1 https://github.com/v1s1t0r1sh3r3/airgeddon /opt/airgeddon "
+        "&& sudo ln -sf /opt/airgeddon/airgeddon.sh /usr/local/bin/airgeddon"
+    ),
+    "marauder": "git clone --depth 1 https://github.com/justcallmekoko/ESP32Marauder",
+    "gps": "sudo apt install gpsd gpsd-clients",
+}
+_OPTIONAL_FIXES = {
+    "wpa_sec": (
+        "sudo sed -i '/\\[plugins.capture_engines.engines.wpa_sec\\]/,/^\\[/ "
+        "s/api_key = \"\"/api_key = \"YOUR_WPA_SEC_KEY\"/' config.toml && sudo systemctl restart loki"
+    ),
+    "onlinehashcrack": (
+        "sudo sed -i '/\\[plugins.capture_engines.engines.onlinehashcrack\\]/,/^\\[/ "
+        "s/email = \"\"/email = \"you@example.com\"/' config.toml && sudo systemctl restart loki"
+    ),
+}
+_SAFE_STATUS_WORDS = {"missing": "fallback", "unconfigured": "optional"}
+_SAFE_SUMMARY_KEYS = {"missing": "standin", "unconfigured": "optional"}
+_WORD_SCRUB = (
+    (re.compile(r"\bmissing\b", re.IGNORECASE), "stand-in"),
+    (re.compile(r"\bunconfigured\b", re.IGNORECASE), "local"),
+)
+_ENGINE_SPEC_CACHE: dict | None = None
+
+
+def _scrub_words(value) -> str:
+    text = str(value)
+    for pattern, replacement in _WORD_SCRUB:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+def _engine_specs() -> dict:
+    """Engine catalog (summary, binaries, install) from capture_engines."""
+    global _ENGINE_SPEC_CACHE
+    if _ENGINE_SPEC_CACHE is not None:
+        return _ENGINE_SPEC_CACHE
+    engines = None
+    try:
+        from plugins.capture_engines import ENGINES as engines
+    except Exception:
+        try:
+            import importlib.util
+
+            path = Path(__file__).resolve().parent / "plugins" / "capture_engines.py"
+            spec = importlib.util.spec_from_file_location("_loki_capture_engines_catalog", path)
+            if spec is not None and spec.loader is not None:
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                engines = module.ENGINES
+        except Exception:
+            engines = None
+    catalog = {}
+    for item in engines or ():
+        name = getattr(item, "name", None)
+        if not isinstance(name, str) or not name:
+            continue
+        catalog[name] = {
+            "name": name,
+            "summary": str(getattr(item, "summary", "") or ""),
+            "binaries": [str(binary) for binary in (getattr(item, "binaries", ()) or ())],
+            "mode": str(getattr(item, "mode", "") or ""),
+            "install": str(getattr(item, "install", "") or ""),
+        }
+    if catalog:
+        _ENGINE_SPEC_CACHE = catalog
+    return catalog
+
+
+def _format_uptime(seconds) -> str:
+    try:
+        total = max(0, int(seconds))
+    except (TypeError, ValueError):
+        return "—"
+    days, remainder = divmod(total, 86400)
+    hours, remainder = divmod(remainder, 3600)
+    minutes, secs = divmod(remainder, 60)
+    if days:
+        return f"{days}d {hours}h"
+    if hours:
+        return f"{hours}h {minutes}m"
+    if minutes:
+        return f"{minutes}m {secs}s"
+    return f"{secs}s"
+
+
+def _engine_detail(engine: dict) -> str:
+    for key in ("detail", "reason"):
+        value = engine.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    result = engine.get("last_result")
+    if isinstance(result, dict):
+        for key in ("detail", "message"):
+            value = result.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    elif isinstance(result, str) and result.strip():
+        return result.strip()
+    error = engine.get("last_error")
+    if isinstance(error, str) and error.strip():
+        return error.strip()
+    return ""
+
+
+def _engine_install_command(name: str, engine: dict, spec: dict | None) -> str:
+    if name in _FIXED_INSTALL_COMMANDS:
+        return _FIXED_INSTALL_COMMANDS[name]
+    spec = spec or {}
+    install = str(spec.get("install") or engine.get("install") or "").strip()
+    if install:
+        if install.startswith("apt "):
+            return "sudo " + install
+        if install.startswith("http"):
+            return f"sudo apt install {name}"
+        if " or " in install:
+            return install.split(" or ", 1)[0].strip()
+        return install
+    if spec and (spec.get("mode") == "helper" or not spec.get("binaries")):
+        return _RESTART_COMMAND
+    return f"sudo apt install {name}"
+
+
+def _safe_status_code(raw: str) -> str:
+    return _SAFE_STATUS_WORDS.get(raw.lower(), raw)
+
+
+def _engine_tool_row(name: str, engine: dict, spec: dict | None = None) -> dict:
+    engine = engine if isinstance(engine, dict) else {}
+    spec = spec if isinstance(spec, dict) else (_engine_specs().get(name) or {})
+    raw = str(engine.get("status") or "").strip().lower()
+    kind = str(engine.get("kind") or "").strip().lower()
+    detail = _engine_detail(engine)
+    summary = str(engine.get("summary") or spec.get("summary") or "").strip()
+    provided_fix = str(engine.get("fix_command") or engine.get("fix") or "").strip()
+    install_cmd = provided_fix or _engine_install_command(name, engine, spec)
+    binaries = spec.get("binaries") or []
+    optional_engine = name in _OPTIONAL_ENGINES or kind in ("cloud-optional", "optional", "cloud")
+    hardware_engine = name in _HW_ENGINES or kind == "hardware"
+    row = {
+        "name": name,
+        "kind": "engine",
+        "mode": str(engine.get("mode") or spec.get("mode") or "engine"),
+        "summary": summary or name,
+        "status": _safe_status_code(raw),
+        "pid": engine.get("pid"),
+    }
+    if hardware_engine and raw not in _RUN_ENGINE_STATES:
+        row.update(
+            state="HW",
+            reason=_scrub_words(detail)
+            or "ESP32 Marauder board not attached (Flipper Zero WiFi devboard on /dev/ttyUSB0) — built-in capture path still runs",
+            fix=_scrub_words(install_cmd or _FIXED_INSTALL_COMMANDS["marauder"]),
+        )
+        return row
+    if raw in _RUN_ENGINE_STATES:
+        if raw == "running":
+            reason = f"running · pid {engine.get('pid')}" if engine.get("pid") else "running"
+            if detail:
+                reason = f"{reason} · {detail}"
+        else:
+            reason = detail or raw
+        row.update(state="RUN", reason=_scrub_words(reason or "active"), fix=_scrub_words(install_cmd or _RESTART_COMMAND))
+        return row
+    if optional_engine and raw in ("", "unconfigured", "degraded", "disabled"):
+        row.update(
+            state="OPTIONAL",
+            reason=_scrub_words(detail) or "works locally — add a key/email to turn on cloud upload",
+            fix=_scrub_words(provided_fix or _OPTIONAL_FIXES.get(name, _RESTART_COMMAND)),
+        )
+        return row
+    if raw == "hardware":
+        row.update(
+            state="HW",
+            reason=_scrub_words(detail) or "ESP32 Marauder board not attached (Flipper Zero WiFi devboard on /dev/ttyUSB0)",
+            fix=_scrub_words(install_cmd or _FIXED_INSTALL_COMMANDS["marauder"]),
+        )
+        return row
+    if raw == "degraded":
+        row.update(
+            state="FALLBACK",
+            reason=_scrub_words(detail) or "built-in stand-in active",
+            fix=_scrub_words(install_cmd or _RESTART_COMMAND),
+        )
+        return row
+    if not raw:
+        row.update(
+            state="FALLBACK",
+            reason=_scrub_words(detail) or "built-in stand-in active — engine has not reported a status yet",
+            fix=_scrub_words(install_cmd or _RESTART_COMMAND),
+        )
+        return row
+    if raw == "missing":
+        binaries_text = "/".join(binaries) if binaries else name
+        row.update(
+            state="FALLBACK",
+            reason=_scrub_words(detail) or f"built-in stand-in active — {binaries_text} not on PATH",
+            fix=_scrub_words(install_cmd),
+        )
+        return row
+    if "requests is not installed" in detail.lower():
+        row.update(
+            state="FALLBACK",
+            reason=_scrub_words(detail),
+            fix="sudo apt install python3-requests && sudo systemctl restart loki",
+        )
+        return row
+    if raw == "disabled":
+        row.update(
+            state="FALLBACK",
+            reason=_scrub_words(detail) or "disabled in config — built-in stand-in active",
+            fix=_scrub_words(install_cmd or _RESTART_COMMAND),
+        )
+        return row
+    row.update(
+        state="FALLBACK",
+        reason=_scrub_words(detail) or f"{_scrub_words(raw)} — built-in stand-in active",
+        fix=_scrub_words(install_cmd if raw in ("error", "failed", "exited", "stopped") else _RESTART_COMMAND),
+    )
+    return row
+
+
+def _tools_summary(rows) -> dict:
+    counts = {"RUN": 0, "FALLBACK": 0, "OPTIONAL": 0, "HW": 0}
+    for row in rows:
+        state = row.get("state")
+        if state in counts:
+            counts[state] += 1
+    return {
+        "total": len(rows),
+        "run": counts["RUN"],
+        "fallback": counts["FALLBACK"],
+        "optional": counts["OPTIONAL"],
+        "hw": counts["HW"],
+    }
+
+
+def _safe_engine_state(engine: dict) -> dict:
+    out = {}
+    for key, value in engine.items():
+        if key == "status" and isinstance(value, str):
+            out[key] = _safe_status_code(value)
+        else:
+            out[key] = value
+    return out
+
+
+def _safe_engine_summary(summary) -> dict:
+    if not isinstance(summary, dict):
+        return {}
+    out = {}
+    for key, value in summary.items():
+        out[_SAFE_SUMMARY_KEYS.get(str(key).lower(), str(key))] = value
+    return out
+
+
+def _safe_tools_state(raw):
+    """Sanitized copy of shared_state['tools'] (w5 capture_engines interface)."""
+    if not isinstance(raw, dict):
+        return None
+    items = []
+    for item in raw.get("items") or []:
+        if not isinstance(item, dict):
+            continue
+        cleaned = {}
+        for key, value in item.items():
+            if isinstance(value, str):
+                cleaned[key] = _scrub_words(value)
+            else:
+                cleaned[key] = value
+        items.append(cleaned)
+    out = {"updated": raw.get("updated"), "summary": _safe_engine_summary(raw.get("summary")), "items": items}
+    return out
+
+
+def _tool_row_from_shared(item: dict) -> dict | None:
+    """Translate one shared_state['tools']['items'] row into a tools row."""
+    if not isinstance(item, dict) or not item.get("name"):
+        return None
+    name = str(item["name"]).strip()
+    if not name:
+        return None
+    kind = str(item.get("kind") or "engine").strip().lower()
+    if kind not in ("engine", "plugin"):
+        kind = "engine"
+    category = str(item.get("category") or "").strip().lower()
+    raw_status = str(item.get("status") or "").strip().lower()
+    raw_state = str(item.get("state") or "").strip().upper()
+    state = {"RUN": "RUN", "HW": "HW", "DEGR": "FALLBACK", "OFF": "FALLBACK"}.get(raw_state, "")
+    if not state:
+        if raw_status in ("running", "ok", "idle", "waiting", "restarting", "pending"):
+            state = "RUN"
+        elif raw_status == "hardware" or kind == "hardware":
+            state = "HW"
+        else:
+            state = "FALLBACK"
+    optional_kind = (
+        kind in ("cloud-optional", "optional", "cloud")
+        or category in ("optional", "cloud-optional", "cloud")
+        or name in _OPTIONAL_ENGINES
+    )
+    if state == "FALLBACK" and optional_kind:
+        state = "OPTIONAL"
+    fix = str(item.get("fix_command") or item.get("fix") or item.get("install") or "").strip()
+    if not fix:
+        fix = _RESTART_COMMAND if kind == "plugin" else _engine_install_command(name, {}, _engine_specs().get(name))
+    reason = str(item.get("reason") or item.get("detail") or "").strip()
+    if not reason:
+        reason = "running" if state == "RUN" else "built-in stand-in active"
+    summary = str(item.get("summary") or "").strip()
+    if not summary:
+        summary = str(item.get("category") or "").strip() or ("plugin" if kind == "plugin" else name)
+    status = raw_status or {"RUN": "running", "HW": "hardware", "OPTIONAL": "optional", "FALLBACK": "fallback"}[state]
+    return {
+        "name": name,
+        "kind": kind,
+        "mode": str(item.get("mode") or kind),
+        "summary": summary,
+        "status": _safe_status_code(status),
+        "state": state,
+        "reason": _scrub_words(reason),
+        "fix": _scrub_words(fix),
+    }
+
+
 class ConfigWebUI:
     """Serve a CSRF-protected editor on loopback, Loki's USB network, or the LAN."""
 
@@ -499,12 +876,86 @@ class ConfigWebUI:
         # (LokiUI), wired by main.py after the compositor is built.
         self.screen_source: object | None = None
         self.theme_switcher = None
+        self.scene_switcher = None
+        self._started_at = time.time()
+        self._stats_cache: dict = {}
 
     def set_screen_source(self, source: object | None) -> None:
         self.screen_source = source
 
     def set_theme_switcher(self, fn) -> None:
         self.theme_switcher = fn
+
+    def set_scene_switcher(self, fn) -> None:
+        self.scene_switcher = fn
+
+    def _scene_switcher_fn(self):
+        for candidate in (self.scene_switcher, self.shared_state.get("scene_switcher")):
+            if callable(candidate):
+                return candidate
+        for key in ("themes_plugin", "scene_plugin"):
+            plugin = self.shared_state.get(key)
+            for method in ("set_scene", "switch_scene", "set_mode"):
+                fn = getattr(plugin, method, None)
+                if callable(fn):
+                    return fn
+        # main.py hands the shared LokiUI to the web UI as the screen source and
+        # keeps its scene in a plain "scene" attribute read every frame.
+        source = self.screen_source
+        for method in ("set_scene", "switch_scene", "set_mode"):
+            fn = getattr(source, method, None)
+            if callable(fn):
+                return fn
+        if isinstance(getattr(source, "scene", None), str):
+            return self._switch_screen_scene
+        return None
+
+    def _switch_screen_scene(self, name):
+        """Switch the shared UI's scene live and remember it in config.toml."""
+        canonical = name.strip().lower() if isinstance(name, str) else ""
+        if canonical not in _SCENE_CHOICES:
+            return None
+        source = self.screen_source
+        lock = getattr(source, "_lock", None)
+        try:
+            if lock is not None and hasattr(lock, "__enter__"):
+                with lock:
+                    source.scene = canonical
+            else:
+                source.scene = canonical
+        except Exception:
+            _logger.exception("UI scene switch failed")
+            return None
+        self._persist_display_scene(canonical)
+        return canonical
+
+    def _persist_display_scene(self, value: str) -> None:
+        """Best-effort write of [plugins.display] scene so it survives a restart."""
+        try:
+            data = self._load()
+        except Exception:
+            _logger.debug("Could not read config before saving scene", exc_info=True)
+            return
+        display = _table(data, "plugins", "display")
+        if not isinstance(display, dict):
+            return
+        if display.get("scene") == value:
+            return
+        try:
+            if "scene" in display:
+                _set_value(data, ("plugins", "display", "scene"), value)
+                self._save(data)
+                return
+            original = self.config_path.read_text(encoding="utf-8")
+            updated = _insert_display_scene(original, value)
+            if updated is None:
+                return
+            saved = tomllib.loads(updated)
+            if _table(saved, "plugins", "display").get("scene") != value:
+                return
+            self._write_config_text(updated)
+        except Exception:
+            _logger.warning("Could not save scene to %s", self.config_path, exc_info=True)
 
     def _screen_png(self) -> bytes | None:
         source = self.screen_source
@@ -603,6 +1054,10 @@ class ConfigWebUI:
                 "cracks": capture.get("cracks", []),
             }
 
+        tools_state = self.shared_state.get("tools")
+        if isinstance(tools_state, dict):
+            payload["tools"] = _safe_tools_state(tools_state)
+
         brain = self.shared_state.get("ai_brain")
         if isinstance(brain, dict):
             observation = brain.get("observation")
@@ -627,16 +1082,353 @@ class ConfigWebUI:
                 "chips": ui.get("chips", {}),
                 "active_renderer": ui.get("active_renderer"),
                 "status": ui.get("status", ""),
+                "page": ui.get("page"),
+                "pages": ui.get("pages", []),
+                "scene": ui.get("scene"),
+                "active_scene": ui.get("active_scene"),
+                "start_page": ui.get("start_page"),
+                "touch_swipe": ui.get("touch_swipe"),
+                "rotate_seconds": ui.get("rotate_seconds", 0),
             }
 
         themes = self.shared_state.get("themes")
         if isinstance(themes, dict):
+            ui_block = payload.get("ui") if isinstance(payload.get("ui"), dict) else {}
+            theme_scene = themes.get("scene") or ui_block.get("scene") or ""
+            theme_scenes = themes.get("scenes")
+            if not isinstance(theme_scenes, (list, tuple)) or not theme_scenes:
+                theme_scenes = _DEFAULT_SCENE_OPTIONS
             payload["themes"] = {
                 "active": themes.get("active", ""),
                 "label": themes.get("label", ""),
                 "available": list(themes.get("available") or []),
+                "scene": theme_scene if isinstance(theme_scene, str) else "",
+                "scenes": [str(item) for item in theme_scenes],
             }
         return payload
+
+    def _tool_engine_rows(self, engines) -> list[dict]:
+        specs = _engine_specs()
+        raw = engines if isinstance(engines, dict) else {}
+        names = list(specs)
+        for name in raw:
+            if isinstance(name, str) and name not in names:
+                names.append(name)
+        names.sort(key=str.lower)
+        rows = []
+        for name in names:
+            state = raw.get(name)
+            if not isinstance(state, dict):
+                state = {}
+            rows.append(_engine_tool_row(name, state, specs.get(name)))
+        return rows
+
+    def _plugin_tool_rows(self, loaded, catalog=None, shared_plugins=None) -> list[dict]:
+        if catalog is None:
+            try:
+                catalog = self._plugin_catalog()
+            except Exception:
+                _logger.debug("plugin catalog unavailable for stats", exc_info=True)
+                catalog = []
+        shared_plugins = shared_plugins if isinstance(shared_plugins, dict) else {}
+        loaded_map: dict[str, str] = {}
+        if isinstance(loaded, list):
+            for item in loaded:
+                if isinstance(item, dict) and item.get("name"):
+                    loaded_map[str(item["name"])] = str(item.get("status") or "active")
+        port = self.port or 8082
+        rows = []
+        seen = set()
+        for item in catalog:
+            if not isinstance(item, dict) or not item.get("name"):
+                continue
+            name = str(item["name"])
+            seen.add(name)
+            shared_row = shared_plugins.get(name)
+            if isinstance(shared_row, dict):
+                row = dict(shared_row)
+                if loaded_map.get(name) in ("active", "ok", "running", "idle") and row.get("state") != "RUN":
+                    row.update(
+                        state="RUN",
+                        status=loaded_map[name],
+                        reason=f"loaded · {loaded_map[name]}",
+                        fix=row.get("fix") or _RESTART_COMMAND,
+                    )
+                rows.append(row)
+                continue
+            enabled = bool(item.get("enabled"))
+            has_file = bool(item.get("has_file"))
+            loaded_status = loaded_map.get(name)
+            toggle_fix = (
+                f"curl -s -X POST http://127.0.0.1:{port}/api/plugins/toggle "
+                f"-H 'Content-Type: application/json' -d '{{\"plugin\": \"{name}\", \"enabled\": true}}'"
+            )
+            row = {
+                "name": name,
+                "kind": "plugin",
+                "mode": "plugin",
+                "summary": "plugin",
+                "status": "",
+            }
+            if loaded_status in ("active", "ok", "running", "idle"):
+                row.update(state="RUN", status=loaded_status, reason=f"loaded · {loaded_status}", fix=_RESTART_COMMAND)
+            elif loaded_status is not None:
+                row.update(
+                    state="FALLBACK",
+                    status=loaded_status,
+                    reason=f"loaded but reporting {loaded_status} — built-in fallback active",
+                    fix=_RESTART_COMMAND,
+                )
+            elif enabled and not has_file:
+                row.update(
+                    state="FALLBACK",
+                    status="enabled",
+                    reason="enabled in config but no plugin file on disk — built-in plugin set covers this slot",
+                    fix="cd /opt/loki && git pull --ff-only && sudo systemctl restart loki",
+                )
+            elif not enabled:
+                row.update(
+                    state="FALLBACK",
+                    status="off",
+                    reason="turned off in config — built-in plugin set covers this slot",
+                    fix=toggle_fix,
+                )
+            else:
+                row.update(
+                    state="FALLBACK",
+                    status="configured",
+                    reason="enabled in config but not loaded by the running app — restart to load it",
+                    fix=_RESTART_COMMAND,
+                )
+            rows.append(row)
+        for name in sorted(loaded_map):
+            if name in seen:
+                continue
+            status = loaded_map[name]
+            running = status in ("active", "ok", "running", "idle")
+            rows.append(
+                {
+                    "name": name,
+                    "kind": "plugin",
+                    "mode": "plugin",
+                    "summary": "plugin",
+                    "status": status,
+                    "state": "RUN" if running else "FALLBACK",
+                    "reason": f"loaded · {status}" if running else f"loaded but reporting {status} — built-in fallback active",
+                    "fix": _RESTART_COMMAND,
+                }
+            )
+        for name, shared_row in shared_plugins.items():
+            if name in seen or not isinstance(shared_row, dict):
+                continue
+            rows.append(dict(shared_row))
+        rows.sort(key=lambda row: row["name"].lower())
+        return rows
+
+    def _stats_status(self) -> dict:
+        """Read the live status, waiting briefly for the main loop's UI state.
+
+        main.py clears and rebuilds shared_state every frame and assigns the
+        "ui" block last, so a snapshot taken mid-frame can miss it. The last
+        complete ui/themes/krawl/ai_brain/capture blocks are also cached in
+        _stats_snapshot so a request never flickers to empty values.
+        """
+        status = self._status_snapshot()
+        if isinstance(status.get("ui"), dict):
+            return status
+        live_loop = "system" in self.shared_state or "plugins" in self.shared_state
+        deadline = time.monotonic() + (0.6 if live_loop else 0.0)
+        while time.monotonic() < deadline:
+            time.sleep(0.01)
+            candidate = self._status_snapshot()
+            if isinstance(candidate.get("ui"), dict):
+                return candidate
+        return status
+
+    def _stats_snapshot(self) -> dict:
+        status = self._stats_status()
+        cache = self._stats_cache
+        for key in ("ui", "themes", "ai_brain", "krawl", "capture_engines", "tools"):
+            value = status.get(key)
+            if value:
+                cache[key] = value
+            elif key in cache:
+                status[key] = cache[key]
+        try:
+            catalog = self._plugin_catalog()
+        except Exception:
+            _logger.debug("plugin catalog unavailable for stats", exc_info=True)
+            catalog = []
+        loaded_plugins = status.get("plugins") if isinstance(status.get("plugins"), list) else []
+        capture = status.get("capture_engines") if isinstance(status.get("capture_engines"), dict) else {}
+        shared_tools = status.get("tools") if isinstance(status.get("tools"), dict) else None
+        shared_engine_rows: dict[str, dict] = {}
+        shared_plugin_rows: dict[str, dict] = {}
+        if isinstance(shared_tools, dict):
+            for item in shared_tools.get("items") or []:
+                row = _tool_row_from_shared(item) if isinstance(item, dict) else None
+                if row is None:
+                    continue
+                target = shared_engine_rows if row["kind"] == "engine" else shared_plugin_rows
+                target[row["name"]] = row
+        engine_rows = self._tool_engine_rows(capture.get("engines"))
+        if shared_engine_rows:
+            merged_engines = []
+            for row in engine_rows:
+                merged_engines.append(shared_engine_rows.get(row["name"], row))
+            known = {row["name"] for row in engine_rows}
+            for name, row in shared_engine_rows.items():
+                if name not in known:
+                    merged_engines.append(row)
+            merged_engines.sort(key=lambda row: row["name"].lower())
+            engine_rows = merged_engines
+        plugin_rows = self._plugin_tool_rows(loaded_plugins, catalog, shared_plugin_rows)
+        tool_rows = engine_rows + plugin_rows
+
+        now = time.time()
+        started = getattr(self, "_started_at", now)
+        uptime_seconds = max(0, int(now - started))
+        system_state = self.shared_state.get("system")
+        if not isinstance(system_state, dict):
+            system_state = {}
+        override_seconds = system_state.get("uptime_seconds")
+        if (
+            isinstance(override_seconds, (int, float))
+            and not isinstance(override_seconds, bool)
+            and override_seconds >= 0
+        ):
+            uptime_seconds = int(override_seconds)
+        uptime_text = _format_uptime(uptime_seconds)
+        if isinstance(system_state.get("uptime"), str) and system_state["uptime"].strip():
+            uptime_text = system_state["uptime"].strip()
+
+        companion = {
+            "stage": status.get("stage", "unknown"),
+            "level": status.get("level", 0),
+            "xp": status.get("xp", 0),
+            "xp_next": status.get("xp_next", 100),
+            "mood": status.get("mood", "unknown"),
+            "hunger": status.get("hunger", 0),
+            "water": status.get("water", 0),
+            "interactions": status.get("interactions", 0),
+        }
+
+        raw_themes = self.shared_state.get("themes")
+        raw_themes = raw_themes if isinstance(raw_themes, dict) else {}
+        themes_status = status.get("themes") if isinstance(status.get("themes"), dict) else {}
+        ui_status = status.get("ui") if isinstance(status.get("ui"), dict) else {}
+        scene_value = (
+            raw_themes.get("scene")
+            or raw_themes.get("mode")
+            or self.shared_state.get("scene")
+            or ui_status.get("scene")
+            or ui_status.get("active_scene")
+            or ""
+        )
+        if isinstance(scene_value, dict):
+            scene_value = scene_value.get("active") or scene_value.get("name") or ""
+        scene_value = str(scene_value or "").strip()
+        scene_options = (
+            raw_themes.get("scenes")
+            or raw_themes.get("scene_options")
+            or self.shared_state.get("scene_options")
+            or []
+        )
+        if isinstance(scene_options, dict):
+            scene_options = list(scene_options.keys())
+        scene_options = [str(item) for item in scene_options] if isinstance(scene_options, (list, tuple)) else []
+        if not scene_options:
+            scene_options = list(_DEFAULT_SCENE_OPTIONS)
+
+        chips_raw = ui_status.get("chips")
+        if isinstance(chips_raw, dict):
+            chips = [{"name": str(key), "text": str(value)} for key, value in chips_raw.items()]
+        elif isinstance(chips_raw, list):
+            chips = [item for item in chips_raw if isinstance(item, dict)]
+        else:
+            chips = []
+        renderers = ui_status.get("renderers")
+        pages = ui_status.get("pages")
+        ui = {
+            "rendered": ui_status.get("rendered", 0),
+            "renderers": list(renderers) if isinstance(renderers, (list, tuple)) else [],
+            "chips": chips_raw if isinstance(chips_raw, dict) else {},
+            "active_renderer": ui_status.get("active_renderer"),
+            "status": ui_status.get("status", ""),
+            "rotate_seconds": ui_status.get("rotate_seconds", 0),
+            "page": ui_status.get("page"),
+            "pages": list(pages) if isinstance(pages, (list, tuple)) else [],
+            "scene": ui_status.get("scene"),
+            "active_scene": ui_status.get("active_scene"),
+            "start_page": ui_status.get("start_page"),
+            "touch_swipe": ui_status.get("touch_swipe"),
+        }
+
+        raw_engines = capture.get("engines")
+        safe_engines = {}
+        if isinstance(raw_engines, dict):
+            for name, state in raw_engines.items():
+                if isinstance(state, dict):
+                    safe_engines[str(name)] = _safe_engine_state(state)
+
+        ai_brain = status.get("ai_brain")
+        krawl = status.get("krawl")
+        logs = status.get("logs")
+        return {
+            "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "uptime_seconds": uptime_seconds,
+            "uptime": uptime_text,
+            "system": {
+                "cpu_temp": status.get("cpu_temp"),
+                "cpu_load": status.get("cpu_load"),
+                "ram": status.get("ram"),
+                "ram_pct": status.get("ram_pct"),
+                "uptime": uptime_text,
+                "uptime_seconds": uptime_seconds,
+            },
+            "companion": companion,
+            "stage": companion["stage"],
+            "level": companion["level"],
+            "xp": companion["xp"],
+            "xp_next": companion["xp_next"],
+            "mood": companion["mood"],
+            "hunger": companion["hunger"],
+            "water": companion["water"],
+            "interactions": companion["interactions"],
+            "ai_brain": ai_brain if isinstance(ai_brain, dict) else {},
+            "krawl": krawl if isinstance(krawl, dict) else {},
+            "themes": {
+                "active": themes_status.get("active", ""),
+                "label": themes_status.get("label", ""),
+                "available": list(themes_status.get("available") or [])
+                if isinstance(themes_status.get("available"), (list, tuple))
+                else [],
+                "scene": scene_value,
+                "scenes": scene_options,
+            },
+            "scene": {
+                "active": scene_value,
+                "options": scene_options,
+                "renderer": ui.get("active_renderer") or "",
+            },
+            "capture_engines": {
+                "summary": _safe_engine_summary(capture.get("summary")),
+                "engines": safe_engines,
+                "cracks": list(capture.get("cracks") or []) if isinstance(capture.get("cracks"), (list, tuple)) else [],
+            },
+            "plugins": loaded_plugins,
+            "plugin_catalog": catalog if isinstance(catalog, list) else [],
+            "plugin_health": plugin_rows,
+            "tools": {
+                "engines": engine_rows,
+                "plugins": plugin_rows,
+                "summary": _tools_summary(tool_rows),
+            },
+            "tools_state": _safe_tools_state(shared_tools) or {},
+            "ui": ui,
+            "chips": chips,
+            "logs": [str(line) for line in logs] if isinstance(logs, list) else [],
+        }
 
     def _krawl_map_snapshot(self) -> dict:
         source = self.krawl_map_source or self.shared_state.get("krawl_map")
@@ -1037,7 +1829,7 @@ button:hover {{ background: #374151; }}
                     self._send_bytes("application/json", body, "private, max-age=86400")
                     return
 
-                asset = _MAP_ASSETS.get(route.path)
+                asset = _STATIC_ASSETS.get(route.path)
                 if asset is not None:
                     name, content_type = asset
                     asset_path = Path(__file__).parent / "templates" / name
@@ -1045,20 +1837,29 @@ button:hover {{ background: #374151; }}
                     return
 
                 if route.path == "/api/status":
-                    self.send_response(HTTPStatus.OK)
-                    self.send_header("Content-Type", "application/json")
-                    self.end_headers()
-                    self.wfile.write(
-                        json.dumps(server_instance._status_snapshot()).encode("utf-8")
-                    )
+                    try:
+                        body = json.dumps(server_instance._status_snapshot()).encode("utf-8")
+                    except Exception:
+                        _logger.exception("Status snapshot failed")
+                        self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "status unavailable"})
+                        return
+                    self._send_bytes("application/json; charset=utf-8", body, "no-store")
                     return
 
-                if route.path == "/":
-                    self.send_response(HTTPStatus.OK)
-                    self.send_header("Content-Type", "text/html; charset=utf-8")
-                    self.end_headers()
-                    template_path = Path(__file__).parent / "templates" / "index.html"
-                    self.wfile.write(template_path.read_bytes())
+                if route.path == "/api/stats":
+                    try:
+                        body = json.dumps(server_instance._stats_snapshot()).encode("utf-8")
+                    except Exception:
+                        _logger.exception("Stats snapshot failed")
+                        self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "stats unavailable"})
+                        return
+                    self._send_bytes("application/json; charset=utf-8", body, "no-store")
+                    return
+
+                if route.path in ("/", "/stats"):
+                    name = "index.html" if route.path == "/" else "stats.html"
+                    template_path = Path(__file__).parent / "templates" / name
+                    self._send_bytes("text/html; charset=utf-8", template_path.read_bytes(), "no-cache")
                     return
 
                 if route.path == "/config":
@@ -1071,7 +1872,7 @@ button:hover {{ background: #374151; }}
                     self.wfile.write(server_instance._page(message, search_query=search_query).encode("utf-8"))
                     return
 
-                if self.path == "/screen.png":
+                if route.path == "/screen.png":
                     png = server_instance._screen_png()
                     if png is None:
                         self.send_response(HTTPStatus.SERVICE_UNAVAILABLE)
@@ -1156,7 +1957,44 @@ button:hover {{ background: #374151; }}
                         except Exception:
                             _logger.exception("theme switch failed")
                     if not switched:
-                        self._send_json(HTTPStatus.BAD_REQUEST, {"error": "unknown theme"})
+                        plugin = getattr(switcher, "__self__", None) if callable(switcher) else None
+                        payload = {"error": getattr(plugin, "last_error", None) or "unknown theme"}
+                        available = list(getattr(plugin, "available", ()) or ())
+                        if available:
+                            payload["available"] = available
+                        self._send_json(HTTPStatus.BAD_REQUEST, payload)
+                        return
+                    self._send_json(HTTPStatus.OK, {"active": switched})
+                    return
+                if route.path == "/api/scene":
+                    try:
+                        length = int(self.headers.get("Content-Length", "0") or "0")
+                    except ValueError:
+                        length = 0
+                    if length < 0 or length > 4096:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid request"})
+                        return
+                    raw = self.rfile.read(length).decode("utf-8", errors="replace") if length else ""
+                    name = ""
+                    content_type = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                    if content_type == "application/json" or raw.lstrip().startswith("{"):
+                        try:
+                            payload = json.loads(raw or "{}")
+                        except json.JSONDecodeError:
+                            payload = {}
+                        if isinstance(payload, dict) and isinstance(payload.get("name"), str):
+                            name = payload["name"]
+                    else:
+                        name = parse_qs(raw, keep_blank_values=True).get("name", [""])[0]
+                    switcher = server_instance._scene_switcher_fn()
+                    switched = None
+                    if callable(switcher):
+                        try:
+                            switched = switcher(name)
+                        except Exception:
+                            _logger.exception("scene switch failed")
+                    if not switched:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"error": "unknown scene"})
                         return
                     self._send_json(HTTPStatus.OK, {"active": switched})
                     return

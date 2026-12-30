@@ -1,17 +1,18 @@
 """Screen theme plugin for Loki.
 
-Paints a cartoon scene (rick_and_morty, adventure_land, cyber, space, forest,
-or the default lair) as the shared screen backdrop, under the transparent
-dragon frame. Switch live from the web dashboard selector, from the config
-editor (`[plugins.themes] active`), or from the CLI:
+Paints a cartoon backdrop (lair, rick_and_morty, adventure_land, cyber, space,
+forest - see themes.THEMES) as the shared screen background, under whatever
+renderer composites on top. Switch live from the dashboard selector, from the
+config editor (`[plugins.themes] active`), or from the CLI:
 
     python3 -m themes --list
     python3 -m themes --set rick_and_morty
 
 Config (`[plugins.themes]`):
     enabled      true
-    active       "rick_and_morty"   # any name in themes.THEMES
-    rotate       0                  # seconds between themes; 0 = stay put
+    active       "rick_and_morty"   # any name in themes.THEMES (or an alias)
+    rotate       0                  # optional: seconds between themes; 0 = stay put
+    seed         0                  # optional: shifts star/particle scatter
     state_path   "~/.local/share/loki/theme.txt"
 """
 
@@ -22,13 +23,16 @@ import time
 
 from themes import (
     DEFAULT_STATE_PATH,
+    DEFAULT_THEME,
     THEMES,
+    next_theme,
     normalize_theme,
     read_selected,
     render_theme,
     resolve_theme,
     save_selected,
     theme_label,
+    unknown_theme_message,
 )
 
 logger = logging.getLogger("loki.themes")
@@ -56,12 +60,23 @@ class ThemesPlugin(Plugin):
     def __init__(self, config=None):
         super().__init__(config)
         cfg = config if isinstance(config, dict) else {}
-        self.active = resolve_theme(cfg.get("active", "rick_and_morty"))
+        requested = cfg.get("active", DEFAULT_THEME)
+        active = normalize_theme(requested)
+        if active is None:
+            if requested not in (None, ""):
+                logger.warning("[Themes] config: %s", unknown_theme_message(requested))
+            active = DEFAULT_THEME
+        self.active = active
         try:
             self.rotate = max(0.0, float(cfg.get("rotate", 0)))
         except (TypeError, ValueError):
             self.rotate = 0.0
+        try:
+            self.seed = int(cfg.get("seed", 0))
+        except (TypeError, ValueError):
+            self.seed = 0
         self.state_path = str(cfg.get("state_path", DEFAULT_STATE_PATH))
+        self.last_error: str | None = None
         self._ui = None
         self._frame = 0
         self._last_rotate = None
@@ -91,8 +106,7 @@ class ThemesPlugin(Plugin):
                 self._last_rotate = now
             elif now - self._last_rotate >= self.rotate:
                 self._last_rotate = now
-                index = (THEMES.index(self.active) + 1) % len(THEMES)
-                self.active = THEMES[index]
+                self.active = next_theme(self.active)
                 self._update_chip()
 
     def on_stop(self) -> None:
@@ -128,7 +142,7 @@ class ThemesPlugin(Plugin):
 
     def backdrop(self, width: int, height: int):
         """Renderer callback handed to LokiUI.set_background()."""
-        return render_theme(self.active, width, height, frame=self._frame)
+        return render_theme(self.active, width, height, frame=self._frame, seed=self.seed)
 
     # switching
 
@@ -136,13 +150,23 @@ class ThemesPlugin(Plugin):
         """Switch theme live. Returns the canonical name, or None if unknown."""
         canonical = normalize_theme(name)
         if canonical is None:
+            self.last_error = unknown_theme_message(name)
+            logger.warning("[Themes] %s", self.last_error)
             return None
+        self.last_error = None
         self.active = canonical
         self._last_rotate = time.monotonic()
         self._update_chip()
         if persist:
-            save_selected(canonical, self.state_path)
+            try:
+                save_selected(canonical, self.state_path)
+            except OSError:
+                logger.warning("[Themes] could not save selection to %s", self.state_path, exc_info=True)
         return canonical
+
+    @property
+    def available(self) -> tuple[str, ...]:
+        return THEMES
 
     @property
     def state(self) -> dict:
@@ -150,6 +174,7 @@ class ThemesPlugin(Plugin):
             "active": self.active,
             "label": theme_label(self.active),
             "available": list(THEMES),
+            "default": DEFAULT_THEME,
             "rotate": self.rotate,
         }
 

@@ -1,0 +1,36 @@
+/* Shared styles for Loki's stats page and the dashboard Stats/Tools panes. */
+.stat-card { background: #161616; border: 1px solid #333; border-radius: 8px; padding: 0.85rem 1rem; }
+.metric { margin: 0.55rem 0; }
+.metric-head, .kv { display: flex; justify-content: space-between; gap: 0.75rem; font-size: 0.9rem; }
+.kv { padding: 0.22rem 0; border-bottom: 1px dashed #222; }
+.kv:last-child { border-bottom: 0; }
+.kv-label { color: #9ca3af; }
+.kv-value { color: #e5e7eb; text-align: right; overflow-wrap: anywhere; }
+.bar { height: 8px; background: #222; border-radius: 4px; overflow: hidden; margin-top: 0.3rem; }
+.bar-fill { height: 100%; background: #4ade80; transition: width 0.3s; }
+.muted { color: #9ca3af; font-size: 0.85rem; }
+.tool-row { display: flex; gap: 0.65rem; align-items: flex-start; padding: 0.6rem 0.55rem; border: 1px solid #1f3d2a; border-left: 3px solid #4ade80; border-radius: 6px; margin: 0.4rem 0; background: #0c1410; }
+.state-badge { flex: 0 0 auto; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; padding: 0.15rem 0.45rem; border-radius: 999px; border: 1px solid #4ade80; color: #86efac; background: #052e16; }
+.state-run { background: #14532d; color: #bbf7d0; }
+.state-fallback { background: #0b2a17; border-style: dashed; }
+.state-optional { background: #0f2a24; }
+.state-hw { background: #173322; }
+.tool-main { flex: 1 1 auto; min-width: 0; }
+.tool-head { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: baseline; }
+.tool-name { font-weight: 600; color: #e5e7eb; }
+.tool-summary { font-size: 0.78rem; color: #9ca3af; }
+.tool-reason { font-size: 0.82rem; color: #bbf7d0; margin-top: 0.15rem; overflow-wrap: anywhere; }
+.tool-fix { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin-top: 0.35rem; }
+.fix-cmd { flex: 1 1 14rem; min-width: 0; background: #020617; color: #86efac; border: 1px solid #14532d; border-radius: 4px; padding: 0.25rem 0.45rem; font-size: 0.76rem; overflow-wrap: anywhere; white-space: pre-wrap; }
+.copy-btn { background: #166534; color: #dcfce7; border: 1px solid #4ade80; border-radius: 4px; padding: 0.2rem 0.55rem; font-size: 0.75rem; cursor: pointer; }
+.copy-btn:hover { background: #15803d; }
+.tools-summary { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.6rem; }
+.tools-group { margin: 0.75rem 0 0.25rem; font-size: 0.85rem; color: #9ca3af; text-transform: uppercase; letter-spacing: 0.05em; }
+.prob-list { margin-top: 0.4rem; }
+.prob { margin: 0.3rem 0; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.5rem; }
+.theme-chip { font-size: 0.75rem; border: 1px solid #333; border-radius: 999px; padding: 0.15rem 0.55rem; color: #9ca3af; }
+.theme-chip.active { border-color: #4ade80; color: #86efac; background: #052e16; }
+.chip-line { display: flex; gap: 0.5rem; font-size: 0.85rem; padding: 0.2rem 0; }
+.chip-name { color: #4ade80; font-weight: 600; min-width: 6rem; }
+.log-line { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.75rem; color: #86efac; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -259,6 +259,28 @@ class TestHardwareFramebuffer(unittest.TestCase):
                 display.close()
             Path(path).unlink(missing_ok=True)
 
+    def test_rgb565_packing_is_byte_exact(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fb"
+            path.write_bytes(b"")
+            colours = [
+                (0, 0, 0), (255, 255, 255), (255, 0, 0), (0, 255, 0),
+                (0, 0, 255), (12, 34, 56), (123, 231, 77), (250, 3, 129),
+            ]
+            image = Image.new("RGB", (len(colours), 1))
+            for x, colour in enumerate(colours):
+                image.putpixel((x, 0), colour)
+            display = LokiDisplay(width=len(colours), height=1, pixel_format="RGB565", framebuffer_path=str(path))
+            try:
+                self.assertTrue(display.draw_frame(image))
+            finally:
+                display.close()
+            expected = bytearray()
+            for r, g, b in colours:
+                value = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
+                expected += bytes((value & 0xFF, value >> 8))
+            self.assertEqual(path.read_bytes(), bytes(expected))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -104,6 +104,87 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
+## First boot on the Pi
+
+`loki.service` runs two `ExecStartPre` steps before `main.py`:
+`tools/provision_engines.sh --quiet` installs every capture engine, then
+`tools/preflight.py --quiet` verifies them and writes
+`~/.local/share/loki/preflight.json`. Both are idempotent, take the fast path
+on later boots, and exit 0 even when a tool is absent — a missing tool is
+recorded in the report together with the fallback that still runs. The unit is
+ordered `After=network.target` only (`Wants=network-online.target`):
+`After=network-online.target` held Loki back ~4 minutes on this Wi-Fi-only Pi
+while `systemd-networkd-wait-online` waited for the unused ethernet port.
+
+```bash
+# Same steps the service runs, by hand
+sudo bash tools/provision_engines.sh          # apt + git + pip + preflight
+sudo bash tools/provision_engines.sh --force  # redo apt / git / pip anyway
+sudo bash tools/provision_engines.sh --no-apt # skip the apt step
+python3 tools/preflight.py                    # one line per engine + report
+python3 tools/preflight.py --json             # full JSON report on stdout
+python3 tools/preflight.py --quiet            # summary line only (systemd)
+python3 tools/preflight.py --strict           # exit 1 if anything is missing
+```
+
+What provisioning installs: `bettercap hcxdumptool hcxtools kismet wifite hashcat gpsd gpsd-clients aircrack-ng reaver pixiewps iw python3-pip git`
+via apt (`DEBIAN_FRONTEND=noninteractive`, already-installed packages skipped).
+Debian 13 (trixie) no longer packages `kismet`; when `apt-cache policy kismet`
+has no candidate, the script adds Kismet's own apt repo for the running release
+codename (`https://www.kismetwireless.net/repos/apt/release/<codename>`, key in
+`/usr/share/keyrings/kismet-archive-keyring.gpg`, list in
+`/etc/apt/sources.list.d/kismet.list`) and retries. wifite2 and airgeddon are
+cloned to `/opt/wifite2` and `/opt/airgeddon` and linked into
+`/usr/local/bin`, and `qrcode dpkt requests` go in via
+`pip install --user --break-system-packages` (plus into `/opt/loki/.venv` when
+it exists, since a venv does not see `--user` packages). Marauder is ESP32
+firmware on the Flipper devboard, so it is never apt-installed; preflight
+checks its serial port instead.
+
+`preflight.py` records every engine in the report (`ok`, `missing`,
+`unconfigured`, `firmware`, `disabled`) and checks the radios:
+
+| Check | What it proves | Status values |
+|-------|----------------|---------------|
+| `interface` | `[plugins.capture_engines] iface` is in monitor mode (`iw dev <iface> info`); `present` lists the interfaces that do exist | `ok`, `not-monitor`, `present`, `absent`, `unknown` |
+| `gpsd` | gpsd accepts connections on `127.0.0.1:2947` (`gpsd_host` / `gpsd_port` or `LOKI_GPSD_HOST` / `LOKI_GPSD_PORT`) | `ok`, `unreachable` |
+| `esp32` | `/dev/ttyUSB0` (or `[plugins.capture_engines.engines.marauder] port`) or another `/dev/ttyUSB*` / `/dev/ttyACM*` device exists | `ok`, `absent` |
+
+Every non-`ok` engine carries its `fallback` in the report — e.g. `hcxdumptool`
+missing still leaves bettercap capturing, `marauder` waiting is fine while the
+Wi-Fi engines run. A stamp in `~/.local/share/loki/provision.stamp` records the
+missing-tool set, so apt/git/pip only run again when the tool set changes,
+`--force` is passed, or — for a tool that could not be installed — after 60
+minutes. Put the capture interface in monitor mode with `start.sh` or:
+
+```bash
+sudo ip link set wlan1 down
+sudo iw dev wlan1 set type monitor
+sudo ip link set wlan1 up
+```
+
+### Verified on the Pi (Raspberry Pi 4, Debian 13 trixie, 2026-12-30)
+
+- First `sudo bash tools/provision_engines.sh` run: 255 s. apt installed
+  bettercap, wifite, hashcat, gpsd/gpspipe, aircrack-ng/airmon-ng, reaver and
+  pixiewps (hcxtools was already there); wifite2 and airgeddon cloned to
+  `/opt` and linked in `/usr/local/bin`; `qrcode`, `dpkt`, `requests`
+  pip-installed; preflight reported 9/13 engines ready. The next run hit the
+  fast path (0 s, "already provisioned") and only re-ran preflight; `--force`
+  re-ran apt, git pull and pip in 99 s.
+- Debian 13 has no `kismet` package: with the repo fallback the `--force` run
+  printed `added the Kismet apt repo for trixie`, installed Kismet 2026.10.R1
+  from `kismetwireless.net`, and the report went to 10/13 — the other three
+  are the two cloud helpers (`wpa_sec`, `onlinehashcrack` without an API key /
+  email) and `marauder` (no ESP32 on `/dev/ttyUSB0`).
+- `systemctl restart loki.service`: 0.8 s, both `ExecStartPre` lines
+  `status=0`, report rewritten at `/root/.local/share/loki/preflight.json`
+  (the service runs as root; by hand as `loki` it lands in
+  `/home/loki/.local/share/loki/`).
+- Real reboot: `ExecStartPre` ran at boot (provision 1 s, preflight <1 s, both
+  `status=0`), Loki was active ~2 s after boot and the web UI answered.
+- `python3 -m unittest tests.test_preflight` on the Pi: 26 tests pass.
+
 ## CLI commands
 
 Every command below runs from the repo root. `python3` = your Python 3.11+; on the Pi use `/opt/loki/.venv/bin/python3`.
@@ -209,12 +290,57 @@ A module loads when it defines a `Plugin` class. File names may contain hyphens 
 
 ## Screen compositor
 
-`loki_ui.LokiUI` owns the single display. Renderers are priority-ordered: cracked-AP card → dragon animation → capture engine panel → AI brain policy card. A theme backdrop draws underneath, and an RGBA renderer (the dragon, `[plugins.loki_animation] transparent = true`) is composited on top of it instead of replacing it.
+`loki_ui.LokiUI` owns the single display. The screen is a small page layer on top of a scene switch, so the display shows exactly what `config.toml` names and never swaps on its own unless `rotate_seconds > 0`.
 
-On top of whichever renderer wins:
-- **Plugin dock** (top-right, `[plugins.display] dock = true`): one chip per plugin — `AI L scan 64% r+0.12`, `CAP 0 run/13 | 9 missing`, `KRAWL online ...`, `THEME rick_and_morty`, and `PW SSID: pass` when a crack exists. Chips are measured against the real font, right-aligned past the midpoint, and stacked with a 2px gap, so they never overlap the dragon HUD (top-left) or each other. Plugin code calls `ui.set_chip(name, text, color)` / `ui.remove_chip(name)`.
-- **Panel rotation** (`[plugins.display] rotate_seconds = 10`): every N seconds the next renderer that returns a frame takes the full screen (dragon → capture engines panel → AI brain card, plus the cracked-AP card when there is a crack). `0` restores highest-priority-only. The dock stays visible on every panel.
-- **Status bar** (bottom 16px): `CAP 0 run/13 | 9 missing | crack ...`.
+### Scene (`[plugins.display] scene`)
+
+| Value | What the scene page draws |
+|-------|---------------------------|
+| `"theme"` (default) | Theme backdrop only — the dragon is hidden, so a stock config shows the theme alone. |
+| `"dragon"` | Dragon frame over black, no theme backdrop. |
+| `"both"` | Theme backdrop + transparent dragon frame on top. |
+| `"rotate"` | Cycles `theme` → `dragon` → `both` every `rotate_seconds` (stays on `theme` when `rotate_seconds = 0`). |
+
+The dragon only appears when `[plugins.loki_animation] enabled = true` (its renderer is registered) and the scene includes it. The cracked-AP card (`display-password`, priority ≥ 60) and one-shot dragon alerts (Krawl `scared`/`alert`) remain temporary interrupts on top of any page. A transparent RGBA renderer without a special name still composites over the backdrop.
+
+Switch the scene without a restart from the dashboard **Scene** picker: it posts `name` (one of `theme`, `dragon`, `both`, `rotate`; form or JSON `{"name": ...}`) to `/api/scene`, which calls `LokiUI.set_scene()` and answers `{"active": "<scene>"}` (400 for an unknown name). The live choice lasts until restart — `[plugins.display] scene` in `config.toml` is the value the compositor boots with.
+
+### Pages (`[plugins.display] pages`, `start_page`, `touch_swipe`)
+
+| Page | Contents |
+|------|----------|
+| `scene` | The scene chosen above (theme / dragon / both). |
+| `stats` | Capture engines (run / fb / opt / hw counts and one line per engine), cracks, AI brain, Krawl and the chips summary. |
+| `tools` | Every engine and plugin with its state `RUN` / `FB` / `OPT` / `HW`, a non-blank reason, and a one-step fix (`> command`) when not `RUN`. |
+
+Touchscreen input (same device as `dragon/touch.py`, `touch_device = "auto"`): **swipe left** = next page, **swipe right** = previous page, **tap** = next page (`touch_swipe = false` turns gestures off; `start_touch()` is called by `main.py`). Pages auto-advance every `rotate_seconds` only when `rotate_seconds > 0`; with `0` (default) the screen never swaps on its own. The chip dock stays visible on every page, and every plugin's info lives on at least one page, so no panel is hidden permanently.
+
+The tools page and chips never print `missing` or `unconfigured`: states map to `RUN`, `FB` (fallback / needs a fix step), `OPT` (works locally; one command enables cloud upload) and `HW` (hardware-only ESP32), and counts read e.g. `CAP 12 run 1 opt`.
+
+### Config keys and defaults (`[plugins.display]`)
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `scene` | `"theme"` | Scene page content: `theme`, `dragon`, `both`, or `rotate`. |
+| `rotate_seconds` | `0` | Seconds between automatic page/scene switches; `0` disables switching. |
+| `pages` | `["scene", "stats", "tools"]` | Pages reachable by swipe/tap/rotation (order matters). |
+| `start_page` | `"scene"` | Page shown first (`scene`, `stats`, `tools`, or index `0`–`2`). |
+| `touch_swipe` | `true` | Touch gestures switch pages (swipe left/right, tap advances). |
+| `touch_device` | `"auto"` | Touchscreen event device; `auto` scans `/dev/input` for XPT2046/ADS7846. |
+| `dock` | `true` | Top-right chip dock (one auto-stacked chip per plugin, never overlapping). |
+| `status_bar` | `true` | Bottom 16 px status line. |
+| `fps` | `10` | Compositor frame rate (0 = capped at 10). |
+| `width` / `height` | `480` / `320` | Compositor frame size. |
+| `window` | `true` | Tk preview window when no framebuffer is available. |
+| `framebuffer_path` | `"auto"` | Framebuffer device (or `auto`). |
+| `pixel_format` | `"RGB565"` | Panel pixel format for the framebuffer. |
+
+On top of the page:
+- **Plugin dock** (top-right, `[plugins.display] dock = true`): one chip per plugin — `AI L scan 64% r+0.12`, `CAP 12 run 1 opt`, `KRAWL online ...`, `THEME rick_and_morty`, and `PW SSID: pass` when a crack exists. Chips are measured against the real font, right-aligned past the midpoint, and stacked with a 2px gap, so they never overlap the dragon HUD (top-left) or each other. Plugin code calls `ui.set_chip(name, text, color)` / `ui.remove_chip(name)`.
+- **Page indicator** (bottom-left above the status bar): `1/3 scene`.
+- **Status bar** (bottom 16px): `CAP 5 run 4 fb 3 opt 1 hw | crack ...`.
+
+`/api/status["ui"]` carries `page`, `pages`, `scene`, `active_scene`, `active_renderer`, `start_page`, `touch_swipe`, `rotate_seconds`, `chips` and `status`. `ui.scene` is the configured scene (`rotate` stays `rotate`) while `ui.active_scene` is the frame being drawn right now (the current phase of `rotate`); `ui.active_renderer` is the renderer that owns the last frame (`themes`, `loki_animation`, `themes+loki_animation`, `stats`, `tools`, or an interrupt such as `display-password`). `main.py` publishes the same values as `shared_state["themes"]["scene"]`, `shared_state["themes"]["scenes"]` (plus `scene_options`), which `/api/stats` reports under `themes` and `scene` so the dashboard picker and `/api/status` always agree.
 
 When the dock is active the dragon skips its own top-right plugin box (`[plugins.loki_animation] plugin_overlay = true` pins it back on).
 
@@ -252,7 +378,7 @@ Config (`[plugins.themes]`): `enabled`, `active`, `rotate = 0` (seconds between 
 
 The dashboard shows a live mirror of Loki's screen (refreshed every ~0.7 s from `/screen.png`), the Theme dropdown, companion stats (stage, level, mood, hunger, water, XP bar), system stats (CPU temp, load, RAM), plugins, and logs. The mirror works headless: it is the same frame the TFT/framebuffer gets.
 
-`/api/status` returns `stage`, `level`, `xp`, `xp_next`, `mood`, `hunger`, `water`, `cpu_temp`, `cpu_load`, `ram`, `ram_pct`, `plugins`, plus `ai_brain`, `capture_engines`, `themes`, `krawl` and `ui` (`rendered`, `renderers`, `chips`, `active_renderer`, `status`) when those plugins are enabled. The dashboard refreshes every 2 s.
+`/api/status` returns `stage`, `level`, `xp`, `xp_next`, `mood`, `hunger`, `water`, `cpu_temp`, `cpu_load`, `ram`, `ram_pct`, `plugins`, plus `ai_brain`, `capture_engines`, `themes`, `krawl` and `ui` (`rendered`, `renderers`, `chips`, `active_renderer`, `status`, `page`, `pages`, `scene`, `active_scene`, `start_page`, `touch_swipe`, `rotate_seconds`) when those plugins are enabled. The dashboard refreshes every 2 s.
 
 Over USB, Loki uses the usual Pwnagotchi addresses: Loki `10.0.0.2`, computer `10.0.0.1`. Set `address = "10.0.0.2"` under `[ui.web]`, install the networkd profile, restart networking, give the computer's USB interface `10.0.0.1/24`, then open `http://10.0.0.2:8082`:
 

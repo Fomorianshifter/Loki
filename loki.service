@@ -1,16 +1,26 @@
 [Unit]
 Description=Loki Raspberry Pi Display Service
-After=network-online.target
+# Order after network.target only: network-online.target waits on eth0 and can
+# stall boot for minutes on a Wi-Fi-only Pi.
+After=network.target
 Wants=network-online.target
 
 [Service]
 Type=simple
 WorkingDirectory=/opt/loki
+# Provision missing capture engines and record every engine + radio status in
+# ~/.local/share/loki/preflight.json before Loki starts. Both steps are
+# idempotent, exit 0 even when a tool is absent (it is recorded with its
+# fallback), and the leading "-" keeps a failure from blocking boot.
+ExecStartPre=-/bin/bash /opt/loki/tools/provision_engines.sh --quiet
+ExecStartPre=-/usr/bin/python3 /opt/loki/tools/preflight.py --quiet
 ExecStart=/opt/loki/.venv/bin/python3 /opt/loki/main.py
 Restart=on-failure
 RestartSec=2
 StandardOutput=journal
 StandardError=journal
+# The first boot may apt-install the capture engines; later boots hit the fast path.
+TimeoutStartSec=600
 
 [Install]
 WantedBy=multi-user.target

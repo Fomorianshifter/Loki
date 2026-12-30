@@ -150,6 +150,30 @@ def publish_web_state(shared_state, plugins, log_buffer=None):
         shared_state["logs"] = log_buffer.snapshot()
 
 
+def publish_scene_state(shared_state, ui):
+    """Merge the compositor's scene and options into shared_state.
+
+    web_ui reads themes.scene / themes.scenes (and scene_options) for the
+    dashboard Scene picker and the /api/stats scene block, so the picker and
+    /api/status["ui"] report the same scene and the same option list.
+    """
+    state = getattr(ui, "state", None)
+    if not isinstance(state, dict):
+        return
+    options = getattr(ui, "scene_options", None)
+    if not isinstance(options, (list, tuple)):
+        options = []
+    themes_state = shared_state.get("themes")
+    merged = dict(themes_state) if isinstance(themes_state, dict) else {}
+    if "scene" in state:
+        merged["scene"] = state.get("scene")
+    if options:
+        merged["scenes"] = [str(item) for item in options]
+        shared_state["scene_options"] = list(merged["scenes"])
+    if merged:
+        shared_state["themes"] = merged
+
+
 def get_config_path():
     return Path(os.environ.get("LOKI_CONFIG_PATH", str(Path(__file__).with_name("config.toml"))))
 
@@ -563,6 +587,27 @@ def main():
         ui = None
     if web_ui is not None and ui is not None:
         web_ui.set_screen_source(ui)
+        set_scene = getattr(ui, "set_scene", None)
+        set_scene_switcher = getattr(web_ui, "set_scene_switcher", None)
+        if callable(set_scene) and callable(set_scene_switcher):
+            try:
+                set_scene_switcher(set_scene)
+            except Exception:
+                logger.exception("Failed to wire the scene switcher")
+    if ui is not None:
+        # The stats/tools pages read live plugin state straight from shared_state.
+        attach_state = getattr(ui, "set_shared_state", None)
+        if callable(attach_state):
+            try:
+                attach_state(shared_state)
+            except Exception:
+                logger.exception("Failed to attach shared state to UI")
+        start_touch = getattr(ui, "start_touch", None)
+        if callable(start_touch):
+            try:
+                start_touch()
+            except Exception:
+                logger.exception("Failed to start touch page reader")
     context = LokiContext(config, shared_state, display, ui)
 
     # Call on_start for each plugin (safe); plugins draw through the shared UI.
@@ -588,10 +633,12 @@ def main():
     try:
         logger.info("Entering main loop (60 FPS)")
         while True:
-            # Build shared_state from plugin instances that expose .state
-            shared_state.clear()
-            shared_state["system"] = _system_stats()
-            shared_state["plugins"] = [
+            # Build this frame's state in a local dict, then swap it into the
+            # shared dict in place (overwrite first, then drop stale keys) so
+            # /api/status and /api/stats never read a half-built frame state.
+            frame_state = {}
+            frame_state["system"] = _system_stats()
+            frame_state["plugins"] = [
                 {"name": name, "status": "active"} for name in plugins
             ]
             for name, plugin in plugins.items():
@@ -599,13 +646,13 @@ def main():
                 try:
                     st = getattr(plugin, "state", None)
                     if st is not None:
-                        shared_state[name] = st
+                        frame_state[name] = st
                 except Exception:
                     logger.debug("Reading state from plugin %s failed", name)
 
-            # Call on_tick for each plugin with shared_state
+            # Call on_tick for each plugin with this frame's state
             for name, plugin in plugins.items():
-                safe_call("on_tick", name, plugin, shared_state)
+                safe_call("on_tick", name, plugin, frame_state)
 
             if ui is not None:
                 # Render one composited frame (highest-priority renderer +
@@ -613,11 +660,15 @@ def main():
                 # web snapshot is published so /api/status includes it.
                 try:
                     ui.render()
-                    shared_state["ui"] = ui.state
+                    frame_state["ui"] = ui.state
                 except Exception:
                     logger.exception("Shared UI render failed")
+                publish_scene_state(frame_state, ui)
 
-            publish_web_state(shared_state, plugins, log_buffer)
+            publish_web_state(frame_state, plugins, log_buffer)
+            shared_state.update(frame_state)
+            for stale in [key for key in shared_state if key not in frame_state]:
+                del shared_state[stale]
 
             # Sleep a short while; keep this outside plugin calls
             time.sleep(MAIN_LOOP_SLEEP)

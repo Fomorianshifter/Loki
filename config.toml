@@ -178,6 +178,8 @@ blink_enabled = true
 enabled = true
 # RGBA dragon frame so the theme backdrop (plugins/themes.py) shows through.
 transparent = true
+# The dragon only appears on screen when [plugins.display] scene is "dragon",
+# "both", or "rotate" (default scene = "theme" hides it in favour of the theme).
 
 # Affects: loki_animation, display-password, ui.display (framebuffer and pixel format loki_animation renders to; ui.display sets the same ILI9486 480x320 panel)
 [plugins.display]
@@ -192,9 +194,24 @@ status_bar = true
 # Top-right info dock: one auto-stacked chip per plugin (AI brain, capture
 # engines, theme, Krawl, cracked password), measured so they never overlap.
 dock = true
-# Seconds each plugin panel (dragon, capture engines, AI brain) gets before
-# the next one takes a turn on full screen; 0 = highest priority only.
-rotate_seconds = 10
+# What the scene page draws: "theme" (default: theme backdrop only, no dragon),
+# "dragon" (dragon over black, no theme), "both" (theme + transparent dragon),
+# or "rotate" (cycles theme -> dragon -> both every rotate_seconds).
+# The dashboard Scene picker (POST /api/scene) switches it live; this value
+# is what the compositor boots with.
+scene = "theme"
+# Seconds between automatic switches (page rotation and the scene="rotate"
+# cycle); 0 = never switches on its own (only touch swipes/taps/alerts move it).
+rotate_seconds = 0
+# Pages reachable on the touchscreen: "scene", "stats" (engines + AI + Krawl +
+# chips summary), "tools" (every engine/plugin with RUN/FB/OPT/HW + reason).
+pages = ["scene", "stats", "tools"]
+# Page shown at start: "scene", "stats", "tools", or an index (0-2).
+start_page = "scene"
+# Touchscreen gestures: swipe left/right between pages, tap advances a page.
+touch_swipe = true
+# Touchscreen event device; "auto" scans /dev/input for the XPT2046/ADS7846.
+touch_device = "auto"
 
 [plugins.display-password]
 enabled = true

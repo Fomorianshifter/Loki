@@ -14,6 +14,15 @@
     const localList = document.getElementById('kmap-local-list');
     const credit = document.getElementById('kmap-credit');
 
+    // Same-origin API path without credentials from the address bar: fetch()
+    // rejects a relative URL when the page opened as http://user:pass@host/.
+    function apiUrl(path) {
+        if (window.LokiStats && typeof window.LokiStats.originPath === 'function') {
+            return window.LokiStats.originPath(path, window);
+        }
+        return window.location.protocol + '//' + window.location.host + path;
+    }
+
     const TILE_URL = 'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/';
     const PULSE_MS = 20000;
     const COLORS = { attacker: '#ff5c52', bad_crawler: '#f2a63b', local: '#60a5fa' };
@@ -408,7 +417,7 @@
     async function poll() {
         if (document.hidden) return;
         try {
-            const res = await fetch('/api/krawl/map', { cache: 'no-store' });
+            const res = await fetch(apiUrl('/api/krawl/map'), { cache: 'no-store' });
             if (!res.ok) return;
             apply(await res.json());
         } catch (err) {
@@ -418,7 +427,7 @@
 
     async function loadLand() {
         try {
-            const res = await fetch('/api/krawl/land');
+            const res = await fetch(apiUrl('/api/krawl/land'));
             if (!res.ok) return;
             const data = await res.json();
             land = data.rings.map(function (ring) {

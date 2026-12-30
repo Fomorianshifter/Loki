@@ -9,13 +9,22 @@ from typing import Any, BinaryIO
 
 try:
     from PIL import Image as PILImage
+    from PIL import ImageChops
 except ImportError:
     PILImage = None  # type: ignore
+    ImageChops = None  # type: ignore
 
 SYSFS_GRAPHICS = Path("/sys/class/graphics")
 FALLBACK_FRAMEBUFFERS = ("/dev/fb0", "/dev/fb1")
 _FB_DEVICE_RE = re.compile(r"^/dev/fb\d+$")
 _FORMAT_BPP = {"RGB565": 2, "RGB": 3, "BGR": 3, "BGRA": 4, "XRGB8888": 4, "RGBA": 4}
+
+# Per-channel lookup tables for the vectorised RGB565 packer.  A pixel is
+# (r5 << 11) | (g6 << 5) | b5, stored little-endian as [low, high] bytes.
+_RGB565_G_LOW = tuple(((v >> 2) & 0x07) << 5 for v in range(256))
+_RGB565_G_HIGH = tuple(v >> 5 for v in range(256))
+_RGB565_R_HIGH = tuple((v >> 3) << 3 for v in range(256))
+_RGB565_B_LOW = tuple(v >> 3 for v in range(256))
 
 
 def _is_auto_path(path: Any) -> bool:
@@ -342,18 +351,24 @@ class LokiDisplay:
 
     def _write_rgb565(self, image: Any) -> None:
         if self._is_image_like(image):
-            img_rgb = image.convert("RGB")
-            raw = img_rgb.tobytes()
-            pixels = bytearray(len(raw) // 3 * 2)
-            out = 0
-            for i in range(0, len(raw) - 2, 3):
-                r = raw[i]
-                g = raw[i + 1]
-                b = raw[i + 2]
-                val = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
-                pixels[out] = val & 0xFF
-                pixels[out + 1] = val >> 8
-                out += 2
+            source = image if getattr(image, "mode", "") == "RGB" else image.convert("RGB")
+            if ImageChops is not None and hasattr(source, "split"):
+                red, green, blue = source.split()
+                low = ImageChops.add(green.point(_RGB565_G_LOW), blue.point(_RGB565_B_LOW))
+                high = ImageChops.add(red.point(_RGB565_R_HIGH), green.point(_RGB565_G_HIGH))
+                pixels = PILImage.merge("LA", (low, high)).tobytes()
+            else:
+                raw = source.tobytes()
+                pixels = bytearray(len(raw) // 3 * 2)
+                out = 0
+                for i in range(0, len(raw) - 2, 3):
+                    r = raw[i]
+                    g = raw[i + 1]
+                    b = raw[i + 2]
+                    val = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
+                    pixels[out] = val & 0xFF
+                    pixels[out + 1] = val >> 8
+                    out += 2
         else:
             pixels = image
 
@@ -362,15 +377,21 @@ class LokiDisplay:
     def _write_bgra(self, image: Any) -> None:
         """Write 32-bit little-endian XRGB8888 pixels as B, G, R, 0xFF."""
         if self._is_image_like(image):
-            raw = image.convert("RGB").tobytes()
-            pixels = bytearray(len(raw) // 3 * 4)
-            out = 0
-            for i in range(0, len(raw) - 2, 3):
-                pixels[out] = raw[i + 2]
-                pixels[out + 1] = raw[i + 1]
-                pixels[out + 2] = raw[i]
-                pixels[out + 3] = 0xFF
-                out += 4
+            source = image if getattr(image, "mode", "") == "RGB" else image.convert("RGB")
+            if PILImage is not None and hasattr(source, "split"):
+                red, green, blue = source.split()
+                opaque = PILImage.new("L", source.size, 0xFF)
+                pixels = PILImage.merge("RGBA", (blue, green, red, opaque)).tobytes()
+            else:
+                raw = source.tobytes()
+                pixels = bytearray(len(raw) // 3 * 4)
+                out = 0
+                for i in range(0, len(raw) - 2, 3):
+                    pixels[out] = raw[i + 2]
+                    pixels[out + 1] = raw[i + 1]
+                    pixels[out + 2] = raw[i]
+                    pixels[out + 3] = 0xFF
+                    out += 4
         else:
             pixels = image
 
