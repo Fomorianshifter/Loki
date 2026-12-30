@@ -624,6 +624,8 @@ class ConfigWebUI:
             payload["ui"] = {
                 "rendered": ui.get("rendered", 0),
                 "renderers": ui.get("renderers", []),
+                "chips": ui.get("chips", {}),
+                "active_renderer": ui.get("active_renderer"),
                 "status": ui.get("status", ""),
             }
 

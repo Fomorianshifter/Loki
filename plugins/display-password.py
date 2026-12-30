@@ -545,6 +545,12 @@ class DisplayPassword(plugins.Plugin):
         else:  # two line layout - SSID (rssi) / password
             dp = "%s (%s)\n%s" % (ssid, rssi, pword) if rssi not in (None, "") else "%s\n%s" % (ssid, pword)
         self._ui.set('display-password', dp)
+        set_chip = getattr(self._ui, 'set_chip', None)
+        if callable(set_chip):
+            try:
+                set_chip('display-password', 'PW ' + dp.replace("\n", " "), color=(255, 210, 120))
+            except Exception:
+                logging.debug("display-password: chip update failed", exc_info=True)
         if self.text_elem is None:
             return
         try:
@@ -695,12 +701,15 @@ class DisplayPassword(plugins.Plugin):
         self._ui = ui
         try:
             height = int(getattr(ui, "height", 320))
-            position = (8, max(0, height - 40))
+            # Sits just above the 16px status bar, clear of the centered
+            # dragon caption; with the dock present the line becomes a chip.
+            position = (8, max(0, height - 30))
             self.text_elem = Text(color=BLACK, value="", position=position, font=fonts.Small)
             self.text_elem.state = True
             self.text_elem.event_handler = "display-password"
-            with ui._lock:
-                ui.add_element('display-password', self.text_elem)
+            if not callable(getattr(ui, "set_chip", None)):
+                with ui._lock:
+                    ui.add_element('display-password', self.text_elem)
             register = getattr(ui, "register_renderer", None)
             if callable(register):
                 register("display-password", self.render, priority=60)
@@ -732,6 +741,9 @@ class DisplayPassword(plugins.Plugin):
                     self._ui.remove_element('display-password')
                     if self.qr_code:
                         self._ui.remove_element('dp-qrcode')
+                remove_chip = getattr(self._ui, 'remove_chip', None)
+                if callable(remove_chip):
+                    remove_chip('display-password')
             except Exception:
                 logging.debug("display-password: UI cleanup failed", exc_info=True)
             self._ui = None
@@ -791,6 +803,9 @@ class DisplayPassword(plugins.Plugin):
             self._lastpass = None
             if self._ui:
                 self._ui.set('display-password', "")
+                set_chip = getattr(self._ui, 'set_chip', None)
+                if callable(set_chip):
+                    set_chip('display-password', "")
             return
         self.found = {str(i): e for i, e in enumerate(entries)}
         mode = self.options.get("mode", "cycle")

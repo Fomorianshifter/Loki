@@ -132,10 +132,12 @@ class A2CBrainPlugin(Plugin):
         self.max_steps_between_saves = max(1, _int("save_every_steps", 25))
 
         self.show_overlay = _bool("show_overlay", True)
-        self.overlay_position = (
-            _int("overlay_x", 6),
-            _int("overlay_y", 6),
-        )
+        # Explicit overlay_x/overlay_y only matter for the fallback Text
+        # element; otherwise the badge docks top-right via ui.set_chip().
+        if "overlay_x" in cfg or "overlay_y" in cfg:
+            self.overlay_position = (_int("overlay_x", 6), _int("overlay_y", 6))
+        else:
+            self.overlay_position = None
         self.show_panel = _bool("panel", True)
         self.render_priority = _int("render_priority", 4)
 
@@ -166,6 +168,7 @@ class A2CBrainPlugin(Plugin):
         self._prev_prev_action_name = "idle"
         self._ui = None
         self._overlay = None
+        self._chip_color = (120, 255, 170)
 
         self.state = {
             "enabled": self.enabled,
@@ -312,6 +315,12 @@ class A2CBrainPlugin(Plugin):
             if callable(remove_element):
                 try:
                     remove_element("ai_brain")
+                except Exception:
+                    pass
+            remove_chip = getattr(ui, "remove_chip", None)
+            if callable(remove_chip):
+                try:
+                    remove_chip("ai_brain")
                 except Exception:
                     pass
         self._overlay = None
@@ -615,16 +624,28 @@ class A2CBrainPlugin(Plugin):
     def _attach_overlay(self, ui):
         if not self.show_overlay:
             return
+        set_chip = getattr(ui, "set_chip", None)
+        if callable(set_chip):
+            try:
+                set_chip("ai_brain", self._overlay_text(), color=self._chip_color)
+                self._overlay = None
+                return
+            except Exception:
+                logger.debug("AI Brain chip attach failed", exc_info=True)
         add_element = getattr(ui, "add_element", None)
         if not callable(add_element):
             return
         try:
             from loki_ui import Text, fonts
 
+            position = self.overlay_position
+            if position is None:
+                width = int(getattr(ui, "width", 480) or 480)
+                position = (max(6, width - 158), 4)
             element = Text(
                 color=0,
                 value=self._overlay_text(),
-                position=self.overlay_position,
+                position=position,
                 font=fonts.Small,
             )
             add_element("ai_brain", element)
@@ -634,6 +655,14 @@ class A2CBrainPlugin(Plugin):
 
     def _update_overlay(self):
         text = self._overlay_text()
+        ui = self._ui
+        set_chip = getattr(ui, "set_chip", None) if ui is not None else None
+        if callable(set_chip):
+            try:
+                set_chip("ai_brain", text, color=self._chip_color)
+            except Exception:
+                logger.debug("AI Brain chip update failed", exc_info=True)
+            return
         element = self._overlay
         if element is not None:
             try:
@@ -670,7 +699,9 @@ class A2CBrainPlugin(Plugin):
                 fill=(120, 255, 170),
             )
             probs = state.get("action_probs") or {}
-            y = 28
+            # Start below the top-right chip dock so the % column never sits
+            # under the badges (dock ends around y=98 with six chips).
+            y = 100 if height >= 160 else 28
             bar_max = max(10, width - 150)
             for name in self.ACTIONS:
                 if y > height - 22:

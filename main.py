@@ -607,15 +607,17 @@ def main():
             for name, plugin in plugins.items():
                 safe_call("on_tick", name, plugin, shared_state)
 
-            publish_web_state(shared_state, plugins, log_buffer)
             if ui is not None:
                 # Render one composited frame (highest-priority renderer +
-                # widgets + status bar) into the shared display.
+                # widgets + status bar) into the shared display, before the
+                # web snapshot is published so /api/status includes it.
                 try:
                     ui.render()
                     shared_state["ui"] = ui.state
                 except Exception:
                     logger.exception("Shared UI render failed")
+
+            publish_web_state(shared_state, plugins, log_buffer)
 
             # Sleep a short while; keep this outside plugin calls
             time.sleep(MAIN_LOOP_SLEEP)

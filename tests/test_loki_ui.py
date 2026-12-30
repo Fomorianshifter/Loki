@@ -182,5 +182,105 @@ class LokiUITests(unittest.TestCase):
         self.assertEqual(ui.fps, 15)
 
 
+class LokiUIChipAndRotationTests(unittest.TestCase):
+    @staticmethod
+    def _black_ui(width=200, height=80, base=True, **display_cfg):
+        display = _FakeDisplay()
+        config = {"plugins": {"display": display_cfg}} if display_cfg else None
+        ui = LokiUI(display, config=config, width=width, height=height, fps=100)
+        if base:
+            ui.register_renderer(
+                "base", lambda w, h: Image.new("RGB", (w, h), (0, 0, 0)), priority=1
+            )
+        return display, ui
+
+    @staticmethod
+    def _pixels(frame, color):
+        width, height = frame.size
+        found = []
+        for y in range(height):
+            for x in range(width):
+                if frame.getpixel((x, y)) == color:
+                    found.append((x, y))
+        return found
+
+    def test_chips_stack_in_top_right_and_never_touch_each_other(self):
+        display, ui = self._black_ui()
+        ui.set_chip("first", "AAA", color=(255, 0, 0))
+        ui.set_chip("second", "BBBB", color=(0, 255, 0))
+        self.assertTrue(ui.render(now=1.0, force=True))
+        frame = display.frames[-1]
+
+        boxes = self._pixels(frame, (10, 16, 28))
+        self.assertTrue(boxes)
+        # Right-aligned column past the midpoint, so a top-left HUD is clear.
+        self.assertGreaterEqual(min(x for x, _ in boxes), frame.size[0] // 2 - 4)
+        self.assertLessEqual(max(x for x, _ in boxes), frame.size[0] - 4)
+        rows = sorted({y for _, y in boxes})
+        # Two 14px-tall chip boxes starting at y=4, separated by a 2px gap.
+        self.assertEqual(rows, list(range(4, 19)) + list(range(20, 35)))
+
+    def test_long_chip_text_is_truncated_to_the_right_half(self):
+        display, ui = self._black_ui()
+        ui.set_chip("long", "CAPTURE ENGINES 0/13 run 9 missing very long text", color=(255, 255, 0))
+        self.assertTrue(ui.render(now=1.0, force=True))
+        frame = display.frames[-1]
+        bg = self._pixels(frame, (10, 16, 28))
+        self.assertTrue(bg)
+        self.assertGreaterEqual(min(x for x, _ in bg), frame.size[0] // 2 - 4)
+        self.assertLessEqual(max(x for x, _ in bg), frame.size[0] - 4)
+
+    def test_empty_text_removes_chip_and_state_lists_chips(self):
+        display, ui = self._black_ui()
+        ui.set_chip("alpha", "one")
+        ui.set_chip("beta", "two")
+        self.assertEqual(ui.get_chip("alpha"), "one")
+        self.assertEqual(ui.state["chips"], {"alpha": "one", "beta": "two"})
+        ui.set_chip("alpha", "")
+        self.assertNotIn("alpha", ui.state["chips"])
+        ui.remove_chip("beta")
+        self.assertEqual(ui.state["chips"], {})
+        self.assertTrue(ui.render(now=1.0, force=True))
+        self.assertEqual(self._pixels(display.frames[-1], (10, 16, 28)), [])
+
+    def test_dock_can_be_disabled_from_display_config(self):
+        display, ui = self._black_ui(dock=False)
+        ui.set_chip("alpha", "one", color=(255, 0, 0))
+        self.assertTrue(ui.render(now=1.0, force=True))
+        self.assertEqual(self._pixels(display.frames[-1], (255, 0, 0)), [])
+        self.assertFalse(ui.state["dock"])
+
+    def test_rotate_seconds_cycles_renderers_and_off_by_default(self):
+        display, ui = self._black_ui(width=16, height=16, base=False, rotate_seconds=10)
+        ui.register_renderer("low", lambda w, h: Image.new("RGB", (w, h), (255, 0, 0)), priority=5)
+        ui.register_renderer("high", lambda w, h: Image.new("RGB", (w, h), (0, 0, 255)), priority=50)
+        self.assertEqual(ui.rotate_seconds, 10.0)
+
+        self.assertTrue(ui.render(now=0.0, force=True))
+        self.assertEqual(display.frames[-1].getpixel((0, 0)), (0, 0, 255))
+        self.assertEqual(ui.state["active_renderer"], "high")
+        self.assertTrue(ui.render(now=10.0, force=True))
+        self.assertEqual(display.frames[-1].getpixel((0, 0)), (255, 0, 0))
+        self.assertEqual(ui.state["active_renderer"], "low")
+        self.assertTrue(ui.render(now=20.0, force=True))
+        self.assertEqual(display.frames[-1].getpixel((0, 0)), (0, 0, 255))
+
+        static_display, static_ui = self._black_ui(width=16, height=16, base=False)
+        static_ui.register_renderer("low", lambda w, h: Image.new("RGB", (w, h), (255, 0, 0)), priority=5)
+        static_ui.register_renderer("high", lambda w, h: Image.new("RGB", (w, h), (0, 0, 255)), priority=50)
+        static_ui.render(now=0.0, force=True)
+        static_ui.render(now=25.0, force=True)
+        self.assertEqual(static_display.frames[-1].getpixel((0, 0)), (0, 0, 255))
+
+    def test_rotation_skips_renderers_that_return_none(self):
+        display, ui = self._black_ui(width=16, height=16, base=False, rotate_seconds=5)
+        ui.register_renderer("dragon", lambda w, h: Image.new("RGB", (w, h), (10, 0, 0)), priority=10)
+        ui.register_renderer("empty", lambda w, h: None, priority=50)
+        self.assertTrue(ui.render(now=0.0, force=True))
+        self.assertEqual(display.frames[-1].getpixel((0, 0)), (10, 0, 0))
+        self.assertTrue(ui.render(now=5.0, force=True))
+        self.assertEqual(display.frames[-1].getpixel((0, 0)), (10, 0, 0))
+
+
 if __name__ == "__main__":
     unittest.main()

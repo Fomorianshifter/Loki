@@ -1,5 +1,6 @@
 import random
 import tempfile
+import types
 import unittest
 from pathlib import Path
 
@@ -367,6 +368,66 @@ class DragonBlinkTests(unittest.TestCase):
             self.assertTrue(plugin._animator.blink_enabled)
         finally:
             plugin.on_stop()
+
+class DragonOverlayDockTests(unittest.TestCase):
+    def _plugin(self, **cfg):
+        from plugins.loki_animation import LokiAnimationPlugin
+
+        return LokiAnimationPlugin(
+            {
+                "plugin": {"enabled": True, **cfg},
+                "dragon": {"enabled": True, "persist": False},
+                "display": {"background": "digital_rain"},
+            }
+        )
+
+    def test_overlay_is_skipped_when_shared_dock_is_present(self):
+        names = []
+
+        class _DockUi:
+            def register_renderer(self, name, fn, priority=50):
+                names.append(name)
+
+            def unregister_renderer(self, name):
+                names.remove(name)
+
+            def set_chip(self, name, text, color=None):
+                pass
+
+        plugin = self._plugin()
+        plugin.on_start(types.SimpleNamespace(ui=_DockUi(), display=None))
+        try:
+            self.assertFalse(plugin._animator.plugin_overlay)
+            self.assertIn("loki_animation", names)
+        finally:
+            plugin.on_stop()
+
+    def test_overlay_stays_without_dock_or_when_pinned_in_config(self):
+        class _PlainUi:
+            def register_renderer(self, name, fn, priority=50):
+                pass
+
+            def unregister_renderer(self, name):
+                pass
+
+        plugin = self._plugin()
+        plugin.on_start(types.SimpleNamespace(ui=_PlainUi(), display=None))
+        try:
+            self.assertTrue(plugin._animator.plugin_overlay)
+        finally:
+            plugin.on_stop()
+
+        class _DockUi(_PlainUi):
+            def set_chip(self, name, text, color=None):
+                pass
+
+        plugin = self._plugin(plugin_overlay=True)
+        plugin.on_start(types.SimpleNamespace(ui=_DockUi(), display=None))
+        try:
+            self.assertTrue(plugin._animator.plugin_overlay)
+        finally:
+            plugin.on_stop()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -209,7 +209,14 @@ A module loads when it defines a `Plugin` class. File names may contain hyphens 
 
 ## Screen compositor
 
-`loki_ui.LokiUI` owns the single display. Renderers are priority-ordered: cracked-AP card → dragon animation → AI brain policy card → capture engine panel; the highest-priority renderer that returns a frame wins, and the bottom status bar (`CAP 0 run/13 | 9 missing | crack ...`) plus the AI badge draw on top. A theme backdrop draws underneath, and an RGBA renderer (the dragon, `[plugins.loki_animation] transparent = true`) is composited on top of it instead of replacing it. To see the full engine list on screen, set `[plugins.loki_animation] enabled = false` for a run.
+`loki_ui.LokiUI` owns the single display. Renderers are priority-ordered: cracked-AP card → dragon animation → capture engine panel → AI brain policy card. A theme backdrop draws underneath, and an RGBA renderer (the dragon, `[plugins.loki_animation] transparent = true`) is composited on top of it instead of replacing it.
+
+On top of whichever renderer wins:
+- **Plugin dock** (top-right, `[plugins.display] dock = true`): one chip per plugin — `AI L scan 64% r+0.12`, `CAP 0 run/13 | 9 missing`, `KRAWL online ...`, `THEME rick_and_morty`, and `PW SSID: pass` when a crack exists. Chips are measured against the real font, right-aligned past the midpoint, and stacked with a 2px gap, so they never overlap the dragon HUD (top-left) or each other. Plugin code calls `ui.set_chip(name, text, color)` / `ui.remove_chip(name)`.
+- **Panel rotation** (`[plugins.display] rotate_seconds = 10`): every N seconds the next renderer that returns a frame takes the full screen (dragon → capture engines panel → AI brain card, plus the cracked-AP card when there is a crack). `0` restores highest-priority-only. The dock stays visible on every panel.
+- **Status bar** (bottom 16px): `CAP 0 run/13 | 9 missing | crack ...`.
+
+When the dock is active the dragon skips its own top-right plugin box (`[plugins.loki_animation] plugin_overlay = true` pins it back on).
 
 ## Themes (environments)
 
@@ -245,7 +252,7 @@ Config (`[plugins.themes]`): `enabled`, `active`, `rotate = 0` (seconds between 
 
 The dashboard shows a live mirror of Loki's screen (refreshed every ~0.7 s from `/screen.png`), the Theme dropdown, companion stats (stage, level, mood, hunger, water, XP bar), system stats (CPU temp, load, RAM), plugins, and logs. The mirror works headless: it is the same frame the TFT/framebuffer gets.
 
-`/api/status` returns `stage`, `level`, `xp`, `xp_next`, `mood`, `hunger`, `water`, `cpu_temp`, `cpu_load`, `ram`, `ram_pct`, `plugins`, plus `ai_brain` and `capture_engines` when those plugins are enabled. The dashboard refreshes every 2 s.
+`/api/status` returns `stage`, `level`, `xp`, `xp_next`, `mood`, `hunger`, `water`, `cpu_temp`, `cpu_load`, `ram`, `ram_pct`, `plugins`, plus `ai_brain`, `capture_engines`, `themes`, `krawl` and `ui` (`rendered`, `renderers`, `chips`, `active_renderer`, `status`) when those plugins are enabled. The dashboard refreshes every 2 s.
 
 Over USB, Loki uses the usual Pwnagotchi addresses: Loki `10.0.0.2`, computer `10.0.0.1`. Set `address = "10.0.0.2"` under `[ui.web]`, install the networkd profile, restart networking, give the computer's USB interface `10.0.0.1/24`, then open `http://10.0.0.2:8082`:
 
@@ -288,7 +295,7 @@ python3 main.py
 
 It reads `shared_state["bettercap"]` (AP/client counts, errors, last HTTP status) when a Bettercap plugin is running and otherwise falls back to `shared_state["capture_engines"]["summary"]` (failed/error engine counts). It publishes `shared_state["ai_brain"]` — action, probabilities, confidence, reward, value, steps, source, observation deltas — exposed as `/api/status["ai_brain"]`.
 
-On screen: a one-line badge (`AI I scan 64% r+0.12`; `I` inference / `L` learning) via `show_overlay`, plus a policy-bar card renderer at `render_priority` (default 4, below the capture panel and dragon). Turn either off with `panel = false` / `show_overlay = false`.
+On screen: a top-right dock chip (`AI I scan 64% r+0.12`; `I` inference / `L` learning) via `show_overlay`, plus a policy-bar card renderer at `render_priority` (default 4, below the capture panel and dragon; its bars start at y=100 on 320px-tall screens so the % column clears the dock). Turn either off with `panel = false` / `show_overlay = false`.
 
 ## Capture engines
 

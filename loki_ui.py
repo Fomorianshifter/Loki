@@ -189,6 +189,16 @@ class LokiUI:
         self._seq = 0
         self._status = ""
         self._show_status = bool(display_cfg.get("status_bar", True))
+        # Top-right info dock: one auto-stacked chip per plugin, no overlap.
+        self._show_dock = bool(display_cfg.get("dock", True))
+        try:
+            configured_rotate = float(display_cfg.get("rotate_seconds", 0) or 0)
+        except (TypeError, ValueError):
+            configured_rotate = 0.0
+        self.rotate_seconds = configured_rotate if configured_rotate > 0 else 0.0
+        self._chips: dict[str, dict] = {}
+        self._chip_seq = 0
+        self.active_renderer: str | None = None
         self._last_render = float("-inf")
         self.render_count = 0
         self.last_error: str | None = None
@@ -229,6 +239,7 @@ class LokiUI:
         with self._lock:
             self._seq += 1
             self._renderers[name] = {
+                "name": name,
                 "fn": fn,
                 "priority": int(priority),
                 "seq": self._seq,
@@ -241,6 +252,35 @@ class LokiUI:
     def set_status(self, text: str) -> None:
         with self._lock:
             self._status = str(text or "")
+
+    def set_chip(self, name: str, text: Any, color: Any = None) -> None:
+        """Show or update one plugin badge in the top-right info dock.
+
+        Chips are packed in registration order so they never overlap: each
+        gets its own row, right-aligned, measured against the real font.
+        """
+        value = "" if text is None else str(text).strip()
+        with self._lock:
+            if not value:
+                self._chips.pop(name, None)
+                return
+            chip = self._chips.get(name)
+            if chip is None:
+                self._chip_seq += 1
+                chip = {"seq": self._chip_seq, "color": color}
+                self._chips[name] = chip
+            chip["text"] = value
+            if color is not None:
+                chip["color"] = color
+
+    def remove_chip(self, name: str) -> None:
+        with self._lock:
+            self._chips.pop(name, None)
+
+    def get_chip(self, name: str, default: Any = None) -> Any:
+        with self._lock:
+            chip = self._chips.get(name)
+            return chip["text"] if chip is not None else default
 
     def set_background(self, fn: Callable[[int, int], Any] | None) -> None:
         """Set (or clear) the backdrop drawn under the winning renderer.
@@ -280,7 +320,7 @@ class LokiUI:
                 return False
             self._last_render = now
             try:
-                frame = self._compose()
+                frame = self._compose(now)
             except Exception as exc:
                 self.last_error = f"{type(exc).__name__}: {exc}"
                 logger.exception("UI compose failed")
@@ -300,7 +340,7 @@ class LokiUI:
                 logger.exception("UI display draw failed")
                 return False
 
-    def _compose(self) -> Any:
+    def _compose(self, now: float | None = None) -> Any:
         if Image is None:
             return None
 
@@ -310,9 +350,20 @@ class LokiUI:
                 key=lambda item: (-item["priority"], item["seq"]),
             )
             elements = list(self._elements.items())
+            chips = (
+                [
+                    (name, dict(chip))
+                    for name, chip in sorted(
+                        self._chips.items(), key=lambda item: item[1]["seq"]
+                    )
+                ]
+                if self._show_dock
+                else []
+            )
             status = self._status
             show_status = self._show_status
             background = self._background
+            rotate = self.rotate_seconds
 
         frame = None
         if background is not None:
@@ -327,6 +378,7 @@ class LokiUI:
         if frame is None:
             frame = Image.new("RGB", (self.width, self.height), (0, 0, 0))
 
+        candidates = []
         for renderer in renderers:
             try:
                 image = renderer["fn"](self.width, self.height)
@@ -339,13 +391,21 @@ class LokiUI:
                 continue
             if image.size != (self.width, self.height):
                 image = image.resize((self.width, self.height))
+            candidates.append((renderer.get("name", ""), image))
+            if rotate <= 0:
+                break
+        self.active_renderer = None
+        if candidates:
+            index = 0
+            if rotate > 0 and now is not None and len(candidates) > 1:
+                index = int(now // rotate) % len(candidates)
+            self.active_renderer, image = candidates[index]
             if image.mode == "RGBA":
                 # Transparent renderer (e.g. the dragon frame): keep the
                 # scene behind it and composite on top.
                 frame.paste(image, (0, 0), image)
             else:
                 frame = image.convert("RGB")
-            break
         draw = ImageDraw.Draw(frame)
 
         for name, element in elements:
@@ -358,9 +418,73 @@ class LokiUI:
             except Exception:
                 logger.exception("UI element %s draw failed", name)
 
+        if chips:
+            self._draw_chips(draw, chips)
         if show_status and status:
             self._draw_status_bar(draw, status)
         return frame
+
+    @staticmethod
+    def _text_width(draw: Any, text: str, font: Any) -> int:
+        try:
+            return int(draw.textlength(text, font=font))
+        except Exception:
+            try:
+                box = fonts.Small.getbbox(text)
+                return int(box[2] - box[0])
+            except Exception:
+                return 6 * len(text)
+
+    def _fit_text(self, draw: Any, text: str, font: Any, max_px: int) -> str:
+        if self._text_width(draw, text, font) <= max_px:
+            return text
+        cut = text
+        while cut and self._text_width(draw, cut + "…", font) > max_px:
+            cut = cut[:-1]
+        return (cut + "…") if cut else "…"
+
+    def _draw_chips(self, draw: Any, chips: list) -> None:
+        """Right-aligned column of plugin badges in the top-right corner.
+
+        Starts past the horizontal midpoint so the dragon HUD (top-left) stays
+        untouched, and stops above the bottom caption/status bar.
+        """
+        if not chips or self.width < 160 or self.height < 60:
+            return
+        font = getattr(fonts.Small, "_font", None)
+        chip_h = 14
+        gap = 2
+        pad_x = 5
+        margin = 4
+        right = self.width - margin
+        bottom = self.height - (18 if (self._show_status and self._status) else 4)
+        max_w = max(48, self.width // 2 - margin)
+        y = margin
+        for _name, chip in chips:
+            if y + chip_h > bottom:
+                break
+            text = str(chip.get("text", ""))
+            if not text:
+                continue
+            text = self._fit_text(draw, text, font, max_w - 2 * pad_x)
+            tw = self._text_width(draw, text, font)
+            left = right - tw - 2 * pad_x
+            color = chip.get("color") or (210, 230, 250)
+            box = (left, y, right, y + chip_h)
+            try:
+                draw.rounded_rectangle(box, radius=3, fill=(10, 16, 28))
+            except Exception:
+                draw.rectangle(box, fill=(10, 16, 28))
+            try:
+                draw.text((left + pad_x, y + 1), text, font=font, fill=color)
+            except Exception:
+                draw.text(
+                    (left + pad_x, y + 1),
+                    text.encode("ascii", "replace").decode("ascii"),
+                    font=font,
+                    fill=color,
+                )
+            y += chip_h + gap
 
     def _draw_status_bar(self, draw: Any, text: str) -> None:
         bar_height = 16
@@ -397,6 +521,15 @@ class LokiUI:
                 "background": self._background is not None,
                 "elements": sorted(self._elements),
                 "values": {k: v for k, v in self._values.items()},
+                "chips": {
+                    name: chip["text"]
+                    for name, chip in sorted(
+                        self._chips.items(), key=lambda item: item[1]["seq"]
+                    )
+                },
+                "rotate_seconds": self.rotate_seconds,
+                "active_renderer": self.active_renderer,
+                "dock": self._show_dock,
                 "status": self._status,
                 "last_error": self.last_error,
                 "display_available": available,

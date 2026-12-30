@@ -423,6 +423,7 @@ class CapturePluginTests(unittest.TestCase):
             def __init__(self):
                 self.renderers = {}
                 self.status = ""
+                self.chips = {}
 
             def register_renderer(self, name, fn, priority=50):
                 self.renderers[name] = (fn, priority)
@@ -432,6 +433,15 @@ class CapturePluginTests(unittest.TestCase):
 
             def set_status(self, text):
                 self.status = text
+
+            def set_chip(self, name, text, color=None):
+                if str(text).strip():
+                    self.chips[name] = text
+                else:
+                    self.chips.pop(name, None)
+
+            def remove_chip(self, name):
+                self.chips.pop(name, None)
 
         class _FakeLoki:
             def __init__(self):
@@ -450,6 +460,7 @@ class CapturePluginTests(unittest.TestCase):
             state = plugin.state
             self.assertEqual(state["summary"]["total"], len(ENGINES))
             self.assertIn("CAP", loki.ui.status)
+            self.assertIn("CAP", loki.ui.chips.get("capture_engines", ""))
             self.assertEqual(fn(64, 48).size, (64, 48))
 
             plugin.on_tick({})
@@ -457,6 +468,7 @@ class CapturePluginTests(unittest.TestCase):
             plugin.on_stop()
             self.assertNotIn("capture_engines", loki.ui.renderers)
             self.assertEqual(loki.ui.status, "")
+            self.assertNotIn("capture_engines", loki.ui.chips)
             self.assertEqual(plugin.state["summary"]["running"], 0)
             self.assertEqual(plugin.state["engines"]["bettercap"]["status"], "missing")
 

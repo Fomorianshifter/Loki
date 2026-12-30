@@ -65,6 +65,8 @@ class ThemesPlugin(Plugin):
         self._ui = None
         self._frame = 0
         self._last_rotate = None
+        self._last_chip = None
+        self._chip_color = (170, 220, 255)
 
     # lifecycle
 
@@ -73,9 +75,11 @@ class ThemesPlugin(Plugin):
         if selected:
             self.active = selected
         ui = getattr(loki, "ui", None) if loki is not None else None
-        if ui is not None and callable(getattr(ui, "set_background", None)):
+        if ui is not None:
             self._ui = ui
-            ui.set_background(self.backdrop)
+            if callable(getattr(ui, "set_background", None)):
+                ui.set_background(self.backdrop)
+            self._update_chip()
         self._last_rotate = time.monotonic()
         logger.info("[Themes] active=%s available=%s", self.active, list(THEMES))
 
@@ -89,6 +93,7 @@ class ThemesPlugin(Plugin):
                 self._last_rotate = now
                 index = (THEMES.index(self.active) + 1) % len(THEMES)
                 self.active = THEMES[index]
+                self._update_chip()
 
     def on_stop(self) -> None:
         if self._ui is not None:
@@ -99,6 +104,25 @@ class ThemesPlugin(Plugin):
                     setter(None)
                 except Exception:
                     logger.debug("[Themes] clearing background failed", exc_info=True)
+            remove_chip = getattr(ui, "remove_chip", None)
+            if callable(remove_chip):
+                remove_chip("themes")
+        self._last_chip = None
+
+    def _update_chip(self) -> None:
+        """Show the active theme name in the top-right plugin dock."""
+        ui = self._ui
+        set_chip = getattr(ui, "set_chip", None) if ui is not None else None
+        if not callable(set_chip):
+            return
+        text = f"THEME {self.active}"
+        if text == self._last_chip:
+            return
+        self._last_chip = text
+        try:
+            set_chip("themes", text, color=self._chip_color)
+        except Exception:
+            logger.debug("[Themes] chip update failed", exc_info=True)
 
     # rendering
 
@@ -115,6 +139,7 @@ class ThemesPlugin(Plugin):
             return None
         self.active = canonical
         self._last_rotate = time.monotonic()
+        self._update_chip()
         if persist:
             save_selected(canonical, self.state_path)
         return canonical

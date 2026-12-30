@@ -4,6 +4,7 @@ import tempfile
 import threading
 import time
 import tomllib
+import types
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -281,6 +282,35 @@ class KrawlDetectionTests(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_on_tick_publishes_status_chip_online_and_offline(self):
+        class _FakeUI:
+            def __init__(self):
+                self.chips = {}
+
+            def set_chip(self, name, text, color=None):
+                if str(text).strip():
+                    self.chips[name] = text
+                else:
+                    self.chips.pop(name, None)
+
+            def remove_chip(self, name):
+                self.chips.pop(name, None)
+
+        plugin, _dragon = self.make_plugin()
+        ui = _FakeUI()
+        plugin.on_start(types.SimpleNamespace(ui=ui))
+        try:
+            self.assertEqual(ui.chips.get("krawl_honeypot"), "KRAWL offline")
+            plugin.process_sample(parse_prometheus(metrics_with(triggers=4, credentials=1)), now=100.0)
+            shared = {}
+            plugin.on_tick(shared)
+            self.assertEqual(ui.chips.get("krawl_honeypot"), "KRAWL online 4 hits 1 creds")
+            self.assertIn("krawl", shared)
+            plugin.on_stop()
+            self.assertNotIn("krawl_honeypot", ui.chips)
+        finally:
+            plugin._stop.set()
 
     def test_missing_dragon_does_not_crash(self):
         plugin = KrawlHoneypotPlugin({"dashboard_secret_path": "loki-krawl"})

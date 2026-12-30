@@ -13,9 +13,19 @@ from plugins.themes import ThemesPlugin
 class _FakeUI:
     def __init__(self):
         self.background = "unset"
+        self.chips = {}
 
     def set_background(self, fn):
         self.background = fn
+
+    def set_chip(self, name, text, color=None):
+        if str(text).strip():
+            self.chips[name] = text
+        else:
+            self.chips.pop(name, None)
+
+    def remove_chip(self, name):
+        self.chips.pop(name, None)
 
 
 class _FakeLoki:
@@ -82,8 +92,18 @@ class ThemesPluginTests(unittest.TestCase):
             self.assertTrue(callable(loki.ui.background))
             frame = loki.ui.background(64, 48)
             self.assertEqual(frame.size, (64, 48))
+            self.assertEqual(loki.ui.chips.get("themes"), "THEME cyber")
             plugin.on_stop()
             self.assertIsNone(loki.ui.background)
+            self.assertNotIn("themes", loki.ui.chips)
+
+    def test_chip_follows_live_switch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            plugin = self._plugin(directory)
+            loki = _FakeLoki()
+            plugin.on_start(loki)
+            plugin.switch("space")
+            self.assertEqual(loki.ui.chips.get("themes"), "THEME space")
 
     def test_saved_selection_overrides_config_active(self):
         with tempfile.TemporaryDirectory() as directory:

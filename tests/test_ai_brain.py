@@ -19,6 +19,7 @@ class _FakeUI:
         self.renderers = {}
         self.elements = {}
         self.values = {}
+        self.chips = {}
 
     def register_renderer(self, name, fn, priority=50):
         self.renderers[name] = (fn, priority)
@@ -34,6 +35,15 @@ class _FakeUI:
 
     def set(self, name, value):
         self.values[name] = value
+
+    def set_chip(self, name, text, color=None):
+        if str(text).strip():
+            self.chips[name] = text
+        else:
+            self.chips.pop(name, None)
+
+    def remove_chip(self, name):
+        self.chips.pop(name, None)
 
 
 class _FakeLoki:
@@ -297,12 +307,12 @@ class A2CBrainPluginTests(unittest.TestCase):
             self.assertIn("ai_brain", loki.ui.renderers)
             fn, priority = loki.ui.renderers["ai_brain"]
             self.assertEqual(priority, plugin.render_priority)
-            self.assertIn("ai_brain", loki.ui.elements)
-            overlay = loki.ui.elements["ai_brain"]
-            self.assertIn("AI I", overlay.value)
+            self.assertIn("ai_brain", loki.ui.chips)
+            self.assertNotIn("ai_brain", loki.ui.elements)
+            self.assertIn("AI I", loki.ui.chips["ai_brain"])
 
             plugin.on_tick({"bettercap": {"ap_count": 4, "client_count": 2}})
-            self.assertIn(plugin.state["current_action"], overlay.value)
+            self.assertIn(plugin.state["current_action"], loki.ui.chips["ai_brain"])
 
             image = fn(480, 320)
             self.assertEqual(image.size, (480, 320))
@@ -311,6 +321,40 @@ class A2CBrainPluginTests(unittest.TestCase):
 
             plugin.on_stop()
             self.assertNotIn("ai_brain", loki.ui.renderers)
+            self.assertNotIn("ai_brain", loki.ui.chips)
+
+    def test_fallback_text_element_is_docked_right_when_chip_api_missing(self):
+        class _PlainUI:
+            def __init__(self):
+                self.renderers = {}
+                self.elements = {}
+                self.width = 480
+
+            def register_renderer(self, name, fn, priority=50):
+                self.renderers[name] = (fn, priority)
+
+            def unregister_renderer(self, name):
+                self.renderers.pop(name, None)
+
+            def add_element(self, name, element):
+                self.elements[name] = element
+
+            def remove_element(self, name):
+                self.elements.pop(name, None)
+
+            def set(self, name, value):
+                pass
+
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(td)
+            loki = types.SimpleNamespace(ui=_PlainUI())
+            plugin.on_start(loki)
+            overlay = loki.ui.elements["ai_brain"]
+            self.assertGreaterEqual(overlay.position[0], 480 // 2)
+            self.assertLess(overlay.position[1], 10)
+            plugin.on_tick({"bettercap": {"ap_count": 4, "client_count": 2}})
+            self.assertIn(plugin.state["current_action"], overlay.value)
+            plugin.on_stop()
             self.assertNotIn("ai_brain", loki.ui.elements)
 
 

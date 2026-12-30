@@ -934,6 +934,9 @@ class CaptureEnginesPlugin(Plugin):
             set_status = getattr(self._ui, "set_status", None)
             if callable(set_status):
                 set_status("")
+            remove_chip = getattr(self._ui, "remove_chip", None)
+            if callable(remove_chip):
+                remove_chip("capture_engines")
 
     def _publish(self) -> None:
         if self.supervisor is None:
@@ -945,12 +948,19 @@ class CaptureEnginesPlugin(Plugin):
             return
         self._cached_state = snapshot
         if self._ui is not None:
+            line = self.supervisor.status_line()
             set_status = getattr(self._ui, "set_status", None)
             if callable(set_status):
                 try:
-                    set_status(self.supervisor.status_line())
+                    set_status(line)
                 except Exception:
                     logger.debug("Could not update UI status line", exc_info=True)
+            set_chip = getattr(self._ui, "set_chip", None)
+            if callable(set_chip):
+                try:
+                    set_chip("capture_engines", line, color=(255, 200, 90))
+                except Exception:
+                    logger.debug("Could not update capture chip", exc_info=True)
 
     def _render(self, width: int, height: int):
         if self.supervisor is None:

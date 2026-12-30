@@ -64,16 +64,21 @@ class DisplayPasswordPluginTests(unittest.TestCase):
             self.assertEqual(frame.size, (480, 320))
             # The card header band is drawn in green at the top of the screen.
             self.assertEqual(frame.getpixel((2, 2)), (18, 64, 46))
-            self.assertIn("display-password", ui.state["elements"])
+            # The one-line SSID:password text lives in the chip dock, not as
+            # a free-floating Text element that could overlap the captions.
+            self.assertNotIn("display-password", ui.state["elements"])
+            self.assertIn("PW Wu-Tang LAN: NutN2F*Wit", ui.state["chips"]["display-password"])
         finally:
             plugin.on_stop()
         self.assertNotIn("display-password", ui._renderers)
+        self.assertNotIn("display-password", ui.state["chips"])
 
     def test_empty_state_returns_none_so_background_plugin_shows(self):
         plugin, ui, loki = self._make({"demo": False})
         plugin.on_start(loki)
         try:
             self.assertIsNone(plugin.render(480, 320))
+            self.assertNotIn("display-password", ui.state["chips"])
             # Dragon-like base renderer stays visible when no password yet.
             ui.register_renderer(
                 "base", lambda w, h: Image.new("RGB", (w, h), (0, 0, 0)), priority=10
@@ -103,6 +108,7 @@ class DisplayPasswordPluginTests(unittest.TestCase):
             self.assertIsNotNone(plugin._lastpass)
             self.assertEqual(plugin._lastpass["ssid"], "CafeNet")
             self.assertEqual(ui.get("display-password"), "CafeNet: latte")
+            self.assertEqual(ui.state["chips"].get("display-password"), "PW CafeNet: latte")
             self.assertTrue(ui.render(now=1.0, force=True))
             frame = ui.display.frames[-1]
             self.assertEqual(frame.getpixel((2, 2)), (18, 64, 46))

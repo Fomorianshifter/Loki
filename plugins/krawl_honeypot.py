@@ -230,6 +230,9 @@ class KrawlHoneypotPlugin(Plugin):
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._dragon = None
+        self._ui = None
+        self._last_chip = None
+        self._chip_color = (255, 150, 140)
         self._baseline: dict | None = None
         self._last_alert_at: float | None = None
         self._alert_until = 0.0
@@ -294,6 +297,8 @@ class KrawlHoneypotPlugin(Plugin):
             return
         if not self.settings["dashboard_secret_path"] and not self.settings["url"].rstrip("/").endswith("/metrics"):
             logger.warning("[Krawl] dashboard_secret_path is empty; metrics URL is %s", self.metrics_url)
+        self._ui = getattr(loki, "ui", None) if loki is not None else None
+        self._update_chip()
         self._stop.clear()
         self._thread = threading.Thread(
             target=self._poll_loop,
@@ -308,10 +313,51 @@ class KrawlHoneypotPlugin(Plugin):
         )
 
     def on_tick(self, shared_state) -> None:
-        if isinstance(shared_state, dict):
-            shared_state["krawl"] = self.state
+        if not isinstance(shared_state, dict):
+            return
+        snapshot = self.state
+        shared_state["krawl"] = snapshot
+        self._update_chip(snapshot)
+
+    def _chip_text(self, snapshot: dict) -> str:
+        if not snapshot.get("enabled", True):
+            return ""
+        if not snapshot.get("online"):
+            return "KRAWL offline"
+        hits = int(snapshot.get("honeypot_triggers", 0) or 0)
+        creds = int(snapshot.get("credentials_captured", 0) or 0)
+        return f"KRAWL online {hits} hits {creds} creds"
+
+    def _update_chip(self, snapshot: dict | None = None) -> None:
+        """Show Krawl online/offline state in the top-right plugin dock."""
+        ui = self._ui
+        if ui is None:
+            return
+        set_chip = getattr(ui, "set_chip", None)
+        if not callable(set_chip):
+            return
+        text = self._chip_text(snapshot if isinstance(snapshot, dict) else self.state)
+        if text == self._last_chip:
+            return
+        self._last_chip = text
+        try:
+            if text:
+                set_chip("krawl_honeypot", text, color=self._chip_color)
+            else:
+                remove_chip = getattr(ui, "remove_chip", None)
+                if callable(remove_chip):
+                    remove_chip("krawl_honeypot")
+        except Exception:
+            logger.debug("[Krawl] chip update failed", exc_info=True)
 
     def on_stop(self) -> None:
+        remove_chip = getattr(self._ui, "remove_chip", None) if self._ui is not None else None
+        if callable(remove_chip):
+            try:
+                remove_chip("krawl_honeypot")
+            except Exception:
+                pass
+        self._last_chip = None
         self._stop.set()
         thread = self._thread
         if thread and thread.is_alive():

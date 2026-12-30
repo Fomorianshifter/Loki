@@ -189,6 +189,12 @@ framebuffer_path = "auto"
 window = true
 # One status line along the bottom of the shared Loki screen.
 status_bar = true
+# Top-right info dock: one auto-stacked chip per plugin (AI brain, capture
+# engines, theme, Krawl, cracked password), measured so they never overlap.
+dock = true
+# Seconds each plugin panel (dragon, capture engines, AI brain) gets before
+# the next one takes a turn on full screen; 0 = highest priority only.
+rotate_seconds = 10
 
 [plugins.display-password]
 enabled = true
@@ -244,8 +250,6 @@ temperature = 1.0
 entropy_beta = 0.01
 epsilon = 0.0
 show_overlay = true
-overlay_x = 6
-overlay_y = 6
 panel = true
 render_priority = 4
 

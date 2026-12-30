@@ -60,6 +60,8 @@ def _resolve_dragon_config(config) -> dict:
         animation_cfg["style"] = plugin_cfg["style"]
     if "transparent" in plugin_cfg:
         animation_cfg["transparent"] = bool(plugin_cfg["transparent"])
+    if "plugin_overlay" in plugin_cfg:
+        animation_cfg["plugin_overlay"] = bool(plugin_cfg["plugin_overlay"])
     if "speed" in plugin_cfg:
         try:
             speed = float(plugin_cfg["speed"])
@@ -180,7 +182,14 @@ class LokiAnimationPlugin(Plugin):
             self._state = self._store.load(self._dragon_cfg)
 
             anim_cfg = dict(dragon_raw.get("animation", {}) or {})
+            plugin_section = self.config.get("plugin") if isinstance(self.config, dict) else None
             display_section = self.config.get("display") if isinstance(self.config, dict) else None
+            # Did the config pin the dragon's own top-right plugin box?
+            overlay_pinned = (
+                "plugin_overlay" in anim_cfg
+                or (isinstance(plugin_section, dict) and "plugin_overlay" in plugin_section)
+                or (isinstance(display_section, dict) and "plugin_overlay" in display_section)
+            )
             if isinstance(display_section, dict) and "background" in display_section:
                 anim_cfg["background"] = display_section.get("background")
             if isinstance(display_section, dict) and "time_based_background" in display_section:
@@ -203,6 +212,10 @@ class LokiAnimationPlugin(Plugin):
                 # compositor instead of opening a second display window.
                 self._ui = ui
                 self._display = getattr(loki, "display", None) or getattr(ui, "display", None)
+                if not overlay_pinned and callable(getattr(ui, "set_chip", None)):
+                    # The shared info dock already lists every plugin, so skip
+                    # the dragon's own top-right box instead of overlapping it.
+                    self._animator.plugin_overlay = False
                 ui.register_renderer("loki_animation", self._ui_frame, priority=10)
             else:
                 self._display = _get_display(anim_cfg, display_cfg)
