@@ -6,6 +6,31 @@
 # the pwnagotchi memtemp.py plugin by https://github.com/xenDE
 #
 # Modified by Sniffleupagus
+#
+###############################################################
+try:
+    from pwnagotchi.ui.components import Text, Widget
+    from pwnagotchi.ui.view import BLACK
+    import pwnagotchi.ui.fonts as fonts
+    import pwnagotchi.plugins as plugins
+except Exception:
+    # Loki's own UI shims: lets the plugin load and draw without pwnagotchi.
+    from loki_ui import Text, Widget, BLACK, fonts
+    import types as _types
+
+    class _LokiPluginBase:
+        def __init__(self, config=None):
+            self.options = config if isinstance(config, dict) else {}
+
+    plugins = _types.SimpleNamespace(Plugin=_LokiPluginBase)
+
+from PIL import Image, ImageDraw, ImageFont
+
+try:
+    import RPi.GPIO as GPIO
+except Exception:  # not a Raspberry Pi (e.g. Windows dev machine)
+    GPIO = None
+
 from pwnagotchi.ui.components import Text, Widget
 from PIL import Image, ImageDraw, ImageFont
 from pwnagotchi.ui.view import BLACK
@@ -18,10 +43,23 @@ import glob
 import random
 import time
 import re
+import socket
+from datetime import datetime, date
+from urllib.parse import urlparse, unquote
 from datetime import datetime
 from dateutil.parser import isoparse
 
-from flask import redirect
+try:
+    from dateutil.parser import isoparse
+except Exception:
+    def isoparse(text):
+        return datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+
+try:
+    from flask import redirect
+except Exception:
+    def redirect(location=None):
+        return location or "OK"
 
 try:
     import dpkt
@@ -57,6 +95,23 @@ def ok204_or_redirect(request):
     except Exception as e:
         logging.exception("UA: %s, error: %s" % (repr(ua), e))
         return e,204
+
+def _truetype(name, size):
+    """Load a font by name with a Pillow-default fallback on minimal images."""
+    size = max(6, int(size))
+    try:
+        return ImageFont.truetype(name, size)
+    except Exception:
+        for fallback in ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "arial.ttf"):
+            try:
+                return ImageFont.truetype(fallback, size)
+            except Exception:
+                continue
+        try:
+            return ImageFont.load_default(size=size)
+        except Exception:
+            return ImageFont.load_default()
+
 
 class WifiQR(Widget):
     def __init__(self, ssid, passwd, mac, rssi, color = 0, version=6, box_size=3, border=4, demo=False):
@@ -131,9 +186,9 @@ class WifiQR(Widget):
                     logging.debug("QR Created: %s" % repr(img))
                     b = qimg.getbbox()
 
-                    f = ImageFont.truetype("DejaVuSans-Bold", int((b[3]-b[1])/7))
-                    f2 = ImageFont.truetype("DejaVuSerif-Bold",int((b[3]-b[1])/11))
-                    f3 = ImageFont.truetype("DejaVuSans", int((b[3]-b[1])/10))
+                    f = _truetype("DejaVuSans-Bold", int((b[3]-b[1])/7))
+                    f2 = _truetype("DejaVuSerif-Bold",int((b[3]-b[1])/11))
+                    f3 = _truetype("DejaVuSans", int((b[3]-b[1])/10))
 
                     x = b[2]+self.box_size
                     y = b[1]+self.border*self.box_size
@@ -172,9 +227,9 @@ class WifiQR(Widget):
                     logging.debug("No QRCode")
                     x = self.border*2
                     y = self.border*2
-                    f = ImageFont.truetype("DejaVuSans-Bold", int(h/8))
-                    f2 = ImageFont.truetype("DejaVuSerif-Bold", int(h/12))
-                    f3 = ImageFont.truetype("DejaVuSans", int(14))
+                    f = _truetype("DejaVuSans-Bold", int(h/8))
+                    f2 = _truetype("DejaVuSerif-Bold", int(h/12))
+                    f3 = _truetype("DejaVuSans", int(14))
 
                     for head, body in [["SSID", self.ssid], ["PASSWORD", self.passwd]]:
                         d.text((x,y), head, (192,192,192), font=f2)
@@ -312,8 +367,20 @@ class DisplayPassword(plugins.Plugin):
                     logging.info("From %s %s. Total %s" % (fname, len(lines), len(self.cracked.values())))
                 self.potfile_mtimes[fname] = mtime
 
-    def __init__(self):
+    def __init__(self, config=None):
+        try:
+            super().__init__(config)
+        except TypeError:
+            try:
+                super().__init__()
+            except Exception:
+                pass
+        if not hasattr(self, "options") or not isinstance(self.options, dict):
+            self.options = dict(config or {})
         self._ui = None
+        self._loki = None
+        self._last_scan = 0.0
+        self._loki_state = {}
         self.cracked = {}
         self.found = {}
         self._lastpass = None
@@ -336,7 +403,7 @@ class DisplayPassword(plugins.Plugin):
         logging.debug("display-password loaded: %s" % self.options)
 
         self.gpio = self.options.get("gpio", None)
-        if self.gpio:
+        if self.gpio and GPIO is not None:
             try:
                 GPIO.setmode(GPIO.BCM)
                 GPIO.setup(self.gpio, GPIO.IN, GPIO.PUD_UP)
@@ -380,7 +447,8 @@ class DisplayPassword(plugins.Plugin):
           logging.exception(e)
 
     def on_config_changed(self, config):
-        self.shakedir = config["bettercap"].get("handshakes", '/root/handshakes')
+        bettercap_cfg = (config or {}).get("bettercap", {}) if isinstance(config, dict) else {}
+        self.shakedir = bettercap_cfg.get("handshakes", self.shakedir)
         for p in glob.glob(os.path.join(self.shakedir, '*potfile*')):
             self.readPotfile(p)
 
@@ -423,10 +491,13 @@ class DisplayPassword(plugins.Plugin):
             ui.update(force=True)
         except Exception as e:
             logging.error(e)
-        if self.gpio:
+        if self.gpio and GPIO is not None:
             logging.info("Cleaning GPIO")
-            GPIO.remove_event_detect(self.gpio)
-            GPIO.cleanup(self.gpio)
+            try:
+                GPIO.remove_event_detect(self.gpio)
+                GPIO.cleanup(self.gpio)
+            except Exception:
+                logging.debug("GPIO cleanup failed", exc_info=True)
 
     # update from list of visible APs, and pick from the file one that matchs
     def on_unfiltered_ap_list(self, agent, access_points):
@@ -470,18 +541,26 @@ class DisplayPassword(plugins.Plugin):
             return
         if self.options.get('oneline', True):
             # one line layout - SSID: password (rssi)
-            dp =  "%s: %s (%s)" % (ssid, pword, rssi)
-            self._ui.set('display-password', dp)
-            self.bbox = self.text_elem.font.getbbox(dp)
-        else:  # two line layout - SSID (rssi)
-            #                      password
-            dp = "%s (%s)\n%s" % (ssid, rssi, pword)
-            self._ui.set('display-password', dp)
-            parts = dp.split('\n')
-            bbox1 = self.text_elem.font.getbbox(parts[0])
-            bbox2 = self.text_elem.font.getbbox(parts[1])
-            self.bbox = (min(bbox1[0], bbox2[0]), min(bbox1[1], bbox2[1]),
-                         max(bbox1[2], bbox2[2]), (bbox1[1] + (bbox2[3] - bbox2[1]) + (bbox1[3] - bbox1[1])))
+            dp = "%s: %s" % (ssid, pword)
+            if rssi not in (None, ""):
+                dp += " (%s)" % rssi
+        else:  # two line layout - SSID (rssi) / password
+            dp = "%s (%s)\n%s" % (ssid, rssi, pword) if rssi not in (None, "") else "%s\n%s" % (ssid, pword)
+        self._ui.set('display-password', dp)
+        if self.text_elem is None:
+            return
+        try:
+            font = self.text_elem.font
+            if self.options.get('oneline', True):
+                self.bbox = font.getbbox(dp)
+            else:
+                parts = dp.split('\n')
+                bbox1 = font.getbbox(parts[0])
+                bbox2 = font.getbbox(parts[1])
+                self.bbox = (min(bbox1[0], bbox2[0]), min(bbox1[1], bbox2[1]),
+                             max(bbox1[2], bbox2[2]), (bbox1[1] + (bbox2[3] - bbox2[1]) + (bbox1[3] - bbox1[1])))
+        except Exception:
+            self.bbox = None
 
     def on_bcap_wifi_ap_new(self, agent, event):
         try:
@@ -596,3 +675,197 @@ class DisplayPassword(plugins.Plugin):
         except Exception as e:
             logging.exception(e)
             return "<html><body>Error! %s</body></html>" % (e)
+
+    # Loki lifecycle: the same plugin now runs on Loki's shared screen
+
+    def _find_shakedir(self):
+        configured = self.options.get("shakedir")
+        if configured:
+            return os.path.expanduser(configured)
+        for candidate in ("/root/handshakes", "/home/pi/handshakes", "/boot/handshakes"):
+            if os.path.exists(candidate):
+                return candidate
+        return "/root/handshakes"
+
+    def on_start(self, loki):
+        """Bind the plugin to Loki's shared screen and register its renderer."""
+        self._loki = loki
+        self.shakedir = self._find_shakedir()
+        ui = getattr(loki, "ui", None) if loki is not None else None
+        if ui is None:
+            return
+        self._ui = ui
+        try:
+            height = int(getattr(ui, "height", 320))
+            position = (8, max(0, height - 40))
+            self.text_elem = Text(color=BLACK, value="", position=position, font=fonts.Small)
+            self.text_elem.state = True
+            self.text_elem.event_handler = "display-password"
+            with ui._lock:
+                ui.add_element('display-password', self.text_elem)
+            register = getattr(ui, "register_renderer", None)
+            if callable(register):
+                register("display-password", self.render, priority=60)
+            self.refresh(force=True)
+        except Exception:
+            logging.exception("display-password: Loki on_start failed")
+
+    def on_tick(self, shared_state):
+        """Pull newest cracks from the capture engines and cycle the display."""
+        self._loki_state = shared_state if isinstance(shared_state, dict) else {}
+        if self._ui is None:
+            return
+        now = time.time()
+        if now - self._last_scan < 2.0 and not self.options.get("demo", False):
+            return
+        self._last_scan = now
+        try:
+            self.refresh()
+        except Exception:
+            logging.exception("display-password: refresh failed")
+
+    def on_stop(self):
+        if self._ui is not None:
+            unregister = getattr(self._ui, "unregister_renderer", None)
+            if callable(unregister):
+                unregister("display-password")
+            try:
+                with self._ui._lock:
+                    self._ui.remove_element('display-password')
+                    if self.qr_code:
+                        self._ui.remove_element('dp-qrcode')
+            except Exception:
+                logging.debug("display-password: UI cleanup failed", exc_info=True)
+            self._ui = None
+        if self.gpio and GPIO is not None:
+            try:
+                GPIO.cleanup(self.gpio)
+            except Exception:
+                logging.debug("GPIO cleanup failed", exc_info=True)
+
+    def _cracks_from_state(self):
+        capture = self._loki_state.get("capture_engines") if isinstance(self._loki_state, dict) else None
+        if isinstance(capture, dict):
+            cracks = capture.get("cracks")
+            if isinstance(cracks, list):
+                return [c for c in cracks if isinstance(c, dict) and c.get("ssid")]
+        return []
+
+    def refresh(self, force=False):
+        """Reload potfiles + capture-engine cracks and pick what to show."""
+        now = time.time()
+        if self.options.get("demo", False):
+            entry = {
+                'ssid': "Wu-Tang LAN",
+                'passwd': "NutN2F*Wit",
+                'rssi': "69",
+                'mac': "1:2:3:4:5:6",
+                'service': "demo",
+            }
+            self.found = {"demo": entry}
+            self._lastpass = entry
+            self.update_pass_display(entry['ssid'], entry['passwd'], entry['rssi'], entry['mac'])
+            return
+        for path in glob.glob(os.path.join(self.shakedir, '*potfile*')):
+            try:
+                self.readPotfile(path)
+            except Exception:
+                logging.debug("display-password: could not read %s", path, exc_info=True)
+        entries = []
+        for crack in self._cracks_from_state():
+            ssid = str(crack.get("ssid", "")).strip()
+            passwd = str(crack.get("passwd", "")).strip()
+            if not ssid:
+                continue
+            mac = str(crack.get("mac", "")) or ssid
+            if mac in self.cracked:
+                info = dict(self.cracked[mac])
+                info.setdefault('rssi', crack.get('rssi', ''))
+                entries.append(info)
+            else:
+                entries.append({'ssid': ssid, 'passwd': passwd, 'rssi': crack.get('rssi', ''),
+                                'mac': mac, 'service': crack.get('source', '')})
+        for info in self.cracked.values():
+            if isinstance(info, dict) and info.get('ssid') and info not in entries:
+                entries.append(info)
+        if not entries:
+            self.found = {}
+            self._lastpass = None
+            if self._ui:
+                self._ui.set('display-password', "")
+            return
+        self.found = {str(i): e for i, e in enumerate(entries)}
+        mode = self.options.get("mode", "cycle")
+        if force or self._lastpass is None or now > self._next_change_time:
+            if mode == "random":
+                self._lastpass = random.choice(entries)
+            else:
+                self._lastidx = (self._lastidx + 1) % len(entries)
+                self._lastpass = entries[self._lastidx]
+            self._next_change_time = now + self.options.get("update_interval", 8)
+        entry = self._lastpass
+        self.update_pass_display(entry['ssid'], entry['passwd'], entry.get('rssi', ''), entry.get('mac', ''))
+
+    def _load_font(self, size):
+        for name in ("DejaVuSans-Bold.ttf", "DejaVuSans-Bold", "arialbd.ttf"):
+            try:
+                return ImageFont.truetype(name, size)
+            except Exception:
+                continue
+        try:
+            return ImageFont.load_default(size=size)
+        except Exception:
+            return ImageFont.load_default()
+
+    def render(self, width, height):
+        """Compose the cracked-password card for LokiUI (returns None if empty)."""
+        if not self.options.get("demo", False) and self._lastpass is None:
+            return None
+        entry = self._lastpass
+        if not entry:
+            return None
+        try:
+            img = Image.new("RGB", (width, height), (10, 14, 26))
+            draw = ImageDraw.Draw(img)
+            draw.rectangle((0, 0, width, 26), fill=(18, 64, 46))
+            draw.text((10, 6), "CRACKED ACCESS POINT", font=self._load_font(14), fill=(120, 255, 170))
+            ssid = str(entry.get('ssid', ''))
+            passwd = str(entry.get('passwd', ''))
+            rssi = str(entry.get('rssi', ''))
+            service = str(entry.get('service', ''))
+            qr_size = 0
+            if qrcode:
+                qr_size = max(64, min(height - 64, width // 3))
+                try:
+                    qr = qrcode.QRCode(
+                        version=None,
+                        error_correction=qrcode.constants.ERROR_CORRECT_L,
+                        box_size=2,
+                        border=2,
+                    )
+                    qr.add_data("WIFI:T:WPA;S:%s;P:%s;;" % (ssid, passwd))
+                    qr.make(fit=True)
+                    qimg = qr.make_image(fill_color="black", back_color="white").convert("RGB")
+                    qimg = qimg.resize((qr_size, qr_size))
+                    img.paste(qimg, (width - qr_size - 12, 40))
+                except Exception:
+                    qr_size = 0
+                    logging.debug("display-password: QR render failed", exc_info=True)
+            text_width = width - qr_size - 36
+            draw.text((12, 44), "SSID", font=self._load_font(12), fill=(150, 160, 180))
+            draw.text((12, 62), ssid[:28], font=self._load_font(max(16, min(28, text_width // max(1, len(ssid)) + 10))), fill=(255, 255, 255))
+            draw.text((12, 110), "PASSWORD", font=self._load_font(12), fill=(150, 160, 180))
+            draw.text((12, 128), passwd[:28], font=self._load_font(max(16, min(28, text_width // max(1, len(passwd)) + 10))), fill=(255, 220, 110))
+            meta = "RSSI %s" % rssi if rssi else ""
+            if service and service != "demo":
+                meta = (meta + "  SRC %s" % service).strip()
+            if meta:
+                draw.text((12, 172), meta, font=self._load_font(12), fill=(170, 190, 210))
+            return img
+        except Exception:
+            logging.exception("display-password: render failed")
+            return None
+
+
+# The main plugin loader expects the name `Plugin`
+Plugin = DisplayPassword  # type: ignore[misc]

@@ -144,22 +144,47 @@ class DisplayFallback:
     def close(self):
         pass
 
+def _display_config(config):
+    """Merge the display sections of the config into one flat dict."""
+    merged = {}
+    if not isinstance(config, dict):
+        return merged
+    ui = config.get("ui")
+    plugins_section = config.get("plugins")
+    for section in (
+        config.get("display"),
+        ui.get("display") if isinstance(ui, dict) else None,
+        plugins_section.get("display") if isinstance(plugins_section, dict) else None,
+    ):
+        if isinstance(section, dict):
+            merged.update(section)
+    return merged
+
+
 def init_display(config):
     """
     Try to open framebuffer device from config or default. On failure, return fallback.
     """
-    display_config = config.get("display", {}) if isinstance(config, dict) else {}
-    fb_dev = display_config.get("device", "/dev/fb1")
+    display_config = _display_config(config)
+    fb_dev = display_config.get("framebuffer_path") or display_config.get("device", "/dev/fb1")
     try:
         # Import lazily so the configuration UI and non-display plugins still
         # work on headless installations where Pillow is not installed.
         from display import init_display as create_display
 
-        _display = create_display(config)
-        fb = _display.fb
-
-        logger.info("Opened framebuffer device %s", fb_dev)
-        return fb
+        _display = create_display(display_config)
+        if getattr(_display, "fb", None) is not None:
+            logger.info(
+                "Opened framebuffer device %s",
+                getattr(_display, "framebuffer_path", None) or fb_dev,
+            )
+        elif getattr(_display, "available", False):
+            logger.info("Framebuffer %s unavailable; showing output in preview window", fb_dev)
+        else:
+            logger.warning(
+                "Framebuffer device %s not found; falling back to terminal display", fb_dev
+            )
+        return _display
     except PermissionError:
         logger.warning("Permission denied opening framebuffer %s; falling back to terminal display", fb_dev)
         return DisplayFallback()
@@ -169,6 +194,29 @@ def init_display(config):
     except Exception:
         logger.error("Unexpected error opening framebuffer %s:\n%s", fb_dev, traceback.format_exc())
         return DisplayFallback()
+class LokiContext:
+    """Runtime handed to every plugin's `on_start`.
+
+    Gives plugins access to the single shared display/UI compositor so their
+    output actually lands on screen instead of each plugin inventing its own
+    window (or silently doing nothing because it only knew pwnagotchi's UI).
+    """
+
+    def __init__(self, config, shared_state, display, ui):
+        self.config = config
+        self.shared_state = shared_state
+        self.display = display
+        self.ui = ui
+
+    def register_renderer(self, name, fn, priority=50):
+        if self.ui is not None:
+            self.ui.register_renderer(name, fn, priority=priority)
+
+    def unregister_renderer(self, name):
+        if self.ui is not None:
+            self.ui.unregister_renderer(name)
+
+
 def main():
     import tomllib
 
@@ -212,13 +260,21 @@ def main():
     # Instantiate plugin objects with per-plugin config
     plugins = instantiate_plugins(modules, config)
 
-    # Initialize display (safe)
+    # Initialize display (safe) and one shared UI compositor for all plugins.
     display = init_display(config)
+    try:
+        from loki_ui import LokiUI
 
-    # Call on_start for each plugin (safe)
+        ui = LokiUI(display, config=config)
+    except Exception:
+        logger.exception("Failed to create shared UI compositor")
+        ui = None
+    context = LokiContext(config, shared_state, display, ui)
+
+    # Call on_start for each plugin (safe); plugins draw through the shared UI.
     for name, plugin in plugins.items():
         logger.info("Starting plugin %s", name)
-        safe_call("on_start", name, plugin, None)
+        safe_call("on_start", name, plugin, context)
 
     # Main loop: aggregate plugin states and call on_tick.
     # Reuse the same shared_state dict the web UI holds a reference to so
@@ -241,6 +297,15 @@ def main():
             for name, plugin in plugins.items():
                 safe_call("on_tick", name, plugin, shared_state)
 
+            if ui is not None:
+                # Render one composited frame (highest-priority renderer +
+                # widgets + status bar) into the shared display.
+                try:
+                    ui.render()
+                    shared_state["ui"] = ui.state
+                except Exception:
+                    logger.exception("Shared UI render failed")
+
             # Sleep a short while; keep this outside plugin calls
             time.sleep(MAIN_LOOP_SLEEP)
     except KeyboardInterrupt:
@@ -253,6 +318,11 @@ def main():
         for name, plugin in plugins.items():
             safe_call("on_stop", name, plugin)
         # Close display if it has close method or is a file
+        if ui is not None:
+            try:
+                ui.close()
+            except Exception:
+                logger.debug("Error closing UI: %s", traceback.format_exc())
         try:
             if hasattr(display, "close"):
                 display.close()
