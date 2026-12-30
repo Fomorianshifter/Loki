@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""
-Robust main loop for Loki:
-- safe display init with fallback
-- plugin lifecycle management with exception handling
-- shared_state aggregation for renderers/adapters
-- graceful shutdown
+"""Main loop for Loki.
+
+- display init with preview-window / terminal fallback
+- plugin discovery, lifecycle calls guarded against exceptions
+- shared_state aggregation for /api/status and renderers
+- clean shutdown on Ctrl+C
 """
 
 import collections
@@ -383,12 +383,28 @@ def _display_settings(config):
         return display
     return {}
 
+def _display_config(config):
+    """Merge the display sections of the config into one flat dict."""
+    merged = {}
+    if not isinstance(config, dict):
+        return merged
+    ui = config.get("ui")
+    plugins_section = config.get("plugins")
+    for section in (
+        config.get("display"),
+        ui.get("display") if isinstance(ui, dict) else None,
+        plugins_section.get("display") if isinstance(plugins_section, dict) else None,
+    ):
+        if isinstance(section, dict):
+            merged.update(section)
+    return merged
+
 
 def init_display(config):
     """
     Try to open framebuffer device from config or default. On failure, return fallback.
     """
-    display_config = _display_settings(config)
+    display_config = _display_config(config)
     fb_dev = (
         display_config.get("framebuffer_path")
         or display_config.get("device")
@@ -402,19 +418,16 @@ def init_display(config):
         _display = create_display(display_config)
         if getattr(_display, "fb", None) is not None:
             logger.info(
-                "Opened framebuffer device %s (%sx%s %s)",
-                _display.framebuffer_path,
-                _display.width,
-                _display.height,
-                _display.pixel_format,
+                "Opened framebuffer device %s",
+                getattr(_display, "framebuffer_path", None) or fb_dev,
             )
-            return _display
-
-        logger.warning(
-            "No framebuffer device was opened for %s; running in headless/fallback mode",
-            fb_dev,
-        )
-        return DisplayFallback()
+        elif getattr(_display, "available", False):
+            logger.info("Framebuffer %s unavailable; showing output in preview window", fb_dev)
+        else:
+            logger.warning(
+                "Framebuffer device %s not found; falling back to terminal display", fb_dev
+            )
+        return _display
     except PermissionError:
         logger.warning("Permission denied opening framebuffer %s; falling back to terminal display", fb_dev)
         return DisplayFallback()
@@ -424,6 +437,58 @@ def init_display(config):
     except Exception:
         logger.error("Unexpected error opening framebuffer %s:\n%s", fb_dev, traceback.format_exc())
         return DisplayFallback()
+class LokiContext:
+    """Runtime handed to every plugin's `on_start`.
+
+    Gives plugins access to the single shared display/UI compositor so their
+    output actually lands on screen instead of each plugin inventing its own
+    window (or silently doing nothing because it only knew pwnagotchi's UI).
+    """
+
+    def __init__(self, config, shared_state, display, ui):
+        self.config = config
+        self.shared_state = shared_state
+        self.display = display
+        self.ui = ui
+
+    def register_renderer(self, name, fn, priority=50):
+        if self.ui is not None:
+            self.ui.register_renderer(name, fn, priority=priority)
+
+    def unregister_renderer(self, name):
+        if self.ui is not None:
+            self.ui.unregister_renderer(name)
+
+
+def _system_stats():
+    """Best-effort CPU temp/load and RAM for the dashboard (Linux; None elsewhere)."""
+    stats = {"cpu_temp": None, "cpu_load": None, "ram": None, "ram_pct": None}
+    try:
+        load = os.getloadavg()[0]
+        stats["cpu_load"] = round(100.0 * load / max(1, os.cpu_count() or 1), 1)
+    except (OSError, AttributeError):
+        pass
+    try:
+        with open("/sys/class/thermal/thermal_zone0/temp", encoding="ascii") as handle:
+            stats["cpu_temp"] = round(int(handle.read().strip()) / 1000.0, 1)
+    except (OSError, ValueError):
+        pass
+    try:
+        meminfo = {}
+        with open("/proc/meminfo", encoding="ascii") as handle:
+            for line in handle:
+                key, _, rest = line.partition(":")
+                meminfo[key] = rest.split()[0]
+        total = int(meminfo["MemTotal"])
+        available = int(meminfo["MemAvailable"])
+        used = total - available
+        stats["ram"] = f"{used / 1024:.0f} / {total / 1024:.0f} MB"
+        stats["ram_pct"] = round(100.0 * used / total, 1)
+    except (OSError, KeyError, ValueError, IndexError):
+        pass
+    return stats
+
+
 def main():
     import tomllib
 
@@ -471,8 +536,9 @@ def main():
     # Instantiate plugin objects with per-plugin config
     plugins = instantiate_plugins(modules, config)
 
-    # Initialize display (safe)
-    display = init_display(config)
+    themes_plugin = plugins.get("themes")
+    if web_ui is not None and themes_plugin is not None and callable(getattr(themes_plugin, "switch", None)):
+        web_ui.set_theme_switcher(themes_plugin.switch)
 
     krawl_plugin = plugins.get("krawl_honeypot")
     dragon_plugin = plugins.get("loki_animation")
@@ -486,10 +552,23 @@ def main():
     if web_ui is not None and callable(map_source):
         web_ui.krawl_map_source = map_source
 
-    # Call on_start for each plugin (safe)
+    # Initialize display (safe) and one shared UI compositor for all plugins.
+    display = init_display(config)
+    try:
+        from loki_ui import LokiUI
+
+        ui = LokiUI(display, config=config)
+    except Exception:
+        logger.exception("Failed to create shared UI compositor")
+        ui = None
+    if web_ui is not None and ui is not None:
+        web_ui.set_screen_source(ui)
+    context = LokiContext(config, shared_state, display, ui)
+
+    # Call on_start for each plugin (safe); plugins draw through the shared UI.
     for name, plugin in plugins.items():
         logger.info("Starting plugin %s", name)
-        safe_call("on_start", name, plugin, None)
+        safe_call("on_start", name, plugin, context)
 
     if dragon_plugin is not None and callable(getattr(dragon_plugin, "set_plugin_summary", None)):
         screen_size = None
@@ -511,6 +590,10 @@ def main():
         while True:
             # Build shared_state from plugin instances that expose .state
             shared_state.clear()
+            shared_state["system"] = _system_stats()
+            shared_state["plugins"] = [
+                {"name": name, "status": "active"} for name in plugins
+            ]
             for name, plugin in plugins.items():
                 # If plugin has a 'state' attribute, include it
                 try:
@@ -525,6 +608,14 @@ def main():
                 safe_call("on_tick", name, plugin, shared_state)
 
             publish_web_state(shared_state, plugins, log_buffer)
+            if ui is not None:
+                # Render one composited frame (highest-priority renderer +
+                # widgets + status bar) into the shared display.
+                try:
+                    ui.render()
+                    shared_state["ui"] = ui.state
+                except Exception:
+                    logger.exception("Shared UI render failed")
 
             # Sleep a short while; keep this outside plugin calls
             time.sleep(MAIN_LOOP_SLEEP)
@@ -538,6 +629,11 @@ def main():
         for name, plugin in plugins.items():
             safe_call("on_stop", name, plugin)
         # Close display if it has close method or is a file
+        if ui is not None:
+            try:
+                ui.close()
+            except Exception:
+                logger.debug("Error closing UI: %s", traceback.format_exc())
         try:
             if hasattr(display, "close"):
                 display.close()

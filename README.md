@@ -1,19 +1,19 @@
 # Loki
 
-Loki is a dragon companion for **Raspberry Pi** with a **3.5" RPi Display (480x320 TFT LCD, ILI9486 / XPT2046 touch)** and **Waveshare RS485 CAN HAT** pass-through. A Python runtime loads plugins, grows Loki from an egg through hatchling, juvenile, and adult stages, draws the dragon animation on the display, and serves a local web dashboard.
+Loki is a dragon companion for a **Raspberry Pi** with a **3.5" ILI9486 480x320 TFT** display and a **Waveshare RS485 CAN HAT**. A Python runtime loads plugins, grows Loki from an egg through hatchling, juvenile, and adult stages, draws the dragon on the display, and serves a local web dashboard. Wi-Fi capture plugins add a Pwnagotchi-style stack: a cracked-password card, an A2C "AI brain", and an auto-started supervisor for 13 capture engines (bettercap, hcxdumptool, kismet, wifite, airgeddon, marauder, gps, hcxtools, hashcat, wpa-sec, onlinehashcrack, wigle, webgpsmap).
 
-The repository also includes the C hardware layer (HAL modules and device drivers for SPI/I2C/UART/GPIO, TFT display, SD card, flash, EEPROM, RS-485/CAN pass-through, and Flipper Zero UART) and its build scripts.
+The repo also carries the C hardware layer (HAL modules and drivers for SPI/I2C/UART/GPIO, TFT, SD card, flash, EEPROM, RS-485/CAN, Flipper Zero UART) and its build scripts.
 
 ## Hardware
 
 | Item | Value |
 |------|-------|
-| Board | Raspberry Pi (with Waveshare RS485 CAN HAT pass-through) |
+| Board | Raspberry Pi (Waveshare RS485 CAN HAT pass-through) |
 | Display | 3.5" RPi Display TFT LCD (ILI9486 / XPT2046 touch) |
 | Resolution | 480x320 (RGB565 on `/dev/fb1`) |
 | Display type in `config.toml` | `ili9486` |
 
-Display settings live under `[ui.display]` and the animation size under `[dragon.animation]` in `config.toml`:
+Display lives under `[ui.display]`, animation size under `[dragon.animation]`:
 
 ```toml
 [ui.display]
@@ -30,30 +30,24 @@ height = 320
 fps = 10
 ```
 
-## Installation (Raspberry Pi)
+## Install on the Raspberry Pi
 
-Requires Raspberry Pi OS (Bookworm or newer) with Python 3.11+ (`tomllib` is in the standard library).
+Needs Raspberry Pi OS (Bookworm or newer) and Python 3.11+ (`tomllib` is stdlib).
 
-### 1. Enable SPI, I2C, and UART
+### 1. Enable SPI, I2C, UART
 
 ```bash
 sudo raspi-config
 ```
 
 Under **Interface Options**:
-- Enable **SPI** (required for the 3.5" ILI9486 TFT LCD and MCP2515 CAN controller).
-- Enable **I2C** (if using an EEPROM or I2C sensors).
-- Enable **Serial Port** hardware and disable the serial login shell (if connecting a Flipper Zero or RS-485 HAT on `/dev/serial0`).
+- **SPI** — 3.5" ILI9486 TFT and MCP2515 CAN controller.
+- **I2C** — EEPROM or I2C sensors.
+- **Serial Port** — hardware serial on, login shell off (Flipper Zero or RS-485 HAT on `/dev/serial0`).
 
-Reboot after enabling interfaces:
+Then `sudo reboot`.
 
-```bash
-sudo reboot
-```
-
-### 2. Install system packages and copy or clone Loki
-
-You can drag and drop the `Loki` folder onto your Raspberry Pi (for example into `/opt/loki`), or clone it directly:
+### 2. Clone and install
 
 ```bash
 sudo apt update
@@ -61,74 +55,116 @@ sudo apt install -y git python3-venv python3-pil
 sudo git clone https://github.com/Fomorianshifter/Loki.git /opt/loki
 sudo chown -R "$USER:$USER" /opt/loki
 cd /opt/loki
+python3 -m venv .venv
+.venv/bin/pip install --upgrade pip
+.venv/bin/pip install -r requirements.txt
 ```
 
-### 3. Create the virtual environment and install dependencies
+`requirements.txt` installs Pillow for the framebuffer renderer and dragon animation. Without Pillow, the web UI and non-display plugins still start, and display rendering falls back to a no-op.
 
-```bash
-python3 -m venv /opt/loki/.venv
-/opt/loki/.venv/bin/pip install --upgrade pip
-/opt/loki/.venv/bin/pip install -r requirements.txt
-```
-
-`requirements.txt` installs Pillow for the framebuffer renderer and dragon animation. Without Pillow, Loki still starts the web UI and non-display plugins, and display rendering falls back safely.
-
-### 4. Create state and log directories
+### 3. State and log directories
 
 ```bash
 sudo mkdir -p /var/lib/loki /var/log/loki /etc/loki/conf.d
 sudo chown -R "$USER:$USER" /var/lib/loki /var/log/loki /etc/loki
 ```
 
-### 5. Run manually or install as a systemd service
+### 4. Capture engines (optional)
 
-Test a manual run first:
+```bash
+bash tools/install_capture_engines.sh   # apt-installs the engines, clones wifite2 + airgeddon
+```
+
+Marauder is ESP32 firmware on the Flipper devboard (`/dev/ttyUSB0`), not an apt package. Set the monitor-capable interface in `[plugins.capture_engines] iface` (default `wlan1`) and any API keys/email under `[plugins.capture_engines.engines.*]`. Engines whose binary is missing show as `missing` in the panel, the bottom status bar, and `/api/status["capture_engines"]`; the rest keep running.
+
+### 5. Run it
+
+Test by hand first:
 
 ```bash
 /opt/loki/.venv/bin/python3 /opt/loki/main.py
 ```
 
-To run Loki automatically at boot with `systemd`:
+Then install the systemd service:
 
 ```bash
 sudo cp /opt/loki/loki.service /etc/systemd/system/loki.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now loki.service
 sudo systemctl status loki.service
-```
-
-Verify the local dashboard API is responding:
-
-```bash
 curl -s http://127.0.0.1:8082/api/status
 ```
 
-### Local development & tests
+Preview Loki on Windows/Mac/Linux without hardware (a Tk window opens when the framebuffer is missing):
 
 ```bash
 git clone https://github.com/Fomorianshifter/Loki.git
 cd Loki
-python3 -m pip install -r requirements.txt
-python3 -m unittest discover -s tests
-python3 main.py
+python -m pip install -r requirements.txt
+python main.py
 ```
 
 ## CLI commands
 
+Every command below runs from the repo root. `python3` = your Python 3.11+; on the Pi use `/opt/loki/.venv/bin/python3`.
+
+### Run and operate
+
 | Task | Command |
 |------|---------|
-| Run Loki manually | `/opt/loki/.venv/bin/python3 /opt/loki/main.py` |
-| Run with a custom config | `LOKI_CONFIG_PATH=/etc/loki/config.toml /opt/loki/.venv/bin/python3 /opt/loki/main.py` |
+| Run Loki | `python3 main.py` |
+| Run with a custom config | `LOKI_CONFIG_PATH=/etc/loki/config.toml python3 main.py` |
 | Start / stop / restart service | `sudo systemctl start|stop|restart loki.service` |
-| View live service logs | `sudo journalctl -u loki.service -f` |
-| Check dashboard status API | `curl -s http://127.0.0.1:8082/api/status` |
-| Check dragon growth status | `python3 -m dragon.demo --status` |
-| Feed / play / talk / rest (CLI) | `python3 -m dragon.demo --care feed play talk rest` |
-| Export dragon PNG / animated GIF | `python3 -m dragon.demo --png loki.png --gif loki.gif` |
+| Follow service logs | `sudo journalctl -u loki.service -f` |
+| Dashboard status JSON | `curl -s http://127.0.0.1:8082/api/status` |
+| Pi diagnostics | `bash diagnose.sh` (writes `/var/log/loki_diagnostics.log`) |
+| Apply local `config.toml` edits | restart `loki.service` (or `python3 main.py`) |
+
+### Update Loki
+
+| Task | Command |
+|------|---------|
+| Pull + restart on the Pi (from the Pi) | `ssh loki@loki "cd /opt/loki && ./update.sh"` |
+| Pull + restart on the Pi (from Windows) | `powershell -ExecutionPolicy Bypass -File .\tools\update_pi.ps1` |
+| `update.sh` with another checkout/unit | `LOKI_DIR=/path LOKI_SERVICE=other.service ./update.sh` |
+
+`update.sh` runs `git pull --ff-only`, reinstalls dependencies if `requirements.txt` changed, reinstalls `loki.service` if the unit changed, then restarts the service.
+
+### Dragon tools
+
+| Task | Command |
+|------|---------|
+| Show status + write `loki_preview.png` | `python3 -m dragon.demo --status` |
+| Apply one or more interactions | `python3 -m dragon.demo --care feed play talk rest` |
+| Export PNG and animated GIF | `python3 -m dragon.demo --care talk --png loki.png --gif loki.gif` |
+| Read only a specific config | `python3 -m dragon.demo --status --config /opt/loki/config.toml` |
+| Preview without touching state | `python3 -m dragon.demo --status --no-persist` |
+| Any option list | `python3 -m dragon.demo --help` |
+| List themes | `python3 -m themes --list` |
+| Switch theme (saved for next start) | `python3 -m themes --set rick_and_morty` |
+| Show saved theme | `python3 -m themes --show` |
+
+### Tests and code generation
+
+| Task | Command |
+|------|---------|
+| Full unit test suite | `python3 -m unittest discover -s tests` |
+| One test file | `python3 -m unittest tests.test_capture_engines` |
 | Regenerate C headers from `config.toml` | `python3 tools/gen_config.py` |
-| Build C firmware (debug / release) | `make` / `make DEBUG=0` |
-| Run Raspberry Pi diagnostics | `bash diagnose.sh` |
-| Run unit test suite | `python3 -m unittest discover -s tests` |
+| Install capture engines | `bash tools/install_capture_engines.sh` |
+
+### Build the C firmware
+
+| Task | Command |
+|------|---------|
+| Debug build (`build/debug/loki_app`) | `make` or `make DEBUG=1` |
+| Release build (`build/release/loki_app`) | `make DEBUG=0` |
+| Clean build output | `make clean` |
+| Windows build (PowerShell) | `.\build.ps1 -Mode debug` / `.\build.ps1 -Mode release` |
+| Windows build + deploy | `.\build.ps1 -Mode release -Install -HostName raspberrypi.local -User pi` |
+| Windows CMD build | `build.bat release raspberrypi.local pi --install` |
+
+See [`BUILD.md`](BUILD.md) and [`BUILD_WINDOWS.md`](BUILD_WINDOWS.md).
 
 ## Runtime
 
@@ -136,79 +172,92 @@ python3 main.py
 
 1. Loads `config.toml` (or the file named by `LOKI_CONFIG_PATH`).
 2. Starts the web UI when `[ui.web].enabled` is true.
-3. Discovers plugin modules in `plugins/` and in the `custom_plugins` directory from `[main]`.
-4. Creates a plugin instance for each module that defines a `Plugin` class, unless that plugin is set to `enabled = false`.
-5. Opens the display, falling back to a no-op terminal display when the framebuffer is missing or not permitted.
-6. Calls `on_start`, then repeatedly collects each plugin's `state` into the shared state used by `/api/status` and calls `on_tick`.
-7. On shutdown, calls `on_stop`, closes the display, and stops the web UI.
+3. Discovers plugin modules in `plugins/` and in `custom_plugins` from `[main]`.
+4. Instantiates each module that defines a `Plugin` class unless `[plugins.<name>] enabled = false`.
+5. Opens the display, falling back to a preview window or a no-op terminal display when the framebuffer is missing or not permitted.
+6. Calls `on_start`, then loops: collects each plugin's `state` into the shared state used by `/api/status`, calls `on_tick`, renders one composited frame through `loki_ui.LokiUI`.
+7. On shutdown calls `on_stop`, closes the UI/display, and stops the web UI.
 
-## Dragon egg, leveling, care, and animation
+## Dragon egg, leveling, care, animation
 
 The dragon lives in `dragon/` and is driven by the `loki_animation` plugin (`plugins/loki_animation.py`).
 
-- **Stages:** Loki starts as an egg (level 0) and grows to hatchling (level 1), juvenile (level 2), and adult (level 3). Default XP thresholds are 5, 25, and 75.
-- **Care:** interactions are `care`, `talk`, `play`, `feed`, and `rest`. Each awards XP and mood. `feed` lowers hunger, `play` spends energy, and `rest` restores energy.
-- **Mood:** `happy`, `content`, `sleepy`, or `grumpy`, based on the mood score. Hunger, energy, and mood slowly decay while Loki is left alone.
-- **Persistence:** state is saved to the `state_path` in `[dragon]` (`/var/lib/loki/dragon_state.json`).
-- **Animation:** `dragon/animation.py` draws asset-free Pillow frames for the current stage and mood. The plugin renders them in a background thread at the configured FPS and sends them to the display when a framebuffer is available.
+- **Stages:** egg (level 0) → hatchling (1) → juvenile (2) → adult (3). Default XP thresholds: 5, 25, 75.
+- **Care:** `care`, `talk`, `play`, `feed`, `rest`. Each awards XP and mood; `feed` lowers hunger, `play` spends energy, `rest` restores it.
+- **Mood:** `happy`, `content`, `sleepy`, `grumpy`, from the mood score. Hunger, energy and mood decay while ignored.
+- **Persistence:** `state_path` under `[dragon]` (default `/var/lib/loki/dragon_state.json`).
+- **Animation:** `dragon/animation.py` draws asset-free Pillow frames for the current stage and mood; the plugin renders them at the configured FPS.
 
-Other code can award XP by calling `plugin.interact("talk")` (or `care`, `play`, `feed`, `rest`) on the `loki_animation` plugin instance.
-
-Preview the dragon without hardware:
+Other code can call `plugin.interact("talk")` (or `care`, `play`, `feed`, `rest`) on the `loki_animation` plugin instance. See [`DRAGON_SETUP.md`](DRAGON_SETUP.md) for the config reference.
 
 ```bash
 python3 -m dragon.demo --status
 python3 -m dragon.demo --care talk --gif loki.gif
 ```
 
-See [`DRAGON_SETUP.md`](DRAGON_SETUP.md) for the dragon configuration reference.
-
 ## Plugins
 
-Plugins are Python files. Built-in plugins are in `plugins/`:
+Built-in plugins in `plugins/`:
 
-- `plugins/loki_animation.py`: dragon growth, state, and animation.
-- `plugins/display-password.py`: Pwnagotchi-style plugin that shows cracked network passwords on the display.
+- `loki_animation.py` — dragon growth, state, animation.
+- `display-password.py` — Pwnagotchi-style cracked-network card (set `[plugins.display-password] demo = true` to preview).
+- `ai_brain.py` — A2C actor-critic brain: picks scan / channel_hop / focus_ap / idle / cooldown from telemetry, draws a badge + policy card.
+- `capture_engines.py` — supervises and auto-starts the 13 capture engines.
+- `themes.py` — paints the scene behind the dragon (see Themes below).
 
-A plugin module is loaded when it defines a `Plugin` class. File names may contain hyphens, such as `display-password.py`. Extra plugins can be dropped into the directory set by `custom_plugins` under `[main]` in `config.toml`; a custom plugin can set `PLUGIN_NAME` to choose its name. Enable or disable a plugin with `[plugins.<name>] enabled = true|false`.
+A module loads when it defines a `Plugin` class. File names may contain hyphens (`display-password.py`). Extra plugins go in `custom_plugins` (`[main]`); a custom plugin can set `PLUGIN_NAME`. Toggle any plugin with `[plugins.<name>] enabled = true|false`.
 
-## Web UI dashboard
+## Screen compositor
 
-The web UI is served by `web_ui.py`. By default it listens on loopback at `http://127.0.0.1:8082`, as set by `address` and `port` under `[ui.web]`.
+`loki_ui.LokiUI` owns the single display. Renderers are priority-ordered: cracked-AP card → dragon animation → AI brain policy card → capture engine panel; the highest-priority renderer that returns a frame wins, and the bottom status bar (`CAP 0 run/13 | 9 missing | crack ...`) plus the AI badge draw on top. A theme backdrop draws underneath, and an RGBA renderer (the dragon, `[plugins.loki_animation] transparent = true`) is composited on top of it instead of replacing it. To see the full engine list on screen, set `[plugins.loki_animation] enabled = false` for a run.
+
+## Themes (environments)
+
+`themes.py` + `plugins/themes.py` paint a full 480x320 cartoon scene behind the dragon, all drawn in code (no image files):
+
+| Theme | Scene |
+|-------|-------|
+| `lair` | Dark cave with embers (default fallback) |
+| `rick_and_morty` | Garage + green portal swirl + Rick and Morty |
+| `adventure_land` | Candy hills, castle, hero in bear hat + yellow dog |
+| `cyber` | Neon sun, skyline, perspective grid + robot |
+| `space` | Ringed planet, moon, saucer + green alien |
+| `forest` | Pines, campfire + owl |
+
+Switch any of these ways:
+- **Dashboard**: the **Theme** dropdown on `http://127.0.0.1:8082` switches live (POST `/api/theme`, form field `name`).
+- **Settings editor**: `[plugins.themes] active = "adventure_land"` on `/config` (applies on restart).
+- **CLI**: `python3 -m themes --set adventure_land` (saved to `state_path`, wins over config `active`).
+
+Config (`[plugins.themes]`): `enabled`, `active`, `rotate = 0` (seconds between auto-rotations; 0 = stay), `state_path = "~/.local/share/loki/theme.txt"`. Aliases work too: `rick`, `adventure time`, `synthwave`, `woods`.
+
+## Web UI
+
+`web_ui.py` serves loopback at `http://127.0.0.1:8082` (`address` / `port` under `[ui.web]`).
 
 | Path | Purpose |
 |------|---------|
-| `/` | Dashboard from `templates/index.html` |
+| `/` | Dashboard (`templates/index.html`) |
 | `/api/status` | JSON status used by the dashboard |
-| `/config` | CSRF-protected editor for `config.toml` (secrets are hidden) |
+| `/config` | CSRF-protected `config.toml` editor (secrets hidden) |
+| `/screen.png` | PNG of the latest composited Loki frame (live mirror for headless use) |
+| `/api/theme` | `POST name=<theme>` switches the active theme live |
 
-The dashboard shows:
+The dashboard shows a live mirror of Loki's screen (refreshed every ~0.7 s from `/screen.png`), the Theme dropdown, companion stats (stage, level, mood, hunger, water, XP bar), system stats (CPU temp, load, RAM), plugins, and logs. The mirror works headless: it is the same frame the TFT/framebuffer gets.
 
-- **Companion:** stage, level, mood, hunger, water, and an XP progress bar
-- **System:** CPU temperature, CPU load, and RAM
-- **Plugins:** the plugins reported in the shared state
-- **Logs:** a log panel
+`/api/status` returns `stage`, `level`, `xp`, `xp_next`, `mood`, `hunger`, `water`, `cpu_temp`, `cpu_load`, `ram`, `ram_pct`, `plugins`, plus `ai_brain` and `capture_engines` when those plugins are enabled. The dashboard refreshes every 2 s.
 
-`/api/status` returns `stage`, `level`, `xp`, `xp_next`, `mood`, `hunger`, `water`, `cpu_temp`, `cpu_load`, `ram`, `ram_pct`, and `plugins`. The dashboard refreshes it every two seconds.
-
-To reach the UI from another computer over USB, use the same USB-network addresses as a typical Pwnagotchi setup: Loki is `10.0.0.2` and the computer is `10.0.0.1`. Set `address = "10.0.0.2"` under `[ui.web]`, install the included systemd-networkd profile once, then restart networking:
+Over USB, Loki uses the usual Pwnagotchi addresses: Loki `10.0.0.2`, computer `10.0.0.1`. Set `address = "10.0.0.2"` under `[ui.web]`, install the networkd profile, restart networking, give the computer's USB interface `10.0.0.1/24`, then open `http://10.0.0.2:8082`:
 
 ```bash
 sudo install -D -m 644 network/loki-usb0.network /etc/systemd/network/10-loki-usb0.network
 sudo systemctl enable --now systemd-networkd
 sudo systemctl restart systemd-networkd
-```
-
-Give the computer's USB Ethernet interface the static address `10.0.0.1/24` and open `http://10.0.0.2:8082`:
-
-```bash
 sudo ip address replace 10.0.0.1/24 dev <usb-interface>
 sudo ip link set <usb-interface> up
 ```
 
-The UI accepts connections only from loopback or that USB subnet. If the configured USB address is not assigned to a local interface, Loki logs a warning and serves the UI on `127.0.0.1` instead. After saving changes in the editor, restart Loki to apply them.
-
-Configure the WPA-SEC plugin key outside the repository:
+The UI accepts loopback or that USB subnet only. If the configured USB address is not on a local interface, Loki logs a warning and serves on `127.0.0.1`. Restart Loki after saving changes in the editor. Keep the WPA-SEC key out of the repo:
 
 ```bash
 export LOKI_WPA_SEC_API_KEY="your-key"
@@ -217,21 +266,39 @@ python3 main.py
 
 ## Configuration
 
-`config.toml` is the single master configuration:
+`config.toml` is the single master config:
 
-- `[main]`, `[main.auth]`, `[main.network]`, `[main.plugins]`: runtime and plugin settings, including `custom_plugins`
-- `[ui]`, `[ui.web]`, `[ui.display]`: interface, web UI, and display settings
-- `[dragon]`, `[dragon.animation]`: dragon state and animation size
-- `[plugins.loki_animation]`, `[plugins.display]`: plugin and framebuffer settings
-- `[build.board]`, `[build.pinout]`: build-time C settings
+- `[main]`, `[main.auth]`, `[main.network]`, `[main.plugins]` — runtime and plugin loader settings (`custom_plugins`, `wordlist`)
+- `[ui]`, `[ui.web]`, `[ui.display]` — interface, web UI, display
+- `[dragon]`, `[dragon.animation]` — dragon state and animation size
+- `[plugins.loki_animation]`, `[plugins.display]`, `[plugins.display-password]` — display and plugin settings
+- `[plugins.capture_engines]` (+ `.engines.*`) — capture engine supervisor
+- `[plugins.ai_brain]` — A2C brain
+- `[build.board]`, `[build.pinout]` — build-time C settings, generated into `board_config.h`, `pinout.h`, `config.h` by `python3 tools/gen_config.py`
 
-The C headers are generated from the `[build.*]` sections:
+## A2C brain
 
-```bash
-python3 tools/gen_config.py
-```
+`plugins/ai_brain.py` is a stdlib-only A2C loop (softmax policy + linear value baseline).
 
-This writes `board_config.h`, `pinout.h`, and `config.h`.
+1. Enable `[plugins.ai_brain] enabled = true` and `learning = true`.
+2. Start Loki with `python3 main.py`.
+3. State saves atomically to `state_path` (`~/.local/share/loki/a2c_state.json`) every `save_every_steps` decisions and on shutdown; it reloads on start.
+4. Inference only: `learning = false`. Deterministic argmax: `deterministic = true`.
+5. Tuning keys: `decision_interval`, `gamma`, `actor_lr`, `critic_lr`, `temperature`, `entropy_beta`, `epsilon`, `seed`, `reward_clip`, `advantage_clip`, `max_update`, `weight_limit`.
+
+It reads `shared_state["bettercap"]` (AP/client counts, errors, last HTTP status) when a Bettercap plugin is running and otherwise falls back to `shared_state["capture_engines"]["summary"]` (failed/error engine counts). It publishes `shared_state["ai_brain"]` — action, probabilities, confidence, reward, value, steps, source, observation deltas — exposed as `/api/status["ai_brain"]`.
+
+On screen: a one-line badge (`AI I scan 64% r+0.12`; `I` inference / `L` learning) via `show_overlay`, plus a policy-bar card renderer at `render_priority` (default 4, below the capture panel and dragon). Turn either off with `panel = false` / `show_overlay = false`.
+
+## Capture engines
+
+`plugins/capture_engines.py` supervises the toolchain and starts every installed engine at boot (`[plugins.capture_engines] enabled = true`, `auto_start = true`):
+
+- **Daemons** (restart with backoff while `restart = true`): bettercap, hcxdumptool, kismet, wifite, airgeddon, marauder, gps.
+- **Periodic:** hcxtools (captures → hashcat `.22000`), hashcat.
+- **Built-in helpers:** wpa-sec, onlinehashcrack, wigle, webgpsmap.
+
+Captures land in `run_dir` (default `~/.local/share/loki/captures`).
 
 ## Building the C firmware
 
@@ -241,23 +308,29 @@ make DEBUG=0    # release build in build/release/loki_app
 make clean
 ```
 
-On Windows, use `build.ps1` or `build.bat`. See [`BUILD.md`](BUILD.md) and [`BUILD_WINDOWS.md`](BUILD_WINDOWS.md).
+On Windows use `build.ps1` or `build.bat`. Details in [`BUILD.md`](BUILD.md), [`BUILD_WINDOWS.md`](BUILD_WINDOWS.md), [`DEPLOYMENT.md`](DEPLOYMENT.md).
 
 ## Repository layout
 
 ```text
 Loki/
 ├── main.py               # Python runtime entry point
-├── web_ui.py             # web dashboard, status API, and config editor
+├── web_ui.py             # dashboard, status API, config editor
 ├── templates/index.html  # dashboard page
-├── display.py            # framebuffer display wrapper
-├── dragon/               # dragon state, leveling, and animation
-├── plugins/              # Python plugins
-├── tests/                # Python unit tests
+├── loki_ui.py            # shared screen compositor
+├── display.py            # framebuffer / Tk preview wrapper
+├── dragon/               # dragon state, leveling, animation, CLI demo
+├── themes.py             # theme scenes + `python3 -m themes` CLI
+├── plugins/              # loki_animation, display-password, ai_brain, capture_engines, themes
+├── tests/                # unit tests
 ├── config.toml           # master configuration
-├── loki.service          # systemd service unit
-├── tools/gen_config.py   # generates C headers from config.toml
-├── main.c, system.c      # C entry point and system lifecycle
+├── loki.service          # systemd unit
+├── update.sh             # Pi pull + restart
+├── start.sh              # manual wlan1 monitor + launch
+├── diagnose.sh           # Pi diagnostics to /var/log/loki_diagnostics.log
+├── network/              # systemd-networkd USB profile
+├── tools/                # gen_config.py, install_capture_engines.sh, update_pi.ps1
+├── main.c, system.c      # C entry point and lifecycle
 ├── loki_life.c           # C life-cycle system
 ├── gpio/spi/i2c/uart/pwm # C hardware abstraction modules
 ├── *_driver.c            # C device drivers
@@ -266,12 +339,15 @@ Loki/
 
 ## Documentation
 
-- [`DRAGON_SETUP.md`](DRAGON_SETUP.md): dragon growth system and configuration
-- [`BUILD.md`](BUILD.md): build details
-- [`BUILD_WINDOWS.md`](BUILD_WINDOWS.md): Windows builds
-- [`DEPLOYMENT.md`](DEPLOYMENT.md): cross-compile, deploy to a Raspberry Pi, and run Loki as a systemd service
-- [`CONTRIBUTING.md`](CONTRIBUTING.md): contributing guidelines
+- [`DRAGON_SETUP.md`](DRAGON_SETUP.md) — dragon growth and config reference
+- [`BUILD.md`](BUILD.md) — C build, logging, memory, retry, Doxygen
+- [`BUILD_WINDOWS.md`](BUILD_WINDOWS.md) — Windows/Mac/Linux build tools
+- [`DEPLOYMENT.md`](DEPLOYMENT.md) — cross-compile and deploy the C binary
+- [`RASPBERRY_PI_UART_SETUP.md`](RASPBERRY_PI_UART_SETUP.md) — UART + RS-485
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — contributing guidelines
+- [`INTEGRATION_GUIDE.md`](INTEGRATION_GUIDE.md), [`SUBMODULE_GUIDE.md`](SUBMODULE_GUIDE.md), [`VERSION_COMPATIBILITY.md`](VERSION_COMPATIBILITY.md) — using Loki as a submodule
+- [`tools/README.md`](tools/README.md) — config header generation
 
 ## License
 
-MIT License. See [`LICENSE`](LICENSE).
+MIT. See [`LICENSE`](LICENSE).

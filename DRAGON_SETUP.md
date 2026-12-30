@@ -13,7 +13,7 @@ All growth thresholds, mood values, and animation parameters are editable in
 sudo apt update
 sudo apt install -y python3-pil python3-toml git
 
-git clone https://github.com/Beaucephus710/Loki.git
+git clone https://github.com/Fomorianshifter/Loki.git
 cd Loki
 ```
 
@@ -56,7 +56,7 @@ All dragon settings live under the `[dragon]` family of sections.
 | Key | Default | Description |
 |-----|---------|-------------|
 | `enabled` | `true` | Set to `false` to disable the dragon system entirely |
-| `state_path` | `~/.local/share/loki/dragon_state.json` | Where Loki's persistent state is stored |
+| `state_path` | `~/.local/share/loki/dragon_state.json` in code; `/var/lib/loki/dragon_state.json` in `config.toml` | Where Loki's persistent state is stored |
 | `persist` | `true` | Set to `false` to disable state persistence |
 
 ### `[dragon.xp]` — growth speed

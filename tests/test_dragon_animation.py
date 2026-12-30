@@ -48,6 +48,13 @@ class DragonAnimatorTests(unittest.TestCase):
                 self.assertEqual(first.mode, "RGB")
                 self.assertNotEqual(first.tobytes(), later.tobytes())
 
+    def test_transparent_mode_returns_rgba_with_clear_corners(self):
+        animator = DragonAnimator({"width": 128, "height": 96, "fps": 5, "transparent": True})
+        img = animator.render(DragonState(xp=10, mood=70), frame=0)
+        self.assertEqual(img.mode, "RGBA")
+        self.assertEqual(img.getpixel((1, 1))[3], 0)
+        self.assertGreater(max(px[3] for px in img.getdata()), 0)
+
 
 
 class DragonBackgroundTests(unittest.TestCase):

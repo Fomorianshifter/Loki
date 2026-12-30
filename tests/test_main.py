@@ -228,6 +228,163 @@ class WebStatePublishTests(unittest.TestCase):
         plugin = LokiAnimationPlugin({})
         handler = main.make_interact_handler(plugin)
         self.assertIsNone(handler("talk"))
+    def test_loki_animation_plugin_draws_via_available_window_display(self):
+        drawn = threading.Event()
+
+        class _WindowDisplay:
+            fb = None
+            available = True
+
+            def draw_frame(self, image):
+                drawn.set()
+                return True
+
+            def close(self):
+                pass
+
+        plugin = LokiAnimationPlugin(
+            {
+                "plugin": {"enabled": True},
+                "dragon": {
+                    "enabled": True,
+                    "persist": False,
+                    "animation": {"width": 96, "height": 64, "fps": 30},
+                },
+            }
+        )
+
+        with mock.patch("display.init_display", return_value=_WindowDisplay()):
+            plugin.on_start(None)
+            try:
+                self.assertTrue(drawn.wait(timeout=2))
+            finally:
+                plugin.on_stop()
+
+    def test_display_config_merges_plugin_and_ui_sections(self):
+        merged = main._display_config(
+            {
+                "ui": {"display": {"width": 480, "height": 320}},
+                "plugins": {
+                    "display": {"pixel_format": "RGB565", "window": True}
+                },
+            }
+        )
+        self.assertEqual(
+            merged,
+            {
+                "width": 480,
+                "height": 320,
+                "pixel_format": "RGB565",
+                "window": True,
+            },
+        )
+
+
+class SharedUIRuntimeTests(unittest.TestCase):
+    def test_main_passes_context_with_shared_ui_and_renders_frames(self):
+        seen = {}
+
+        class _RecordingPlugin:
+            def __init__(self, config=None):
+                self.config = config
+
+            def on_start(self, loki):
+                seen["loki"] = loki
+
+            def on_tick(self, state):
+                seen["state"] = state
+
+        module = types.SimpleNamespace(Plugin=_RecordingPlugin, __name__="plugins.demo")
+        fake_ui = mock.Mock()
+        fake_ui.state = {"rendered": 1, "renderers": [], "status": ""}
+        fake_ui.render = mock.Mock(return_value=True)
+        fake_display = mock.Mock()
+        fake_display.available = True
+
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.toml"
+            config_path.write_text("[plugins.demo]\nenabled = true\n")
+            with (
+                mock.patch.object(main, "get_config_path", return_value=config_path),
+                mock.patch.object(main, "discover_plugins", return_value={"demo": module}),
+                mock.patch.object(main, "init_display", return_value=fake_display),
+                mock.patch("loki_ui.LokiUI", return_value=fake_ui),
+                mock.patch.object(main.time, "sleep", side_effect=KeyboardInterrupt),
+            ):
+                main.main()
+
+        self.assertIsInstance(seen["loki"], main.LokiContext)
+        self.assertIs(seen["loki"].ui, fake_ui)
+        self.assertIs(seen["loki"].display, fake_display)
+        self.assertIn("ui", seen["state"])
+        fake_ui.render.assert_called()
+        fake_ui.close.assert_called_once()
+
+    def test_loki_animation_publishes_frames_to_shared_ui_without_new_display(self):
+        from loki_ui import LokiUI
+
+        class _WindowDisplay:
+            fb = object()
+            available = True
+
+            def __init__(self):
+                self.frames = []
+
+            def draw_frame(self, image):
+                self.frames.append(image)
+                return True
+
+            def close(self):
+                pass
+
+        display = _WindowDisplay()
+        ui = LokiUI(display, width=96, height=64, fps=100)
+        context = main.LokiContext({}, {}, display, ui)
+        plugin = LokiAnimationPlugin(
+            {
+                "plugin": {"enabled": True},
+                "dragon": {
+                    "enabled": True,
+                    "persist": False,
+                    "animation": {"width": 96, "height": 64, "fps": 30},
+                },
+            }
+        )
+
+        with mock.patch("plugins.loki_animation._get_display") as own_display:
+            plugin.on_start(context)
+            try:
+                self.assertIn("loki_animation", ui._renderers)
+                own_display.assert_not_called()
+                deadline = time.monotonic() + 2
+                image = None
+                while time.monotonic() < deadline:
+                    image = plugin._ui_frame(96, 64)
+                    if image is not None:
+                        break
+                    time.sleep(0.01)
+                self.assertIsNotNone(image)
+                self.assertTrue(ui.render(now=1.0, force=True))
+                self.assertEqual(len(display.frames), 1)
+            finally:
+                plugin.on_stop()
+
+        self.assertNotIn("loki_animation", ui._renderers)
+
+    def test_loki_context_register_renderer_forwards_or_noops(self):
+        ui = mock.Mock()
+        context = main.LokiContext({}, {}, None, ui)
+        context.register_renderer("demo", lambda w, h: None, priority=7)
+        ui.register_renderer.assert_called_once()
+        args, kwargs = ui.register_renderer.call_args
+        self.assertEqual(args[0], "demo")
+        self.assertEqual(kwargs["priority"], 7)
+        context.unregister_renderer("demo")
+        ui.unregister_renderer.assert_called_once_with("demo")
+
+        empty = main.LokiContext({}, {}, None, None)
+        empty.register_renderer("demo", lambda w, h: None)
+        empty.unregister_renderer("demo")
 
 
 if __name__ == "__main__":

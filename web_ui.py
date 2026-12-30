@@ -495,6 +495,27 @@ class ConfigWebUI:
         self.server: ThreadingHTTPServer | None = None
         self.thread: threading.Thread | None = None
         self.krawl_map_source = None
+        # Live screen mirror: any object with frame_png() -> bytes | None
+        # (LokiUI), wired by main.py after the compositor is built.
+        self.screen_source: object | None = None
+        self.theme_switcher = None
+
+    def set_screen_source(self, source: object | None) -> None:
+        self.screen_source = source
+
+    def set_theme_switcher(self, fn) -> None:
+        self.theme_switcher = fn
+
+    def _screen_png(self) -> bytes | None:
+        source = self.screen_source
+        frame_png = getattr(source, "frame_png", None)
+        if not callable(frame_png):
+            return None
+        try:
+            return frame_png()
+        except Exception:
+            _logger.debug("screen frame capture failed", exc_info=True)
+            return None
 
     def _load(self) -> dict:
         if tomllib is None:
@@ -572,6 +593,46 @@ class ConfigWebUI:
                 "last_error": krawl.get("last_error"),
                 "alert_active": bool(krawl.get("alert_active", False)),
                 "alert_message": krawl.get("alert_message", ""),
+            }
+
+        capture = self.shared_state.get("capture_engines")
+        if isinstance(capture, dict):
+            payload["capture_engines"] = {
+                "summary": capture.get("summary", {}),
+                "engines": capture.get("engines", {}),
+                "cracks": capture.get("cracks", []),
+            }
+
+        brain = self.shared_state.get("ai_brain")
+        if isinstance(brain, dict):
+            observation = brain.get("observation")
+            payload["ai_brain"] = {
+                "current_action": brain.get("current_action", "idle"),
+                "action_probs": brain.get("action_probs", {}),
+                "confidence": brain.get("confidence", 0.0),
+                "last_reward": brain.get("last_reward", 0.0),
+                "last_value": brain.get("last_value", 0.0),
+                "steps": brain.get("steps", 0),
+                "learning": brain.get("learning", False),
+                "source": brain.get("source", "none"),
+                "hint": brain.get("hint", ""),
+                "observation": observation if isinstance(observation, dict) else {},
+            }
+
+        ui = self.shared_state.get("ui")
+        if isinstance(ui, dict):
+            payload["ui"] = {
+                "rendered": ui.get("rendered", 0),
+                "renderers": ui.get("renderers", []),
+                "status": ui.get("status", ""),
+            }
+
+        themes = self.shared_state.get("themes")
+        if isinstance(themes, dict):
+            payload["themes"] = {
+                "active": themes.get("active", ""),
+                "label": themes.get("label", ""),
+                "available": list(themes.get("available") or []),
             }
         return payload
 
@@ -1008,6 +1069,21 @@ button:hover {{ background: #374151; }}
                     self.wfile.write(server_instance._page(message, search_query=search_query).encode("utf-8"))
                     return
 
+                if self.path == "/screen.png":
+                    png = server_instance._screen_png()
+                    if png is None:
+                        self.send_response(HTTPStatus.SERVICE_UNAVAILABLE)
+                        self.send_header("Cache-Control", "no-store")
+                        self.end_headers()
+                        return
+                    self.send_response(HTTPStatus.OK)
+                    self.send_header("Content-Type", "image/png")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(png)))
+                    self.end_headers()
+                    self.wfile.write(png)
+                    return
+
                 self.send_error(HTTPStatus.NOT_FOUND)
 
             def _send_bytes(self, content_type, body, cache_control) -> None:
@@ -1057,6 +1133,31 @@ button:hover {{ background: #374151; }}
                     return
 
                 route = urlparse(self.path)
+
+                if route.path == "/api/theme":
+                    try:
+                        length = int(self.headers.get("Content-Length", "0") or "0")
+                    except ValueError:
+                        length = 0
+                    if length < 0 or length > 4096:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid request"})
+                        return
+                    form = parse_qs(
+                        self.rfile.read(length).decode("utf-8"), keep_blank_values=True
+                    )
+                    name = form.get("name", [""])[0]
+                    switcher = server_instance.theme_switcher
+                    switched = None
+                    if callable(switcher):
+                        try:
+                            switched = switcher(name)
+                        except Exception:
+                            _logger.exception("theme switch failed")
+                    if not switched:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"error": "unknown theme"})
+                        return
+                    self._send_json(HTTPStatus.OK, {"active": switched})
+                    return
                 if route.path == "/api/plugins/toggle":
                     try:
                         length = int(self.headers.get("Content-Length", "0") or "0")

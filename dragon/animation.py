@@ -100,6 +100,7 @@ class DragonAnimator:
         self._blink_starts: list[int] = []
         clock = cfg.get("clock")
         self._clock = clock if callable(clock) else None
+        self.transparent: bool = _as_bool(cfg.get("transparent", False))
         self._font = ImageFont.load_default()
 
         self.walk_enabled = _as_bool(cfg.get("walk_enabled", True), True)
@@ -194,13 +195,18 @@ class DragonAnimator:
         :return: A Pillow ``Image`` in ``"RGB"`` mode (3 bytes/pixel).
         """
         active = self._active_background()
-        img = Image.new("RGB", (self.width, self.height), _BACKGROUND_BASE[active])
-        draw = ImageDraw.Draw(img)
-
-        self._draw_background(draw, frame, active)
-        if active in {"noon", "morning"}:
-            img = self._draw_status_backdrop(img)
+        if self.transparent:
+            # RGBA frame with no wall so a theme backdrop shows through.
+            img = Image.new("RGBA", (self.width, self.height), (0, 0, 0, 0))
             draw = ImageDraw.Draw(img)
+        else:
+            img = Image.new("RGB", (self.width, self.height), _BACKGROUND_BASE[active])
+            draw = ImageDraw.Draw(img)
+
+            self._draw_background(draw, frame, active)
+            if active in {"noon", "morning"}:
+                img = self._draw_status_backdrop(img)
+                draw = ImageDraw.Draw(img)
         self._draw_status(draw, state)
 
         scared = bool(alert)

@@ -10,6 +10,8 @@
         .card { background: #161616; border: 1px solid #333; border-radius: 8px; }
         .bar { height: 8px; background: #222; border-radius: 4px; overflow: hidden; }
         .bar > div { height: 100%; background: #4ade80; transition: width 0.3s; }
+        #loki-screen { width: 100%; aspect-ratio: 3 / 2; object-fit: contain; background: #000;
+                        border-radius: 6px; border: 1px solid #333; image-rendering: pixelated; }
     </style>
     <link rel="stylesheet" href="/static/krawl_map.css">
 </head>
@@ -21,6 +23,18 @@
             <a href="/config" class="ml-4 inline-block bg-gray-800 hover:bg-gray-700 text-green-400 px-3 py-1 rounded">Settings</a>
         </div>
     </header>
+
+    <div class="card p-4 mb-4">
+        <div class="flex flex-wrap justify-between items-center mb-3 gap-2">
+            <h2 class="text-lg">Live screen</h2>
+            <label class="text-sm text-gray-400">
+                Theme
+                <select id="theme-select" class="ml-2 bg-gray-900 border border-gray-700 rounded px-2 py-1 text-gray-200"></select>
+            </label>
+        </div>
+        <img id="loki-screen" alt="Loki screen" src="/screen.png">
+        <div id="screen-note" class="text-xs text-gray-500 mt-2">Connecting to Loki's screen…</div>
+    </div>
 
     <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div class="card p-4">
@@ -130,6 +144,7 @@
             try {
                 const res = await fetch('/api/status');
                 const data = await res.json();
+                rendered = (data.ui && data.ui.rendered) || 0;
                 document.getElementById('dragon-stage').textContent = data.stage || '—';
                 document.getElementById('dragon-level').textContent = data.level ?? '—';
                 document.getElementById('dragon-mood').textContent = data.mood || '—';
@@ -146,6 +161,20 @@
                 document.getElementById('cpu-load-bar').style.width = data.cpu_load ? data.cpu_load + '%' : '0%';
                 document.getElementById('ram-usage').textContent = data.ram ?? '—';
                 document.getElementById('ram-bar').style.width = data.ram_pct ? data.ram_pct + '%' : '0%';
+
+                const themes = data.themes;
+                if (themes && themes.available) {
+                    if (!themesLoaded) {
+                        themesLoaded = true;
+                        themes.available.forEach(name => {
+                            const opt = document.createElement('option');
+                            opt.value = name;
+                            opt.textContent = name.replace(/_/g, ' ');
+                            themeSelect.appendChild(opt);
+                        });
+                    }
+                    if (document.activeElement !== themeSelect) themeSelect.value = themes.active;
+                }
 
                 await refreshPlugins();
 
@@ -277,8 +306,39 @@
             button.addEventListener('click', () => interact(button.dataset.kind));
         });
 
+        const screenImg = document.getElementById('loki-screen');
+        let rendered = 0;
+        let screenTimer = null;
+
+        function refreshScreen() {
+            if (rendered <= 0) return;
+            const next = new Image();
+            next.onload = () => {
+                screenImg.src = next.src;
+                document.getElementById('screen-note').textContent = '';
+            };
+            next.onerror = () => {
+                document.getElementById('screen-note').textContent = 'Waiting for the first frame…';
+            };
+            next.src = '/screen.png?t=' + Date.now();
+        }
+
+        let themesLoaded = false;
+        const themeSelect = document.getElementById('theme-select');
+        themeSelect.addEventListener('change', async () => {
+            const body = new URLSearchParams({ name: themeSelect.value });
+            try {
+                const res = await fetch('/api/theme', { method: 'POST', body });
+                if (!res.ok) throw new Error('switch failed');
+                refreshScreen();
+            } catch (e) {
+                console.error(e);
+            }
+        });
+
         setInterval(refreshStatus, 2000);
         refreshStatus();
+        screenTimer = setInterval(refreshScreen, 700);
     </script>
     <script src="/static/krawl_map.js"></script>
 </body>

@@ -176,11 +176,88 @@ blink_enabled = true
 # Affects: display, display-password, ui.display, dragon.animation (draws dragon frames through the plugins.display framebuffer, sized by dragon.animation, on the same screen display-password draws to)
 [plugins.loki_animation]
 enabled = true
+# RGBA dragon frame so the theme backdrop (plugins/themes.py) shows through.
+transparent = true
 
 # Affects: loki_animation, display-password, ui.display (framebuffer and pixel format loki_animation renders to; ui.display sets the same ILI9486 480x320 panel)
 [plugins.display]
 pixel_format = "RGB565"
+
 framebuffer_path = "auto"
+# When no framebuffer can be opened (e.g. running on Windows), show the
+# animation in a Tk preview window instead of rendering silently.
+window = true
+# One status line along the bottom of the shared Loki screen.
+status_bar = true
+
+[plugins.display-password]
+enabled = true
+# Set demo = true to preview the cracked-AP card without real captures.
+demo = false
+
+# Capture engines: every engine is auto-detected on boot and started
+# automatically. Installed binaries run; missing ones show as "missing" in the
+# status panel (run tools/install_capture_engines.sh on the Pi to add them).
+[plugins.capture_engines]
+enabled = true
+auto_start = true
+iface = "wlan1"
+run_dir = "~/.local/share/loki/captures"
+wordlist = "/home/loki/wordlists/my_custom_wordlist.txt"
+restart = true
+restart_backoff = 5
+max_restarts = 5
+
+[plugins.capture_engines.engines.wpa_sec]
+api_key = ""
+
+[plugins.capture_engines.engines.onlinehashcrack]
+email = ""
+
+[plugins.capture_engines.engines.wigle]
+api_name = ""
+api_token = ""
+
+[plugins.capture_engines.engines.kismet]
+# Kismet/wardriving prefers its own interface so the attack engines can keep
+# running on the main one; leave empty to reuse "wlan1".
+iface = ""
+
+[plugins.capture_engines.engines.marauder]
+port = "/dev/ttyUSB0"
+command = "scanall"
+
+# On-device A2C AI brain (plugins/ai_brain.py): observes Bettercap telemetry
+# (or capture_engines as a fallback), picks an action and learns from the
+# reward. State is persisted to state_path between runs.
+[plugins.ai_brain]
+enabled = true
+learning = true
+deterministic = false
+decision_interval = 3.0
+state_path = "~/.local/share/loki/a2c_state.json"
+save_every_steps = 25
+gamma = 0.95
+actor_lr = 0.05
+critic_lr = 0.10
+temperature = 1.0
+entropy_beta = 0.01
+epsilon = 0.0
+show_overlay = true
+overlay_x = 6
+overlay_y = 6
+panel = true
+render_priority = 4
+
+# Screen themes (themes.py): lair, rick_and_morty, adventure_land, cyber,
+# space, forest. Switch live from the dashboard selector or
+# `python3 -m themes --set NAME`; saved choice beats `active`.
+[plugins.themes]
+enabled = true
+active = "rick_and_morty"
+rotate = 0
+state_path = "~/.local/share/loki/theme.txt"
+
 
 # Build-time hardware config for Raspberry Pi Zero 2 W and Raspberry Pi 4 Model B.
 # board selects the profile: "auto", "rpi_zero_2w", or "rpi4".

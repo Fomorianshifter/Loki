@@ -6,7 +6,8 @@ import tempfile
 import unittest
 from http import HTTPStatus
 from unittest import mock
-from urllib.request import urlopen
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -145,6 +146,95 @@ class TestConfigWebUI(unittest.TestCase):
         self.assertIn(("plugins", "wpa_sec", "api_key"), fields)
         self.assertEqual(fields[("plugins", "wpa_sec", "api_key")], "do-not-display")
         self.assertTrue(fields[("plugins", "wpa_sec", "enabled")])
+
+    def test_status_snapshot_includes_ai_brain(self):
+        ui = ConfigWebUI("config.toml")
+        ui.shared_state["ai_brain"] = {
+            "current_action": "scan",
+            "action_probs": {"scan": 0.6, "idle": 0.4},
+            "confidence": 0.6,
+            "last_reward": 0.25,
+            "last_value": 1.5,
+            "steps": 7,
+            "learning": True,
+            "source": "bettercap",
+            "hint": "probe for new networks",
+            "observation": {"ap_count": 3},
+        }
+        brain = ui._status_snapshot()["ai_brain"]
+        self.assertEqual(brain["current_action"], "scan")
+        self.assertEqual(brain["action_probs"], {"scan": 0.6, "idle": 0.4})
+        self.assertEqual(brain["steps"], 7)
+        self.assertTrue(brain["learning"])
+        self.assertEqual(brain["observation"], {"ap_count": 3})
+        self.assertNotIn("actor_weights", brain)
+
+        ui.shared_state["ai_brain"] = "not a dict"
+        self.assertNotIn("ai_brain", ui._status_snapshot())
+
+    def test_status_snapshot_includes_themes_and_system_fields(self):
+        ui = ConfigWebUI("config.toml")
+        ui.shared_state["themes"] = {
+            "active": "rick_and_morty",
+            "label": "Rick And Morty",
+            "available": ["lair", "rick_and_morty"],
+        }
+        ui.shared_state["system"] = {"cpu_temp": 48.5, "cpu_load": 12.0, "ram": "100 / 4000 MB", "ram_pct": 2.5}
+        snapshot = ui._status_snapshot()
+        self.assertEqual(snapshot["themes"]["active"], "rick_and_morty")
+        self.assertEqual(snapshot["themes"]["available"], ["lair", "rick_and_morty"])
+        self.assertEqual(snapshot["cpu_temp"], 48.5)
+        self.assertEqual(snapshot["ram_pct"], 2.5)
+        self.assertIn("xp_next", snapshot)
+
+    def test_serves_live_screen_png_and_theme_switch(self):
+        class Source:
+            def frame_png(self):
+                return b"\x89PNG fake"
+
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.toml"
+            config_path.write_text("enabled = true\n")
+            ui = ConfigWebUI(config_path, port=0)
+            ui.set_screen_source(Source())
+            seen = []
+            ui.set_theme_switcher(lambda name: name if name == "cyber" else None)
+            try:
+                ui.start()
+                port = ui.server.server_address[1]
+                with urlopen(f"http://127.0.0.1:{port}/screen.png") as response:
+                    self.assertEqual(response.headers["Content-Type"], "image/png")
+                    self.assertEqual(response.read(), b"\x89PNG fake")
+                request = Request(
+                    f"http://127.0.0.1:{port}/api/theme",
+                    data=b"name=cyber",
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                )
+                with urlopen(request) as response:
+                    self.assertEqual(json.loads(response.read()), {"active": "cyber"})
+                with self.assertRaises(HTTPError) as caught:
+                    urlopen(Request(
+                        f"http://127.0.0.1:{port}/api/theme",
+                        data=b"name=bogus",
+                        headers={"Content-Type": "application/x-www-form-urlencoded"},
+                    ))
+                self.assertEqual(caught.exception.code, HTTPStatus.BAD_REQUEST)
+            finally:
+                ui.stop()
+
+    def test_screen_endpoint_is_503_before_first_frame(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.toml"
+            config_path.write_text("enabled = true\n")
+            ui = ConfigWebUI(config_path, port=0)
+            try:
+                ui.start()
+                port = ui.server.server_address[1]
+                with self.assertRaises(HTTPError) as caught:
+                    urlopen(f"http://127.0.0.1:{port}/screen.png")
+                self.assertEqual(caught.exception.code, HTTPStatus.SERVICE_UNAVAILABLE)
+            finally:
+                ui.stop()
 
     def test_parses_existing_value_types(self):
         self.assertTrue(_parse_value("true", False))
@@ -439,7 +529,7 @@ class TestCompanionAndTelemetry(unittest.TestCase):
             self.assertIsNone(web_ui._read_cpu_temp())
         with mock.patch("builtins.open", side_effect=OSError("missing")):
             self.assertEqual(web_ui._read_ram(), (None, None))
-        with mock.patch("os.getloadavg", side_effect=OSError("missing")):
+        with mock.patch("os.getloadavg", side_effect=OSError("missing"), create=True):
             self.assertIsNone(web_ui._read_cpu_load())
 
     def test_dashboard_contains_interaction_buttons(self):

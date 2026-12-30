@@ -63,6 +63,45 @@ class TestDisplay(unittest.TestCase):
             display.close()
             Path(path).unlink(missing_ok=True)
 
+    def test_missing_framebuffer_with_window_uses_window_preview(self):
+        display = LokiDisplay(
+            width=4,
+            height=4,
+            pixel_format="RGB565",
+            framebuffer_path="/tmp/loki-display-does-not-exist",
+            window=True,
+        )
+        try:
+            self.assertIsNone(display.fb)
+            self.assertTrue(display.available)
+            drawn = []
+            display._draw_window = lambda image: (drawn.append(image), True)[1]
+            img = _FakeImage((4, 4), (0, 255, 0))
+            self.assertTrue(display.draw_frame(img))
+            self.assertEqual(drawn, [img])
+        finally:
+            display.close()
+
+    def test_window_preview_skips_regular_file_framebuffer(self):
+        with tempfile.NamedTemporaryFile(delete=False) as tmp:
+            path = tmp.name
+        try:
+            display = LokiDisplay(width=4, height=4, framebuffer_path=path, window=True)
+            self.assertIsNone(display.fb)
+            self.assertTrue(display.available)
+        finally:
+            display.close()
+            Path(path).unlink(missing_ok=True)
+
+    def test_missing_framebuffer_without_window_stays_unavailable(self):
+        display = LokiDisplay(
+            width=4,
+            height=4,
+            framebuffer_path="/tmp/loki-display-does-not-exist",
+        )
+        self.assertIsNone(display.fb)
+        self.assertFalse(display.available)
+
 
 class TestFramebufferFallback(unittest.TestCase):
     def _open_only(self, allowed):
