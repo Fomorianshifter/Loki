@@ -143,13 +143,31 @@ class ConfigWebUI:
         """Build the JSON payload for ``GET /api/status`` from shared state."""
         dragon = self.shared_state.get("loki_animation")
         if isinstance(dragon, dict):
-            return {
+            snapshot = {
                 "stage": dragon.get("stage", "unknown"),
                 "level": dragon.get("level", 0),
                 "xp": dragon.get("xp", 0),
                 "mood": dragon.get("mood", "unknown"),
             }
-        return {"stage": "unknown", "level": 0, "xp": 0, "mood": "unknown"}
+        else:
+            snapshot = {"stage": "unknown", "level": 0, "xp": 0, "mood": "unknown"}
+
+        capture = self.shared_state.get("capture_engines")
+        if isinstance(capture, dict):
+            snapshot["capture_engines"] = {
+                "summary": capture.get("summary", {}),
+                "engines": capture.get("engines", {}),
+                "cracks": capture.get("cracks", []),
+            }
+
+        ui = self.shared_state.get("ui")
+        if isinstance(ui, dict):
+            snapshot["ui"] = {
+                "rendered": ui.get("rendered", 0),
+                "renderers": ui.get("renderers", []),
+                "status": ui.get("status", ""),
+            }
+        return snapshot
 
     def _save(self, data: dict) -> None:
         fd, temporary_path = tempfile.mkstemp(

@@ -58,7 +58,7 @@ __pycache__/
 dkms.conf
 dragon_state.json
 loki.gif
-loki_preview.png
+loki_preview*.png
 modules.order
 venv/
 

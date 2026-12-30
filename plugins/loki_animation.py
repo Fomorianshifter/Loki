@@ -40,9 +40,7 @@ except Exception:
             pass
 
 
-# ---------------------------------------------------------------------------
 # Internal helpers
-# ---------------------------------------------------------------------------
 
 def _resolve_dragon_config(config) -> dict:
     """Resolve dragon config from the already parsed plugin config payload."""
@@ -124,9 +122,7 @@ def _get_display(dragon_anim_cfg: dict, display_cfg: dict | None = None):
         return None
 
 
-# ---------------------------------------------------------------------------
 # Plugin
-# ---------------------------------------------------------------------------
 
 class LokiAnimationPlugin(Plugin):
     """Dragon growth and animation plugin.
@@ -144,14 +140,15 @@ class LokiAnimationPlugin(Plugin):
         self._store = None
         self._animator = None
         self._display = None
+        self._ui = None  # shared LokiUI when started by main.py
+        self._latest_frame = None
+        self._frame_lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._stop_flag = False
         self._lock = threading.Lock()
         self._frame_index = 0
 
-    # ------------------------------------------------------------------
     # Plugin lifecycle
-    # ------------------------------------------------------------------
 
     def on_start(self, loki) -> None:
         try:
@@ -175,7 +172,15 @@ class LokiAnimationPlugin(Plugin):
             self._animator = DragonAnimator(anim_cfg)
 
             display_cfg = _resolve_display_config(self.config)
-            self._display = _get_display(anim_cfg, display_cfg)
+            ui = getattr(loki, "ui", None) if loki is not None else None
+            if ui is not None and callable(getattr(ui, "register_renderer", None)):
+                # main.py owns one shared screen: publish frames to the UI
+                # compositor instead of opening a second display window.
+                self._ui = ui
+                self._display = getattr(loki, "display", None) or getattr(ui, "display", None)
+                ui.register_renderer("loki_animation", self._ui_frame, priority=10)
+            else:
+                self._display = _get_display(anim_cfg, display_cfg)
 
             fps = self._animator.fps
             interval = 1.0 / fps
@@ -206,6 +211,18 @@ class LokiAnimationPlugin(Plugin):
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=2.0)
 
+        if self._ui is not None:
+            unregister = getattr(self._ui, "unregister_renderer", None)
+            if callable(unregister):
+                unregister("loki_animation")
+            # The shared display is owned by main.py; do not close it here.
+            self._ui = None
+        elif self._display is not None:
+            try:
+                self._display.close()
+            except Exception:
+                logger.debug("[LokiAnimation] display close failed", exc_info=True)
+
         with self._lock:
             if self._store and self._state:
                 try:
@@ -215,9 +232,7 @@ class LokiAnimationPlugin(Plugin):
 
         logger.info("[LokiAnimation] stopped")
 
-    # ------------------------------------------------------------------
     # Public interaction API
-    # ------------------------------------------------------------------
 
     def interact(self, kind: str) -> dict | None:
         """Award XP and mood for *kind* interaction.  Thread-safe.
@@ -241,9 +256,7 @@ class LokiAnimationPlugin(Plugin):
         logger.debug("[LokiAnimation] interact=%s result=%s", kind, result)
         return result
 
-    # ------------------------------------------------------------------
     # State snapshot (exposed to main loop via shared_state)
-    # ------------------------------------------------------------------
 
     @property
     def state(self) -> dict | None:
@@ -260,9 +273,7 @@ class LokiAnimationPlugin(Plugin):
                 "interactions": self._state.interactions,
             }
 
-    # ------------------------------------------------------------------
     # Render loop (background thread)
-    # ------------------------------------------------------------------
 
     def _render_loop(self, interval: float) -> None:
         while not self._stop_flag:
@@ -275,12 +286,20 @@ class LokiAnimationPlugin(Plugin):
 
                 if state is not None and self._animator is not None:
                     img = self._animator.render(state, frame)
-                    # LokiDisplay.fb is None when the framebuffer could not be
-                    # opened (headless mode).  We use getattr() with a default
-                    # here because DisplayFallback (main.py) does not expose fb,
-                    # so the check is intentionally safe for both display types.
-                    if self._display is not None and getattr(self._display, "fb", None) is not None:
-                        self._display.draw_frame(img)
+                    if self._ui is not None:
+                        with self._frame_lock:
+                            self._latest_frame = img
+                    else:
+                        # LokiDisplay.fb is None when the framebuffer could not be
+                        # opened (headless mode).  We use getattr() with a default
+                        # here because DisplayFallback (main.py) does not expose fb,
+                        # so the check is intentionally safe for both display types.
+                        drawable = self._display is not None and (
+                            getattr(self._display, "fb", None) is not None
+                            or getattr(self._display, "available", False)
+                        )
+                        if drawable:
+                            self._display.draw_frame(img)
             except Exception:
                 logger.exception("[LokiAnimation] render loop error")
 
@@ -288,6 +307,12 @@ class LokiAnimationPlugin(Plugin):
             sleep_time = interval - elapsed
             if sleep_time > 0:
                 time.sleep(sleep_time)
+
+
+    def _ui_frame(self, width: int, height: int):
+        """Renderer callback for the shared LokiUI compositor."""
+        with self._frame_lock:
+            return self._latest_frame
 
 
 # The main plugin loader expects the name ``Plugin``

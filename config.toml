@@ -120,6 +120,48 @@ enabled = true
 [plugins.display]
 pixel_format = "RGB565"
 framebuffer_path = "/dev/fb1"
+# When no framebuffer can be opened (e.g. running on Windows), show the
+# animation in a Tk preview window instead of rendering silently.
+window = true
+# One status line along the bottom of the shared Loki screen.
+status_bar = true
+
+[plugins.display-password]
+enabled = true
+# Set demo = true to preview the cracked-AP card without real captures.
+demo = false
+
+# Capture engines: every engine is auto-detected on boot and started
+# automatically. Installed binaries run; missing ones show as "missing" in the
+# status panel (run tools/install_capture_engines.sh on the Pi to add them).
+[plugins.capture_engines]
+enabled = true
+auto_start = true
+iface = "wlan1"
+run_dir = "~/.local/share/loki/captures"
+wordlist = "/home/loki/wordlists/my_custom_wordlist.txt"
+restart = true
+restart_backoff = 5
+max_restarts = 5
+
+[plugins.capture_engines.engines.wpa_sec]
+api_key = ""
+
+[plugins.capture_engines.engines.onlinehashcrack]
+email = ""
+
+[plugins.capture_engines.engines.wigle]
+api_name = ""
+api_token = ""
+
+[plugins.capture_engines.engines.kismet]
+# Kismet/wardriving prefers its own interface so the attack engines can keep
+# running on the main one; leave empty to reuse "wlan1".
+iface = ""
+
+[plugins.capture_engines.engines.marauder]
+port = "/dev/ttyUSB0"
+command = "scanall"
 
 # -------------------------------------------------------------------
 # Build-time hardware config (consumed by tools/gen_config.py)
