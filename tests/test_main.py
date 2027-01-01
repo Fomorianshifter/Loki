@@ -25,18 +25,18 @@ class _DummyPlugin:
 
 class PluginLoaderTests(unittest.TestCase):
     def test_list_module_names_are_normalized(self):
-        module = types.SimpleNamespace(Plugin=_DummyPlugin, __name__="plugins.ai_brain")
+        module = types.SimpleNamespace(Plugin=_DummyPlugin, __name__="plugins.a2c_brain")
         named_module = types.SimpleNamespace(
             Plugin=_DummyPlugin, __name__="plugins.other", PLUGIN_NAME="custom_name"
         )
 
         instances = main.instantiate_plugins(
             [module, named_module],
-            {"plugins": {"ai_brain": {"value": 1}, "custom_name": {"value": 2}}},
+            {"plugins": {"a2c_brain": {"value": 1}, "custom_name": {"value": 2}}},
         )
 
-        self.assertEqual(set(instances), {"ai_brain", "custom_name"})
-        self.assertEqual(instances["ai_brain"].config, {"value": 1})
+        self.assertEqual(set(instances), {"a2c_brain", "custom_name"})
+        self.assertEqual(instances["a2c_brain"].config, {"value": 1})
         self.assertEqual(instances["custom_name"].config, {"value": 2})
 
     def test_discover_plugins_loads_custom_directory(self):

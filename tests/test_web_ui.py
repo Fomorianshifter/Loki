@@ -198,9 +198,9 @@ class TestConfigWebUI(unittest.TestCase):
         self.assertEqual(fields[("plugins", "wpa_sec", "api_key")], "do-not-display")
         self.assertTrue(fields[("plugins", "wpa_sec", "enabled")])
 
-    def test_status_snapshot_includes_ai_brain(self):
+    def test_status_snapshot_includes_a2c_brain(self):
         ui = ConfigWebUI("config.toml")
-        ui.shared_state["ai_brain"] = {
+        ui.shared_state["a2c_brain"] = {
             "current_action": "scan",
             "action_probs": {"scan": 0.6, "idle": 0.4},
             "confidence": 0.6,
@@ -212,7 +212,7 @@ class TestConfigWebUI(unittest.TestCase):
             "hint": "probe for new networks",
             "observation": {"ap_count": 3},
         }
-        brain = ui._status_snapshot()["ai_brain"]
+        brain = ui._status_snapshot()["a2c_brain"]
         self.assertEqual(brain["current_action"], "scan")
         self.assertEqual(brain["action_probs"], {"scan": 0.6, "idle": 0.4})
         self.assertEqual(brain["steps"], 7)
@@ -220,8 +220,8 @@ class TestConfigWebUI(unittest.TestCase):
         self.assertEqual(brain["observation"], {"ap_count": 3})
         self.assertNotIn("actor_weights", brain)
 
-        ui.shared_state["ai_brain"] = "not a dict"
-        self.assertNotIn("ai_brain", ui._status_snapshot())
+        ui.shared_state["a2c_brain"] = "not a dict"
+        self.assertNotIn("a2c_brain", ui._status_snapshot())
 
     def test_status_snapshot_includes_companion_brain(self):
         ui = ConfigWebUI("config.toml")

@@ -18,7 +18,7 @@ page strip. Every word in a shot is drawn by LokiUI.
 
 | | |
 |---|---|
-| **scene** - theme + dragon + companion + FEED / PLAY + control pills | **brain** - AI reward breakdown, observation, probs, pet, engines |
+| **scene** - theme + dragon + companion + FEED / PLAY + control pills | **brain** - reward breakdown, observation, probs, pet, engines |
 | ![scene](pages/scene.png) | ![brain](pages/brain.png) |
 | **tools** - one tile per plugin + the engine / plugin roster | **krawl** - attacker world map + recent entries |
 | ![tools](pages/tools.png) | ![krawl](pages/krawl.png) |
@@ -98,7 +98,7 @@ Three things are pinned so the gallery is identical on every machine:
   installed fonts instead. (Pillow 10.1+ is needed for that bundled scalable
   font; an older Pillow falls back to its 6x11 bitmap font, so `--check` will
   report drift there.)
-- **Clocks and RNG** - ai_brain / companion_brain seeds, the dragon blink RNG,
+- **Clocks and RNG** - a2c_brain / companion_brain seeds, the dragon blink RNG,
   the dragon frame numbers and the reaction ages are fixed, so `--check`
   reports every frame pixel-identical.
 

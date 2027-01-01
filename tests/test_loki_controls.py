@@ -153,7 +153,7 @@ def _cap_state(**overrides):
 def _frame_with(**extra):
     frame = {
         "capture_engines": _cap_state(),
-        "ai_brain": {"current_action": "scan", "last_reward": 3.85},
+        "a2c_brain": {"current_action": "scan", "last_reward": 3.85},
         "system": {"ip": "10.0.0.42", "cpu_temp": 47.2},
     }
     frame.update(extra)
@@ -268,7 +268,7 @@ class MirrorTests(unittest.TestCase):
         ]
         for action, phrase in cases:
             with self.subTest(action=action):
-                frame = {"ai_brain": {"current_action": action, "last_reward": 0.0}}
+                frame = {"a2c_brain": {"current_action": action, "last_reward": 0.0}}
                 plugin.on_tick(frame)
                 self.assertEqual(frame["loki_controls"]["live"]["doing"], phrase)
         frame = {"capture_engines": _cap_state(self_heal_pending=True)}
@@ -314,11 +314,11 @@ class MirrorTests(unittest.TestCase):
     def test_malformed_shared_state_never_raises(self):
         plugin, shared, _ = _make_plugin()
         junk_frames = [
-            {"capture_engines": "junk", "ai_brain": [1, 2], "system": 5, "memtemp": None},
+            {"capture_engines": "junk", "a2c_brain": [1, 2], "system": 5, "memtemp": None},
             {"capture_engines": {"summary": "x", "engines": [], "cracks": "y", "iface": 7}},
             {"capture_engines": {"engines": {"x": "nope", "metasploit": {"status": 9}},
                                  "summary": {"total": "abc", "running": object()}}},
-            {"ai_brain": {"current_action": 12, "last_reward": "nan"}},
+            {"a2c_brain": {"current_action": 12, "last_reward": "nan"}},
             {"system": {"ip": 5, "ips": "no", "cpu_temp": "cold"}},
         ]
         for frame in junk_frames:
@@ -373,19 +373,19 @@ class MirrorTests(unittest.TestCase):
 
     def test_hold_phrase_and_active_flag_expire(self):
         plugin, shared, _ = _make_plugin({"hold_seconds": 30})
-        idle = {"ai_brain": {"current_action": "idle", "last_reward": 0.0}}
+        idle = {"a2c_brain": {"current_action": "idle", "last_reward": 0.0}}
         _tick(plugin, shared, idle)
         self.assertEqual(shared["loki_controls"]["live"]["doing"], "idle")
         result = plugin.control_action("scan", source="screen")
         self.assertTrue(result["ok"])
-        _tick(plugin, shared, {"ai_brain": {"current_action": "idle", "last_reward": 0.0}})
+        _tick(plugin, shared, {"a2c_brain": {"current_action": "idle", "last_reward": 0.0}})
         live = shared["loki_controls"]["live"]
         self.assertEqual(live["doing"], "scanning wlan1")
         rows = {a["id"]: a for a in shared["loki_controls"]["actions"]}
         self.assertTrue(rows["scan"]["active"])
         # force the hold to expire
         plugin._hold["scan"] = time.time() - 1.0
-        _tick(plugin, shared, {"ai_brain": {"current_action": "idle", "last_reward": 0.0}})
+        _tick(plugin, shared, {"a2c_brain": {"current_action": "idle", "last_reward": 0.0}})
         self.assertEqual(shared["loki_controls"]["live"]["doing"], "idle")
         rows = {a["id"]: a for a in shared["loki_controls"]["actions"]}
         self.assertFalse(rows["scan"]["active"])
@@ -662,7 +662,7 @@ class QueueAndFrameTests(unittest.TestCase):
                 del root[stale]
 
         for _ in range(3):
-            frame = {"capture_engines": _cap_state(), "ai_brain": {"current_action": "idle"}}
+            frame = {"capture_engines": _cap_state(), "a2c_brain": {"current_action": "idle"}}
             plugin.on_tick(frame)
             self.assertIn("loki_controls", frame)
             self.assertIn("control_queue", frame)
@@ -678,7 +678,7 @@ class QueueAndFrameTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         # queue append through the root dict is drained on the next frame
         root["control_queue"].append({"id": "crack", "ts": time.time(), "source": "screen"})
-        frame = {"capture_engines": _cap_state(), "ai_brain": {"current_action": "idle"}}
+        frame = {"capture_engines": _cap_state(), "a2c_brain": {"current_action": "idle"}}
         plugin.on_tick(frame)
         swap(frame)
         self.assertIs(root["control_queue"], first_queue)

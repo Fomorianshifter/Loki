@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import main
-from plugins.ai_brain import A2CBrainPlugin
+from plugins.a2c_brain import A2CBrainPlugin
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -82,19 +82,19 @@ class PluginLoaderTests(unittest.TestCase):
     def test_instantiate_plugins_skips_base_and_disabled(self):
         modules = {
             "base": types.SimpleNamespace(Plugin=_DummyPlugin),
-            "ai_brain": types.SimpleNamespace(Plugin=_DummyPlugin),
+            "a2c_brain": types.SimpleNamespace(Plugin=_DummyPlugin),
             "scan": types.SimpleNamespace(Plugin=_DummyPlugin),
         }
         config = {
             "plugins": {
-                "ai_brain": {"enabled": True},
+                "a2c_brain": {"enabled": True},
                 "scan": {"enabled": False},
             }
         }
 
         instances = main.instantiate_plugins(modules, config)
 
-        self.assertIn("ai_brain", instances)
+        self.assertIn("a2c_brain", instances)
         self.assertNotIn("scan", instances)
         self.assertNotIn("base", instances)
 
@@ -393,15 +393,15 @@ class A2CBrainPluginTests(unittest.TestCase):
             loki = _FakeLoki()
             plugin.on_start(loki)
 
-            self.assertIn("ai_brain", loki.ui.renderers)
-            fn, priority = loki.ui.renderers["ai_brain"]
+            self.assertIn("a2c_brain", loki.ui.renderers)
+            fn, priority = loki.ui.renderers["a2c_brain"]
             self.assertEqual(priority, plugin.render_priority)
-            self.assertIn("ai_brain", loki.ui.chips)
-            self.assertNotIn("ai_brain", loki.ui.elements)
-            self.assertIn("AI I", loki.ui.chips["ai_brain"])
+            self.assertIn("a2c_brain", loki.ui.chips)
+            self.assertNotIn("a2c_brain", loki.ui.elements)
+            self.assertIn("A2C I", loki.ui.chips["a2c_brain"])
 
             plugin.on_tick({"bettercap": {"ap_count": 4, "client_count": 2}})
-            self.assertIn(plugin.state["current_action"], loki.ui.chips["ai_brain"])
+            self.assertIn(plugin.state["current_action"], loki.ui.chips["a2c_brain"])
 
             image = fn(480, 320)
             self.assertEqual(image.size, (480, 320))
@@ -409,8 +409,8 @@ class A2CBrainPluginTests(unittest.TestCase):
             self.assertEqual(fn(64, 48).size, (64, 48))
 
             plugin.on_stop()
-            self.assertNotIn("ai_brain", loki.ui.renderers)
-            self.assertNotIn("ai_brain", loki.ui.chips)
+            self.assertNotIn("a2c_brain", loki.ui.renderers)
+            self.assertNotIn("a2c_brain", loki.ui.chips)
 
     def test_fallback_text_element_is_docked_right_when_chip_api_missing(self):
         class _PlainUI:
@@ -438,13 +438,13 @@ class A2CBrainPluginTests(unittest.TestCase):
             plugin = _make_plugin(td)
             loki = types.SimpleNamespace(ui=_PlainUI())
             plugin.on_start(loki)
-            overlay = loki.ui.elements["ai_brain"]
+            overlay = loki.ui.elements["a2c_brain"]
             self.assertGreaterEqual(overlay.position[0], 480 // 2)
             self.assertLess(overlay.position[1], 10)
             plugin.on_tick({"bettercap": {"ap_count": 4, "client_count": 2}})
             self.assertIn(plugin.state["current_action"], overlay.value)
             plugin.on_stop()
-            self.assertNotIn("ai_brain", loki.ui.elements)
+            self.assertNotIn("a2c_brain", loki.ui.elements)
 
 
 def _capture_state(running, cracks=None, error=0, failed=0):
@@ -471,7 +471,7 @@ class RewardConfigAndBreakdownTests(unittest.TestCase):
         import tomllib
 
         data = tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8"))
-        brain = data["plugins"]["ai_brain"]
+        brain = data["plugins"]["a2c_brain"]
         for key, default in A2CBrainPlugin.DEFAULT_REWARD_WEIGHTS.items():
             self.assertIn(key, brain, key)
             self.assertAlmostEqual(float(brain[key]), default, msg=key)
@@ -582,7 +582,7 @@ class RewardConfigAndBreakdownTests(unittest.TestCase):
                 all(value == 0.0 for value in breakdown["terms"].values())
             )
             self.assertEqual(state["observation"]["reward_breakdown"], breakdown)
-            self.assertEqual(shared["ai_brain"], state)
+            self.assertEqual(shared["a2c_brain"], state)
 
             plugin.on_tick(shared)
             breakdown = plugin.state["reward_breakdown"]
@@ -989,8 +989,8 @@ class StatusApiBreakdownTests(unittest.TestCase):
             self.assertAlmostEqual(plugin.state["last_reward"], 3.85, places=4)
 
             ui = ConfigWebUI("config.toml")
-            ui.shared_state["ai_brain"] = plugin.state
-            brain = ui._status_snapshot()["ai_brain"]
+            ui.shared_state["a2c_brain"] = plugin.state
+            brain = ui._status_snapshot()["a2c_brain"]
             self.assertEqual(brain["last_reward"], plugin.state["last_reward"])
             breakdown = brain["observation"]["reward_breakdown"]
             self.assertAlmostEqual(breakdown["terms"]["cracks"], 3.0)
@@ -1113,7 +1113,7 @@ class PetRewardTests(unittest.TestCase):
             loki = types.SimpleNamespace(shared_state=root, ui=None)
             plugin.on_start(loki)
             # main.py hands each on_tick a fresh frame dict without "pet"
-            # because pet_actions runs after ai_brain in the same frame.
+            # because pet_actions runs after a2c_brain in the same frame.
             plugin.on_tick(_capture_state(2))
             self.assertEqual(plugin.state["reward_breakdown"]["reason"], "baseline")
             self.assertEqual(plugin.state["observation"]["pet_fed"], 1)
@@ -1461,7 +1461,7 @@ class CompanionRewardTests(unittest.TestCase):
             root = {"companion": {"useful": 1, "name": "Xen"}}
             loki = types.SimpleNamespace(shared_state=root, ui=None)
             plugin.on_start(loki)
-            # Frame dict has no "companion" (companions ticks after ai_brain):
+            # Frame dict has no "companion" (companions ticks after a2c_brain):
             # the persistent root copy is read.
             plugin.on_tick(_capture_state(2))
             self.assertEqual(plugin.state["last_reward"], 0.0)
@@ -1485,7 +1485,7 @@ class CompanionRewardTests(unittest.TestCase):
         import tomllib
 
         data = tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8"))
-        brain = data["plugins"]["ai_brain"]
+        brain = data["plugins"]["a2c_brain"]
         self.assertEqual(brain["reward_companion"], 0.3)
         self.assertEqual(
             A2CBrainPlugin.DEFAULT_REWARD_WEIGHTS["reward_companion"], 0.3
@@ -1724,7 +1724,7 @@ class TuningChartTests(unittest.TestCase):
 
         for name in ("config.toml", "config.example.toml"):
             data = tomllib.loads((ROOT / name).read_text(encoding="utf-8"))
-            brain = data["plugins"]["ai_brain"]
+            brain = data["plugins"]["a2c_brain"]
             self.assertIs(brain["enabled"], True, name)
             self.assertIs(brain["learning"], True, name)
             self.assertIs(brain["deterministic"], False, name)
@@ -2107,7 +2107,7 @@ class FlipperRewardTests(unittest.TestCase):
             for key, value in expected_flipper.items():
                 self.assertEqual(flipper.get(key), value, f"{name}: {key}")
             self.assertEqual(set(flipper), set(expected_flipper), name)
-            brain = data["plugins"]["ai_brain"]
+            brain = data["plugins"]["a2c_brain"]
             for key, value in expected_brain.items():
                 self.assertEqual(brain.get(key), value, f"{name}: {key}")
             companion = data["plugins"]["companion_brain"]
@@ -2116,7 +2116,7 @@ class FlipperRewardTests(unittest.TestCase):
         # The shipped configs stay identical apart from their headers.
         stock = (ROOT / "config.toml").read_text(encoding="utf-8").split("\n", 1)[1]
         example = (ROOT / "config.example.toml").read_text(encoding="utf-8")
-        for section in ("[plugins.flipper]", "[plugins.ai_brain]", "[plugins.companion_brain]"):
+        for section in ("[plugins.flipper]", "[plugins.a2c_brain]", "[plugins.companion_brain]"):
             self.assertIn(section, stock)
             self.assertIn(section, example)
 

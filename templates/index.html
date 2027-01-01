@@ -92,7 +92,7 @@
 
         <section class="pane" id="pane-brain" data-page="brain" role="tabpanel" aria-labelledby="tab-brain">
             <div class="pane-inner">
-                <p class="swipe-hint">The device BRAIN page in full: AI brain, reward, engines and metrics — plus the companion and system cards.</p>
+                <p class="swipe-hint">The device BRAIN page in full: A2C brain, reward, engines and metrics — plus the companion and system cards.</p>
                 <div class="stat-grid">
                     <div class="card p-4">
                         <h2 class="text-lg mb-3">System</h2>
@@ -142,8 +142,8 @@
 
                 <div class="stat-grid">
                     <div class="card p-4">
-                        <h2 class="text-lg mb-2">AI brain</h2>
-                        <div class="stat-card" data-stat="ai"><div class="muted">Waiting for AI brain data…</div></div>
+                        <h2 class="text-lg mb-2">A2C brain</h2>
+                        <div class="stat-card" data-stat="a2c"><div class="muted">Waiting for A2C brain data…</div></div>
                     </div>
                     <div class="card p-4">
                         <h2 class="text-lg mb-2">Krawl honeypot</h2>
@@ -364,7 +364,7 @@
         window.addEventListener('resize', () => goTo(currentPage, false));
 
         // Old bookmarks / links may carry the pre-4-page names (screen, stats); map them.
-        const HASH_ALIASES = { screen: 'scene', game: 'scene', stats: 'brain', ai: 'brain', map: 'krawl', crawl: 'krawl' };
+        const HASH_ALIASES = { screen: 'scene', game: 'scene', stats: 'brain', a2c: 'brain', map: 'krawl', crawl: 'krawl' };
         const rawHash = (window.location.hash || '').replace('#', '');
         const initialPage = HASH_ALIASES[rawHash] || rawHash;
         if (PAGES.indexOf(initialPage) >= 0) {

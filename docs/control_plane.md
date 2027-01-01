@@ -76,19 +76,19 @@ Republished every tick into `frame_state` (so `main.py`'s stale-key cleanup neve
 | --- | --- | --- |
 | `doing` | derived | always a non-empty ≤24 char phrase (below) |
 | `engines_running`, `engines_total` | `capture_engines.summary` | omitted when there is no capture state (`total > 0` only) |
-| `reward` | `ai_brain.last_reward` | omitted when the brain is absent |
+| `reward` | `a2c_brain.last_reward` | omitted when the brain is absent |
 | `cracks` | `summary.crack_count` (fallback: `summary.cracks` / `cracks`) | omitted without capture state |
 | `ip` | `system.ip` → `memtemp.ip` → first of `system.ips` / `memtemp.ips` | omitted when unknown |
 | `temp` | `system.cpu_temp` → `memtemp.cpu_temp` | °C, omitted when unknown |
 | `last_event` | last action | `null` before the first action; dict `{id, text, ok, ts, action, source}` afterwards |
-| `action` | `ai_brain.current_action` | e.g. `scan`, `idle`; omitted when absent |
+| `action` | `a2c_brain.current_action` | e.g. `scan`, `idle`; omitted when absent |
 | `degraded`, `heal_pending`, `iface`, `queue` | capture state | extras for dashboards |
 
 `doing` phrases, in priority order:
 
 1. the freshest held tap: `scanning <iface>`, `running msfconsole` / `starting msfconsole`, `healing engines`, `cracking handshakes` (for `hold_seconds`);
 2. `healing engines` while `capture_engines.self_heal_pending` is true;
-3. the AI brain's current action: `scan`→`scanning <iface>`, `channel_hop`→`channel hopping`, `focus_ap`→`focusing AP`, `cooldown`→`cooling down`;
+3. the A2C brain's current action: `scan`→`scanning <iface>`, `channel_hop`→`channel hopping`, `focus_ap`→`focusing AP`, `cooldown`→`cooling down`;
 4. `cracking handshakes` while the hashcat engine is `running`;
 5. `waiting for engines` when capture state exists but no engine is running;
 6. `idle`.

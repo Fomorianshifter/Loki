@@ -4,7 +4,7 @@ Loki talks to a Flipper Zero through the **Loki Companion FAP** running on the
 Flipper and the **Flipper bridge plugin** (`plugins/flipper.py`) running inside
 Loki. The Flipper sends RFID/NFC/IR/Sub-GHz readings, battery/status lines and
 FEED/PLAY taps; Loki turns them into screen controls (the **FLIPPER** tile and
-overlay on the tools page), web API calls (`/api/flipper`) and richer AI-brain
+overlay on the tools page), web API calls (`/api/flipper`) and richer A2C-brain
 training data (flipper + curiosity reward terms, action masking, experience
 replay and best-brain checkpoints).
 
@@ -18,7 +18,7 @@ replay and best-brain checkpoints).
 | Mock Flipper | `tools/flipper_mock.py` | Hardware-free Flipper simulator (library + CLI) for tests, previews and mock mode |
 | Screen controls | `loki_ui.py` / `loki_tiles.py` | **FLIPPER** tools tile + overlay buttons (SCAN, SUBGHZ, NFC, IR, RFID, FEED, PLAY, SYNC) |
 | Web controls | `web_ui.py` | `GET /api/flipper`, `POST /api/flipper/action`, flipper block in `/api/status` |
-| Brain tuning | `plugins/ai_brain.py` | `flipper` + `curiosity` reward terms, Flipper observation features, action masking |
+| Brain tuning | `plugins/a2c_brain.py` | `flipper` + `curiosity` reward terms, Flipper observation features, action masking |
 | Replay + checkpoints | `plugins/experience_replay.py` | Records transitions, prioritized sampling, best-brain checkpoint + auto-restore |
 | Contract check | `tools/check_flipper.py` | Static/contract check for the whole Flipper stack (exit 0/1/2) |
 
@@ -54,7 +54,7 @@ replay and best-brain checkpoints).
   controls overlay, the Flipper card in the dashboard **Tools** pane,
   `/api/flipper` and `/api/flipper/action`.
 - **Brain + replay**: Flipper/curiosity reward terms and masking in
-  `plugins/ai_brain.py`; `plugins/experience_replay.py` for transitions,
+  `plugins/a2c_brain.py`; `plugins/experience_replay.py` for transitions,
   prioritized replay and best-brain checkpoints.
 - **Contract check**: `tools/check_flipper.py`.
 - **BadUSB scripts for the Flipper SD card**: `flipper/badusb/` (392 `.txt`
@@ -397,7 +397,7 @@ present (otherwise queued and drained later; never both).
 
 ## 7. How Flipper events train the brain
 
-Every reward tick `plugins/ai_brain.py` reads `shared_state["flipper"]` /
+Every reward tick `plugins/a2c_brain.py` reads `shared_state["flipper"]` /
 `shared_state["flipper_events"]` and turns them into learning signal:
 
 | Term | Config key | Default | When it pays |
@@ -431,7 +431,7 @@ Every reward tick `plugins/ai_brain.py` reads `shared_state["flipper"]` /
 ### Experience replay and best-brain checkpoints
 
 `plugins/experience_replay.py` (stdlib only) is used by
-`plugins/companion_brain.py`: each AI-brain reward tick records one transition
+`plugins/companion_brain.py`: each A2C-brain reward tick records one transition
 `{ts, reward, raw_reward, terms, action, actor, context, next_context, value,
 advantage, updates, id, priority, rare}` to a JSONL file, samples prioritized
 mini-batches (captures and events whose reward terms name `cracks` or contain

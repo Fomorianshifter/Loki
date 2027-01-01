@@ -55,7 +55,7 @@ tick; every event still pays):
 | `level` | companion level crossed (`1 + xp // xp_per_level`) | 0 | 0 | 45 |
 | `krawl` | `krawl.honeypot_triggers` / `credentials_captured` rose | +1 | `xp_krawl` 2 per new hit | 50 |
 | `control` | new `loki_controls["live"]["last_event"]` id (dict with `id` / `text`, or a plain string) | +1 per event id | `xp_control` 1 | 60 |
-| `discovery` | `bettercap` `ap_count`/`client_count` rose, or `ai_brain.observation` `delta_ap`/`delta_clients` | +1 | `xp_new_ap` 1 per new signal | 70 |
+| `discovery` | `bettercap` `ap_count`/`client_count` rose, or `a2c_brain.observation` `delta_ap`/`delta_clients` | +1 | `xp_new_ap` 1 per new signal | 70 |
 | `brain` | `companion_brain` top-weight actor's `suggestion` changed | 0 | `xp_brain` 1 | 80 |
 | `feed` / `play` | FEED / PLAY hand-off from `pet_actions` | 0 (`acts` +1) | `xp_feed` 1 / `xp_play` 2 | - |
 
@@ -67,9 +67,9 @@ never baselined: a new event id always quips once.
 
 ## Counters, levels, mood
 
-- `useful` - monotonic count of help events (table above). `ai_brain`
+- `useful` - monotonic count of help events (table above). `a2c_brain`
   rewards `shared_state["companion"]["useful"]` at +0.3 per new increment
-  (`[plugins.ai_brain] reward_companion`), paid once, carried forward when the
+  (`[plugins.a2c_brain] reward_companion`), paid once, carried forward when the
   block is absent. It is a total across all companions, so switching themes
   never makes it go backwards.
 - `acts` - monotonic count of things the companion did or said (boot lines,

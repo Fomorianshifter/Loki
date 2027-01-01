@@ -26,7 +26,7 @@ SELFCHECK = TOOLS / "selfcheck.py"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from plugins.ai_brain import A2CBrainPlugin
+from plugins.a2c_brain import A2CBrainPlugin
 from plugins.capture_engines import ENGINES
 
 
@@ -102,7 +102,7 @@ def config_text(
     )
     if brain:
         parts.append(
-            "[plugins.ai_brain]\n"
+            "[plugins.a2c_brain]\n"
             "enabled = true\n"
             "learning = true\n"
             "decision_interval = 3.0\n"
@@ -834,7 +834,7 @@ class ConfigTests(unittest.TestCase):
     def test_legacy_and_alias_pages_normalise_like_loki_ui(self):
         self.assertEqual(selfcheck._normalize_pages(["scene", "stats", "tools"]),
                          ["scene", "brain", "tools", "krawl"])
-        self.assertEqual(selfcheck._normalize_pages(["game", "ai", "map"]),
+        self.assertEqual(selfcheck._normalize_pages(["game", "a2c", "map"]),
                          ["scene", "brain", "krawl"])
         self.assertEqual(selfcheck._normalize_pages(["scene", "crawl", "scene", "bogus"]),
                          ["scene", "krawl"])
@@ -864,13 +864,13 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(selfcheck.PAGE_ALIASES, dict(loki_ui.PAGE_ALIASES))
         samples = [
             ["scene", "stats", "tools"], ["scene", "brain", "tools", "krawl"],
-            ["game", "ai", "map"], ["scene", "crawl", "scene", "bogus"], [],
+            ["game", "a2c", "map"], ["scene", "crawl", "scene", "bogus"], [],
             "scene, stats", None, ["stats"], ["tools", "brain"],
         ]
         for value in samples:
             pages = selfcheck._normalize_pages(value)
             self.assertEqual(pages, loki_ui._normalize_pages(value), value)
-            for candidate in ("scene", "stats", "ai", "game", "map", "crawl",
+            for candidate in ("scene", "stats", "a2c", "game", "map", "crawl",
                               "brain", "tools", "krawl", "1", "", 2):
                 self.assertEqual(
                     selfcheck._canonical_page(candidate),
@@ -1137,7 +1137,7 @@ class RewardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             cfg, _ = make_tree(td)
             report = run_collect(
-                cfg, ai_brain=types.SimpleNamespace(A2CBrainPlugin=DriftBrain)
+                cfg, a2c_brain=types.SimpleNamespace(A2CBrainPlugin=DriftBrain)
             )
             reward = report["reward"]
             self.assertTrue(reward["available"])
@@ -1168,7 +1168,7 @@ class RewardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             cfg, _ = make_tree(td)
             report = run_collect(
-                cfg, ai_brain=types.SimpleNamespace(A2CBrainPlugin=TermsBrain)
+                cfg, a2c_brain=types.SimpleNamespace(A2CBrainPlugin=TermsBrain)
             )
             reward = report["reward"]
             self.assertEqual(reward["breakdown_source"], "plugin")
@@ -1243,7 +1243,7 @@ class RewardTests(unittest.TestCase):
             cfg, _ = make_tree(td)
             report = run_collect(
                 cfg, action="idle",
-                ai_brain=types.SimpleNamespace(A2CBrainPlugin=MethodTermsBrain),
+                a2c_brain=types.SimpleNamespace(A2CBrainPlugin=MethodTermsBrain),
             )
             reward = report["reward"]
             self.assertEqual(reward["action"], "idle")
@@ -1309,7 +1309,7 @@ class RewardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             cfg, _ = make_tree(td)
             report = run_collect(
-                cfg, ai_brain=types.SimpleNamespace(A2CBrainPlugin=CappedBrain)
+                cfg, a2c_brain=types.SimpleNamespace(A2CBrainPlugin=CappedBrain)
             )
             reward = report["reward"]
             self.assertEqual(reward["breakdown_source"], "plugin")
@@ -1340,10 +1340,10 @@ class RewardTests(unittest.TestCase):
         self.assertIsNone(selfcheck._coerce_terms("nope"))
         self.assertIsNone(selfcheck._coerce_terms({}))
 
-    def test_reward_block_when_ai_brain_is_missing(self):
+    def test_reward_block_when_a2c_brain_is_missing(self):
         with tempfile.TemporaryDirectory() as td:
             cfg, _ = make_tree(td)
-            report = run_collect(cfg, ai_brain=types.SimpleNamespace())
+            report = run_collect(cfg, a2c_brain=types.SimpleNamespace())
             self.assertFalse(report["reward"]["available"])
             self.assertIn("error", report["reward"])
             self.assertIn("selfcheck_error", report["hard_failures"])
@@ -1534,14 +1534,14 @@ class FlipperTermTests(unittest.TestCase):
             self.assertTrue(reward["breakdown_matches"])
 
     def test_simulated_tick_crossing_the_threshold_pays_tools_ready(self):
-        import plugins.ai_brain as ai_brain_module
+        import plugins.a2c_brain as a2c_brain_module
 
         with tempfile.TemporaryDirectory() as td:
             cfg, _ = make_tree(td)
             # running 2 -> 3: +3.0 new crack + 0.5 engine_up + 0.15 drip
             # + 0.75 tools_ready (newly reaching the 3-running threshold).
             reward = selfcheck.simulate_reward_tick(
-                ai_brain_module, None, 2, [], new_engines=1, action="scan",
+                a2c_brain_module, None, 2, [], new_engines=1, action="scan",
                 state_dir=td,
             )
             self.assertTrue(reward["available"], reward)
@@ -1557,7 +1557,7 @@ class FlipperTermTests(unittest.TestCase):
             self.assertIn("engines newly reached 3+ running", details["tools_ready"])
             # Already ready before the tick (4 -> 5): no tools_ready bonus.
             steady = selfcheck.simulate_reward_tick(
-                ai_brain_module, None, 4, [], new_engines=1, action="scan",
+                a2c_brain_module, None, 4, [], new_engines=1, action="scan",
                 state_dir=str(Path(td) / "second"),
             )
             steady_terms = {t["name"]: t["value"] for t in steady["terms"]}
@@ -1566,7 +1566,7 @@ class FlipperTermTests(unittest.TestCase):
 
     def test_real_brain_flipper_metrics_drive_the_term_details(self):
         with tempfile.TemporaryDirectory() as td:
-            from plugins.ai_brain import A2CBrainPlugin
+            from plugins.a2c_brain import A2CBrainPlugin
 
             plugin = A2CBrainPlugin({
                 "enabled": True, "learning": False, "decision_interval": 0,
@@ -1635,8 +1635,8 @@ class FlipperTermTests(unittest.TestCase):
             ))
             text = cfg.read_text(encoding="utf-8")
             text = text.replace(
-                "[plugins.ai_brain]\n",
-                "[plugins.ai_brain]\n"
+                "[plugins.a2c_brain]\n",
+                "[plugins.a2c_brain]\n"
                 "reward_flipper_event = 5.0\n"
                 "reward_mimikatz_cred = 4.0\n"
                 "penalty_idle_with_targets = 0.3\n"
@@ -1696,8 +1696,8 @@ class FlipperTermTests(unittest.TestCase):
                 "mock = false\n"
             ))
             text = cfg.read_text(encoding="utf-8").replace(
-                "[plugins.ai_brain]\n",
-                "[plugins.ai_brain]\n"
+                "[plugins.a2c_brain]\n",
+                "[plugins.a2c_brain]\n"
                 "adaptive_lr = true\nlr_decay = 0.999\nlr_min_scale = 0.25\n"
                 "reward_norm = true\nreward_norm_alpha = 0.01\nreward_norm_floor = 0.05\n"
                 "entropy_decay = 0.9999\nentropy_min = 0.002\n"

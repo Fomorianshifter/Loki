@@ -17,11 +17,11 @@ the Pi with no external ML dependencies.  Each decision:
 5. persist actor/critic weights plus the seen-crack keys atomically every
    `save_every_steps`, on the first new crack, and on shutdown.
 
-It publishes its state through `self.state` (`shared_state["ai_brain"]`), draws
+It publishes its state through `self.state` (`shared_state["a2c_brain"]`), draws
 a one-line badge on the shared screen through the Loki UI, and registers an
 optional full card renderer.
 
-Configuration (`[plugins.ai_brain]` in config.toml) — all optional:
+Configuration (`[plugins.a2c_brain]` in config.toml) — all optional:
 
     enabled           = true
     learning          = false    # online A2C updates
@@ -129,7 +129,7 @@ except Exception:  # running without plugins/base.py (Loki core branch)
             self.config = config if isinstance(config, dict) else {}
 
 
-logger = logging.getLogger("loki.plugins.ai_brain")
+logger = logging.getLogger("loki.plugins.a2c_brain")
 
 DEFAULT_STATE_PATH = "~/.local/share/loki/a2c_state.json"
 
@@ -173,7 +173,7 @@ class A2CBrainPlugin(Plugin):
     )
     # Tuned defaults: the capture (reward_crack 3.0) is the 1.00 anchor and the
     # dense rows are the 0.10 / 0.05 / 0.02 / -0.02 / -0.05 ratios times 3.0.
-    # All are overridable from [plugins.ai_brain] in config.toml.
+    # All are overridable from [plugins.a2c_brain] in config.toml.
     DEFAULT_REWARD_WEIGHTS = {
         "reward_crack": 3.0,
         "reward_engine_up": 0.5,
@@ -430,7 +430,7 @@ class A2CBrainPlugin(Plugin):
         root_state = getattr(loki, "shared_state", None) if loki is not None else None
         self._shared_state = root_state if isinstance(root_state, dict) else None
         if not self.enabled:
-            logger.info("[AI Brain] disabled in config")
+            logger.info("[A2C Brain] disabled in config")
             return
 
         self._load_state()
@@ -441,12 +441,12 @@ class A2CBrainPlugin(Plugin):
             register = getattr(ui, "register_renderer", None)
             if callable(register):
                 try:
-                    register("ai_brain", self._render, priority=self.render_priority)
+                    register("a2c_brain", self._render, priority=self.render_priority)
                 except Exception:
-                    logger.debug("AI Brain renderer registration failed", exc_info=True)
+                    logger.debug("A2C Brain renderer registration failed", exc_info=True)
             self._attach_overlay(ui)
         logger.info(
-            "[AI Brain] started (learning=%s, model=%s, decision_interval=%.2fs)",
+            "[A2C Brain] started (learning=%s, model=%s, decision_interval=%.2fs)",
             self.learning,
             self.model_name,
             self.decision_interval,
@@ -581,7 +581,7 @@ class A2CBrainPlugin(Plugin):
         }
         if isinstance(shared_state, dict):
             try:
-                shared_state["ai_brain"] = self.state
+                shared_state["a2c_brain"] = self.state
                 shared_state["reward_signal"] = signal
             except Exception:
                 pass
@@ -598,7 +598,7 @@ class A2CBrainPlugin(Plugin):
 
         if self.debug:
             logger.info(
-                "[AI Brain] action=%s reward=%.3f value=%.3f probs=%s",
+                "[A2C Brain] action=%s reward=%.3f value=%.3f probs=%s",
                 action_name,
                 reward,
                 value,
@@ -616,25 +616,25 @@ class A2CBrainPlugin(Plugin):
             unregister = getattr(ui, "unregister_renderer", None)
             if callable(unregister):
                 try:
-                    unregister("ai_brain")
+                    unregister("a2c_brain")
                 except Exception:
                     pass
             remove_element = getattr(ui, "remove_element", None)
             if callable(remove_element):
                 try:
-                    remove_element("ai_brain")
+                    remove_element("a2c_brain")
                 except Exception:
                     pass
             remove_chip = getattr(ui, "remove_chip", None)
             if callable(remove_chip):
                 try:
-                    remove_chip("ai_brain")
+                    remove_chip("a2c_brain")
                 except Exception:
                     pass
         self._overlay = None
         self._ui = None
         self._shared_state = None
-        logger.info("[AI Brain] stopped")
+        logger.info("[A2C Brain] stopped")
 
     # ------------------------------------------------------------------
     # Observation and reward
@@ -2050,7 +2050,7 @@ class A2CBrainPlugin(Plugin):
                 return
             payload = json.loads(self.state_path.read_text(encoding="utf-8"))
         except Exception:
-            logger.exception("[AI Brain] failed to load state from %s", self.state_path)
+            logger.exception("[A2C Brain] failed to load state from %s", self.state_path)
             return
         if not isinstance(payload, dict):
             return
@@ -2193,7 +2193,7 @@ class A2CBrainPlugin(Plugin):
             self._seen_flipper_dirty = False
             self._seen_mimikatz_dirty = False
         except Exception:
-            logger.exception("[AI Brain] failed to save state to %s", self.state_path)
+            logger.exception("[A2C Brain] failed to save state to %s", self.state_path)
             if tmp_path is not None:
                 try:
                     tmp_path.unlink()
@@ -2209,7 +2209,7 @@ class A2CBrainPlugin(Plugin):
         confidence = float(self.state.get("confidence", 0.0) or 0.0)
         reward = float(self.state.get("last_reward", 0.0) or 0.0)
         mode = "L" if self.learning else "I"
-        return f"AI {mode} {action} {confidence * 100:.0f}% r{reward:+.2f}"
+        return f"A2C {mode} {action} {confidence * 100:.0f}% r{reward:+.2f}"
 
     def _attach_overlay(self, ui):
         if not self.show_overlay:
@@ -2217,11 +2217,11 @@ class A2CBrainPlugin(Plugin):
         set_chip = getattr(ui, "set_chip", None)
         if callable(set_chip):
             try:
-                set_chip("ai_brain", self._overlay_text(), color=self._chip_color)
+                set_chip("a2c_brain", self._overlay_text(), color=self._chip_color)
                 self._overlay = None
                 return
             except Exception:
-                logger.debug("AI Brain chip attach failed", exc_info=True)
+                logger.debug("A2C Brain chip attach failed", exc_info=True)
         add_element = getattr(ui, "add_element", None)
         if not callable(add_element):
             return
@@ -2238,10 +2238,10 @@ class A2CBrainPlugin(Plugin):
                 position=position,
                 font=fonts.Small,
             )
-            add_element("ai_brain", element)
+            add_element("a2c_brain", element)
             self._overlay = element
         except Exception:
-            logger.debug("AI Brain overlay attach failed", exc_info=True)
+            logger.debug("A2C Brain overlay attach failed", exc_info=True)
 
     def _update_overlay(self):
         text = self._overlay_text()
@@ -2249,9 +2249,9 @@ class A2CBrainPlugin(Plugin):
         set_chip = getattr(ui, "set_chip", None) if ui is not None else None
         if callable(set_chip):
             try:
-                set_chip("ai_brain", text, color=self._chip_color)
+                set_chip("a2c_brain", text, color=self._chip_color)
             except Exception:
-                logger.debug("AI Brain chip update failed", exc_info=True)
+                logger.debug("A2C Brain chip update failed", exc_info=True)
             return
         element = self._overlay
         if element is not None:
@@ -2284,7 +2284,7 @@ class A2CBrainPlugin(Plugin):
             mode = "learning" if self.learning else "inference"
             draw.text(
                 (10, 8),
-                f"AI BRAIN  {action}  ({mode})"[:60],
+                f"A2C BRAIN  {action}  ({mode})"[:60],
                 font=font,
                 fill=(120, 255, 170),
             )
@@ -2325,7 +2325,7 @@ class A2CBrainPlugin(Plugin):
                 )
             return image
         except Exception:
-            logger.debug("AI Brain panel render failed", exc_info=True)
+            logger.debug("A2C Brain panel render failed", exc_info=True)
             return None
 
 

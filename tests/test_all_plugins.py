@@ -776,7 +776,7 @@ class ToolsSnapshotTests(unittest.TestCase):
     def _shared(self, snapshot):
         return {
             "plugins": [
-                {"name": "ai_brain", "status": "active"},
+                {"name": "a2c_brain", "status": "active"},
                 {"name": "capture_engines", "status": "active"},
                 {"name": "display-password", "status": "active"},
                 {"name": "krawl_honeypot", "status": "active"},
@@ -784,7 +784,7 @@ class ToolsSnapshotTests(unittest.TestCase):
                 {"name": "themes", "status": "active"},
             ],
             "capture_engines": snapshot,
-            "ai_brain": {"current_action": "scan", "confidence": 0.5, "steps": 12,
+            "a2c_brain": {"current_action": "scan", "confidence": 0.5, "steps": 12,
                          "source": "capture_engines", "learning": True},
             "krawl": {"online": False, "last_error": "connection refused"},
             "loki_animation": {"stage": "adult", "level": 4, "mood": "happy"},
@@ -803,7 +803,7 @@ class ToolsSnapshotTests(unittest.TestCase):
             self.assertEqual(len(items), 22)
             names = {item["name"] for item in items}
             self.assertTrue({spec.name for spec in ENGINES}.issubset(names))
-            self.assertTrue({"ai_brain", "capture_engines", "display-password",
+            self.assertTrue({"a2c_brain", "capture_engines", "display-password",
                              "krawl_honeypot", "loki_animation", "themes"}.issubset(names))
             for item in items:
                 self.assertTrue(item["reason"].strip(), item["id"])

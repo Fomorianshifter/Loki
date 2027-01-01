@@ -1850,7 +1850,7 @@ class CrackSurfacingTests(unittest.TestCase):
             self.assertEqual(state["summary"]["crack_count"], 2)
             self.assertEqual({c["key"] for c in cracks}, {"CafeNet|latte", "OtherNet|hunter2"})
             for crack in cracks:
-                # exactly the key the AI brain dedupes on
+                # exactly the key the A2C brain dedupes on
                 self.assertEqual(crack["key"], f"{crack.get('ssid', '')}|{crack.get('passwd', '')}")
             json.dumps(state)
 

@@ -538,17 +538,17 @@ class SuggestionTests(_BrainTestCase):
         self.assertEqual(suggestion_for("feed", {"delta_cracks": "bad"}), "drop Loki a snack")
         self.assertEqual(suggestion_for("play", None), "take a lap and play with Loki")
 
-    def test_observe_uses_ai_brain_observation_for_suggestions(self):
+    def test_observe_uses_a2c_brain_observation_for_suggestions(self):
         plugin = self._plugin(seed=4, epsilon=0.0)
         plugin._theta[MOVE_INDEX["crack"]][0] = 8.0
-        shared = {"ai_brain": {"observation": {
+        shared = {"a2c_brain": {"observation": {
             "delta_cracks": 1, "crack_count": 2, "running_count": 6,
         }}}
         plugin.observe(shared, _signal(1.0, 0.0, {}))
         for actor in plugin.state["actors"]:
             self.assertEqual(actor["last_action"], "crack")
             self.assertEqual(actor["suggestion"], "bank 1 fresh crack and chase the next")
-        shared["ai_brain"] = {"observation": {"delta_cracks": 0, "crack_count": 2}}
+        shared["a2c_brain"] = {"observation": {"delta_cracks": 0, "crack_count": 2}}
         plugin.observe(shared, _signal(2.0, 0.0, {}))
         for actor in plugin.state["actors"]:
             self.assertEqual(actor["last_action"], "crack")
@@ -1000,38 +1000,38 @@ class DisabledAndLoaderTests(_BrainTestCase):
 class PluginIntegrationTests(_BrainTestCase):
     """The real plugins wired the way main.py wires them (no stubs).
 
-    ai_brain publishes reward_signal and calls companion_brain.observe();
+    a2c_brain publishes reward_signal and calls companion_brain.observe();
     companions reads shared_state["companion_brain"] for its brain block;
     loki_controls and pet_actions publish the real control_action /
     pet_action hooks the top-weight bot's moves fire through.
     """
 
-    ORDER = ("loki_controls", "pet_actions", "companions", "companion_brain", "ai_brain")
+    ORDER = ("loki_controls", "pet_actions", "companions", "companion_brain", "a2c_brain")
     _seq = 0
 
     def _stack(self, order=None):
         import importlib
-        import plugins.ai_brain as ai_brain_module
+        import plugins.a2c_brain as a2c_brain_module
         import plugins.companions as companions_module
         import plugins.loki_controls as loki_controls_module
         import plugins.pet_actions as pet_actions_module
 
         PluginIntegrationTests._seq += 1
-        ai_state = self._state_path("ai_brain_%d.json" % PluginIntegrationTests._seq)
+        ai_state = self._state_path("a2c_brain_%d.json" % PluginIntegrationTests._seq)
         # tests/test_companions.py calls main.discover_plugins(), which swaps
         # sys.modules["plugins.companion_brain"] for a fresh module object.
-        # The AI brain imports that sys.modules module, and the learner's
+        # The A2C brain imports that sys.modules module, and the learner's
         # module globals hold the _ACTIVE hook, so instantiate from there.
         learner_module = importlib.import_module("plugins.companion_brain")
         modules = {
-            "ai_brain": ai_brain_module,
+            "a2c_brain": a2c_brain_module,
             "companion_brain": learner_module,
             "companions": companions_module,
             "loki_controls": loki_controls_module,
             "pet_actions": pet_actions_module,
         }
         config = {"plugins": {
-            "ai_brain": {
+            "a2c_brain": {
                 "enabled": True, "learning": True, "deterministic": True,
                 "decision_interval": 0.0,
                 "state_path": ai_state,
@@ -1085,14 +1085,14 @@ class PluginIntegrationTests(_BrainTestCase):
                 del shared[stale]
         return frame
 
-    def test_full_stack_learns_once_per_ai_brain_tick_in_both_orders(self):
+    def test_full_stack_learns_once_per_a2c_brain_tick_in_both_orders(self):
         orders = (self.ORDER, tuple(reversed(self.ORDER)))
         for order in orders:
             with self.subTest(first=order[0]):
                 plugins = self._stack(order)
                 shared = self._start(plugins)
                 self._frames(plugins, shared, 4)
-                brain = plugins["ai_brain"]
+                brain = plugins["a2c_brain"]
                 learner = plugins["companion_brain"]
                 self.assertEqual(brain._companion_brain_hook, "observe")
                 self.assertGreaterEqual(brain.state["steps"], 4)
@@ -1114,7 +1114,7 @@ class PluginIntegrationTests(_BrainTestCase):
         shared = self._start(plugins)
         self._frames(plugins, shared, 5)
         learner = plugins["companion_brain"]
-        brain = plugins["ai_brain"]
+        brain = plugins["a2c_brain"]
         block = shared["experience_replay"]
         self.assertEqual(set(block), {
             "enabled", "size", "capacity", "recorded", "replayed",
@@ -1134,13 +1134,13 @@ class PluginIntegrationTests(_BrainTestCase):
         for name in plugins:
             main.safe_call("on_stop", name, plugins[name])
 
-    def test_full_stack_real_ai_brain_rare_terms_drive_replay_priorities(self):
-        import plugins.ai_brain as ai_brain_module
+    def test_full_stack_real_a2c_brain_rare_terms_drive_replay_priorities(self):
+        import plugins.a2c_brain as a2c_brain_module
         plugins = self._stack()
         shared = self._start(plugins)
         self._frames(plugins, shared, 2)
         learner = plugins["companion_brain"]
-        brain = plugins["ai_brain"]
+        brain = plugins["a2c_brain"]
         routine_signal = shared["reward_signal"]
         routine = dict(learner._replay.records[-1])
         self.assertEqual(routine["rare"], [])
@@ -1164,7 +1164,7 @@ class PluginIntegrationTests(_BrainTestCase):
         self._frames(plugins, shared, 1, extra=extra)
         signal = shared["reward_signal"]
         terms = signal["terms"]
-        self.assertLessEqual(set(terms), set(ai_brain_module.A2CBrainPlugin.REWARD_TERMS))
+        self.assertLessEqual(set(terms), set(a2c_brain_module.A2CBrainPlugin.REWARD_TERMS))
         self.assertEqual(terms["cracks"], 3.0)
         self.assertGreaterEqual(terms["flipper"], 2.0)
         self.assertGreaterEqual(terms["mimikatz"], 1.5)

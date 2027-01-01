@@ -70,7 +70,7 @@ curl -s http://127.0.0.1:8082/api/status
 ```
 
 Expect JSON with `stage`, `level`, `mood`, `cpu_temp`, `plugins`, and (when
-enabled) `ai_brain` and `capture_engines`. On the display you should see the
+enabled) `a2c_brain` and `capture_engines`. On the display you should see the
 dragon and the bottom status bar.
 
 ## Windows one-shot build + copy

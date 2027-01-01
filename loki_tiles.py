@@ -7,7 +7,7 @@ tile says so instead of disappearing):
     memtemp           CPU temperature/load + RAM (published by plugins/memtemp.py)
     network (IP)      hostname + IP address (shared_state["system"]["ip"])
     capture_engines   engine run/fb/opt/hw counts + newest crack
-    ai_brain          chosen action, confidence, steps, last reward
+    a2c_brain          chosen action, confidence, steps, last reward
     krawl_honeypot    online/offline, hits, captured creds
     themes            active theme name/label
     loki_animation    dragon stage, level, mood, XP
@@ -36,7 +36,7 @@ Shared-state keys read (all optional; nothing here raises on odd input):
     shared["display-password"]  {active, waiting, ssid, passwd, rssi, line, cracked}
     shared["memtemp"]           {cpu_temp, cpu_temp_f, scale, cpu_load, ram, ram_pct}
     shared["system"]            {cpu_temp, cpu_load, ram, ram_pct, ip, ips, hostname}
-    shared["capture_engines"], ["ai_brain"], ["krawl_honeypot"], ["themes"],
+    shared["capture_engines"], ["a2c_brain"], ["krawl_honeypot"], ["themes"],
     shared["loki_animation"], ["badusb"], ["flipper"], ["flipper_events"],
     ["pet"], shared["plugins"]
 """
@@ -124,7 +124,7 @@ KNOWN_TILE_IDS = (
     "memtemp",
     "network",
     "capture_engines",
-    "ai_brain",
+    "a2c_brain",
     "krawl_honeypot",
     "themes",
     "loki_animation",
@@ -139,7 +139,7 @@ _COVERED_PLUGIN_NAMES = {
     "display-password",
     "memtemp",
     "capture_engines",
-    "ai_brain",
+    "a2c_brain",
     "krawl_honeypot",
     "krawl",
     "themes",
@@ -482,29 +482,29 @@ def _tile_capture_engines(shared: dict) -> dict:
     return _tile("capture_engines", "ENGINES", tag, [line1, line2], source="capture_engines")
 
 
-def _tile_ai_brain(shared: dict) -> dict:
-    ai = shared.get("ai_brain")
-    if not isinstance(ai, dict) or ai.get("enabled") is False:
+def _tile_a2c_brain(shared: dict) -> dict:
+    a2c = shared.get("a2c_brain")
+    if not isinstance(a2c, dict) or a2c.get("enabled") is False:
         return _tile(
-            "ai_brain", "AI BRAIN", "OPT",
-            ["brain not reporting", "enable [plugins.ai_brain]"],
-            source="ai_brain",
+            "a2c_brain", "A2C BRAIN", "OPT",
+            ["brain not reporting", "enable [plugins.a2c_brain]"],
+            source="a2c_brain",
         )
-    action = str(ai.get("current_action", "idle") or "idle")
+    action = str(a2c.get("current_action", "idle") or "idle")
     try:
-        pct = int(round(float(ai.get("confidence", 0.0) or 0.0) * 100))
+        pct = int(round(float(a2c.get("confidence", 0.0) or 0.0) * 100))
     except (TypeError, ValueError):
         pct = 0
-    steps = ai.get("steps", 0)
-    source = str(ai.get("source", "none") or "none")
+    steps = a2c.get("steps", 0)
+    source = str(a2c.get("source", "none") or "none")
     if source == "capture_engines":
         source = "capture"
-    reward = _num(ai.get("last_reward"))
+    reward = _num(a2c.get("last_reward"))
     if reward is None:
-        reward = _num(ai.get("reward"))
+        reward = _num(a2c.get("reward"))
     line1 = f"{action} {pct}% · {steps} steps"
     line2 = f"reward {reward:+.2f} · src {source}" if reward is not None else f"src {source}"
-    return _tile("ai_brain", "AI BRAIN", "RUN", [line1, line2], source="ai_brain")
+    return _tile("a2c_brain", "A2C BRAIN", "RUN", [line1, line2], source="a2c_brain")
 
 
 def _tile_krawl(shared: dict) -> dict:
@@ -906,7 +906,7 @@ def collect_tiles(shared: Any, renderer_names: Any = ()) -> list[dict]:
     """Build the tile specs (no coordinates yet) for every enabled plugin.
 
     Order is fixed: display-password, memtemp, network, capture_engines,
-    ai_brain, krawl_honeypot, themes, loki_animation, badusb, flipper, then
+    a2c_brain, krawl_honeypot, themes, loki_animation, badusb, flipper, then
     one tile per extra enabled plugin found in shared["plugins"] / registered
     renderer names.
     """
@@ -916,7 +916,7 @@ def collect_tiles(shared: Any, renderer_names: Any = ()) -> list[dict]:
         _tile_memtemp(data),
         _tile_network(data),
         _tile_capture_engines(data),
-        _tile_ai_brain(data),
+        _tile_a2c_brain(data),
         _tile_krawl(data),
         _tile_themes(data),
         _tile_dragon(data),

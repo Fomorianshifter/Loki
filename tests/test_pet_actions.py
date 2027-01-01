@@ -1,7 +1,7 @@
 """Tests for plugins/pet_actions.py: FEED / PLAY and shared_state["pet"].
 
 Covers what the screen FEED / PLAY buttons and POST /api/pet/feed|play do,
-the monotonic fed / plays counters ai_brain rewards, the dragon relay, the
+the monotonic fed / plays counters a2c_brain rewards, the dragon relay, the
 queue surviving main.py's per-frame shared_state swap, and persistence.
 """
 
@@ -19,7 +19,7 @@ from urllib.request import Request, urlopen
 import main
 import web_ui
 from dragon.state import DragonState
-from plugins.ai_brain import A2CBrainPlugin
+from plugins.a2c_brain import A2CBrainPlugin
 from plugins.loki_animation import LokiAnimationPlugin
 from plugins.pet_actions import PetActionsPlugin
 
@@ -484,7 +484,7 @@ class PetActionsMainLoopTests(unittest.TestCase):
                 self.assertTrue(callable(root.get("pet_action")))
             self.assertEqual(root["pet"]["fed"], 0)
 
-            # ai_brain reads these two monotonic ints from shared_state["pet"].
+            # a2c_brain reads these two monotonic ints from shared_state["pet"].
             root["pet_action"]("feed")
             self.assertIsInstance(root["pet"]["fed"], int)
             self.assertIsInstance(root["pet"]["plays"], int)
@@ -540,7 +540,7 @@ def _scene_ui(shared):
 
 
 class PetActionsEndToEndTests(unittest.TestCase):
-    """One real stack: pet_actions + dragon + LokiUI / ConfigWebUI / ai_brain."""
+    """One real stack: pet_actions + dragon + LokiUI / ConfigWebUI / a2c_brain."""
 
     def _stack(self, td, **dragon_kwargs):
         dragon = _make_dragon(**dragon_kwargs)
@@ -701,7 +701,7 @@ class PetActionsEndToEndTests(unittest.TestCase):
                 stamps = [item["ts"] for item in shared[store]]
                 self.assertEqual(stamps, sorted(stamps), store)
 
-    def test_ai_brain_pays_the_pet_reward_for_each_front_door(self):
+    def test_a2c_brain_pays_the_pet_reward_for_each_front_door(self):
         with tempfile.TemporaryDirectory() as td:
             dragon, plugin, root = self._stack(td)
             base = self._web(td, root)

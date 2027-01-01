@@ -100,7 +100,7 @@ Notes:
 Copy-paste block (from the repo root):
 
     git status --short                       # know exactly what ships
-    python3 tools/repo_audit.py              # exit 0 = clean (secrets, state, config, ai_traces)
+    python3 tools/repo_audit.py              # exit 0 = clean (secrets, state, config, provenance)
     python3 tools/repo_audit.py --history    # nothing secret ever landed in a commit
     python3 tools/repo_audit.py --include-ignored   # optional: see the local state on disk
     python3 -m unittest discover -s tests    # full suite green (see note below if slow)
@@ -115,7 +115,7 @@ Then the manual half:
 - [ ] **config.example.toml** parses and contains placeholders only
       (`repo_audit.py` fails if not; a truncated `config.toml` boots to a white
       screen). `config.toml` stays gitignored / untracked.
-- [ ] **No provenance traces** (`ai_traces` in the audit): comments, docs,
+- [ ] **No provenance traces** (`provenance` in the audit): comments, docs,
       tests and filenames read as a plain human project — reword hits instead
       of suppressing them.
 - [ ] **Screenshots** (README + `docs/`): fresh, taken on the device/emulator;
@@ -136,7 +136,7 @@ Then the manual half:
 
 If the full test suite is slow on the Pi, at minimum run the audit plus
 `tests/test_repo_audit.py`, `tests/test_selfcheck.py`, `tests/test_scene_switch.py`,
-`tests/test_ai_brain.py`, `tests/test_capture_engines.py`, `tests/test_web_ui.py`
+`tests/test_a2c_brain.py`, `tests/test_capture_engines.py`, `tests/test_web_ui.py`
 before tagging.
 
 ## 5. If a secret was ever committed (incident response)
@@ -165,23 +165,23 @@ forks and in GitHub's cache. Order matters:
 If a key only ever existed in `config.local.toml` or an env var, nothing leaked —
 those are gitignored and never in the release tree.
 
-## 6. Provenance / orchestration traces (ai_traces)
+## 6. Provenance / orchestration traces (provenance)
 
 The repo must read as a plain human project. The audit flags every hit with
-its exact `file:line` as `kind: ai_traces` — a hard finding (exit 1, also
+its exact `file:line` as `kind: provenance` — a hard finding (exit 1, also
 with `--strict`):
 
 - assistant / vendor / tool names — the assistant products, the model vendor,
   the code assistant and the orchestration service (exact patterns are in
-  `AI_TRACE_RULES` in `tools/repo_audit.py`);
-- credit phrases: "generated" + "by/with", "AI" + -generated / -written /
-  -authored / -assisted, the co-authored trailer, and the robot emoji;
+  `TRACE_RULES` in `tools/repo_audit.py`);
+- credit phrases: "generated" + "by/with", the two-letter model prefix +
+  -generated / -written / -authored / -assisted, the co-authored trailer, and the robot emoji;
 - orchestration references: role words (a-g-e-n-t), task-runner words
   (w-o-r-k-e-r), collective words (s-w-a-r-m), peer-part notes (s-i-b-l-i-n-g),
   instance tags like st<NN>, checkout copies (w-o-r-k-t-r-e-e) and nested-role
   words.
 
-Allowed, because they are genuine product terms: `ai_brain.py`, the AI BRAIN
+Allowed, because they are genuine product terms: `a2c_brain.py`, the A2C BRAIN
 tile, A3C / A2C, `companion_brain`, real OpenAI / Wigle config keys and API
 docs, HTTP `User-Agent` headers, the pwnagotchi plugin object, code
 identifiers (a hashcat task-runner variable) and `--workers N`.

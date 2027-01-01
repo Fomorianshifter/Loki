@@ -106,7 +106,7 @@ SHIP_GROUPS = (
             "plugins/dragon_art.py",
             "plugins/themes.py",
             "plugins/display-password.py",
-            "plugins/ai_brain.py",
+            "plugins/a2c_brain.py",
             "plugins/capture_engines.py",
             "plugins/companions.py",
             "plugins/companion_brain.py",
@@ -668,7 +668,7 @@ def run_check(root=None):
         "secret": int(counts.get("secret", 0)),
         "state": int(counts.get("state", 0)),
         "config": int(counts.get("config", 0)),
-        "ai_traces": int(counts.get("ai_traces", 0)),
+        "provenance": int(counts.get("provenance", 0)),
         "review": int(counts.get("review", 0)),
     }
     config_in_release = "config.toml" in names
@@ -695,8 +695,8 @@ def run_check(root=None):
         blockers.append("%d state finding(s)" % out_counts["state"])
     if out_counts["config"]:
         blockers.append("%d config finding(s)" % out_counts["config"])
-    if out_counts["ai_traces"]:
-        blockers.append("%d ai_traces finding(s)" % out_counts["ai_traces"])
+    if out_counts["provenance"]:
+        blockers.append("%d provenance finding(s)" % out_counts["provenance"])
     if config_in_release:
         blockers.append("config.toml present in the release set")
     ok = not blockers
@@ -723,7 +723,7 @@ def run_check(root=None):
 def check_line(report):
     if report["ok"]:
         return (
-            "skeleton check: PASS - %d files, 0 secret, 0 state, 0 ai_traces, config.toml absent"
+            "skeleton check: PASS - %d files, 0 secret, 0 state, 0 provenance, config.toml absent"
             % report["files"]
         )
     return "skeleton check: FAIL - %d blocker(s): %s" % (len(report["blockers"]), "; ".join(report["blockers"]))
@@ -751,7 +751,7 @@ def format_check(report):
             else mark(counts["config"])
         )
     )
-    lines.append("  ai_traces     " + mark(counts["ai_traces"]))
+    lines.append("  provenance     " + mark(counts["provenance"]))
     if report["config_toml_in_release"]:
         lines.append("  config.toml   FAIL - present in the release set (it is local-only; git rm --cached it)")
     else:
@@ -770,7 +770,7 @@ def format_check(report):
     lines.append("")
     if report["ok"]:
         lines.append(
-            "RESULT: PASS - the release set is clean (0 secret, 0 state, 0 ai_traces, no config.toml)"
+            "RESULT: PASS - the release set is clean (0 secret, 0 state, 0 provenance, no config.toml)"
         )
     else:
         lines.append("RESULT: FAIL - " + "; ".join(report["blockers"]))
@@ -1031,7 +1031,7 @@ def build_commands(root=None, repo_url=None, caps=None):
     add(
         10,
         "selfcheck",
-        "Check config, UI knobs and the AI reward",
+        "Check config, UI knobs and the A2C reward",
         "python3 tools/selfcheck.py -q",
         "Read-only: engines, bettercap pcap path, scene/pages, simulated reward tick. exit 0 = no hard problem.",
     )
@@ -1191,7 +1191,7 @@ def build_plan(
         {
             "n": 0,
             "id": "gate",
-            "title": "Release gate: 0 secret, 0 state, 0 ai_traces, config.toml absent",
+            "title": "Release gate: 0 secret, 0 state, 0 provenance, config.toml absent",
             "command": "python3 tools/skeleton.py check",
             "note": "exit 0 = PASS. Stop here if it prints FAIL.",
         },
@@ -1329,7 +1329,7 @@ def build_parser():
     p_manifest.add_argument("--root", default=None, help="checkout to read (default: this repo)")
     p_manifest.add_argument("--json", action="store_true", help="print the manifest as JSON")
 
-    p_check = sub.add_parser("check", help="release gate: 0 secret, 0 state, 0 ai_traces, config.toml absent")
+    p_check = sub.add_parser("check", help="release gate: 0 secret, 0 state, 0 provenance, config.toml absent")
     p_check.add_argument("--root", default=None, help="checkout to audit (default: this repo)")
     p_check.add_argument("--json", action="store_true", help="print the report as JSON")
     p_check.add_argument("-q", "--quiet", action="store_true", help="one summary line only")

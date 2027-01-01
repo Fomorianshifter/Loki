@@ -25,7 +25,7 @@ def _shared(**overrides):
             {"name": name, "status": "active"}
             for name in (
                 "capture_engines",
-                "ai_brain",
+                "a2c_brain",
                 "krawl_honeypot",
                 "themes",
                 "display-password",
@@ -79,7 +79,7 @@ def _shared(**overrides):
             },
             "cracks": [{"ssid": "CafeNet", "passwd": "latte", "rssi": "-61"}],
         },
-        "ai_brain": {
+        "a2c_brain": {
             "enabled": True,
             "current_action": "scan",
             "confidence": 0.64,
@@ -260,14 +260,14 @@ class CollectTilesTests(unittest.TestCase):
         self.assertEqual(empty["tag"], "FB")
         self.assertIn("idle", empty["text"].lower())
 
-    def test_ai_brain_tile_shows_action_steps_and_reward(self):
-        tile = _tile(collect_tiles(_shared()), "ai_brain")
+    def test_a2c_brain_tile_shows_action_steps_and_reward(self):
+        tile = _tile(collect_tiles(_shared()), "a2c_brain")
         self.assertEqual(tile["tag"], "RUN")
         self.assertEqual(tile["lines"][0], "scan 64% · 27 steps")
         self.assertEqual(tile["lines"][1], "reward +3.85 · src capture")
 
-        self.assertEqual(_tile(collect_tiles({"ai_brain": {"enabled": False}}), "ai_brain")["tag"], "OPT")
-        self.assertEqual(_tile(collect_tiles({}), "ai_brain")["tag"], "OPT")
+        self.assertEqual(_tile(collect_tiles({"a2c_brain": {"enabled": False}}), "a2c_brain")["tag"], "OPT")
+        self.assertEqual(_tile(collect_tiles({}), "a2c_brain")["tag"], "OPT")
 
     def test_krawl_themes_and_dragon_tiles_show_live_state_and_fallbacks(self):
         tiles = collect_tiles(_shared())
@@ -299,7 +299,7 @@ class CollectTilesTests(unittest.TestCase):
             "memtemp": [1, 2],
             "system": {"ip": 42, "cpu_temp": "hot"},
             "capture_engines": {"engines": {"x": {"status": "unconfigured", "detail": "missing key"}}},
-            "ai_brain": "junk",
+            "a2c_brain": "junk",
             "krawl_honeypot": 5,
             "themes": [],
             "loki_animation": {"stage": ""},
@@ -440,12 +440,12 @@ class RenderTilesTests(unittest.TestCase):
             pages = ("scene", "brain", "tools", "krawl")
             _show_status = True
             _status = "CAP 12 run/14"
-            _renderers = {"loki_animation": {}, "capture_engines": {}, "ai_brain": {}}
+            _renderers = {"loki_animation": {}, "capture_engines": {}, "a2c_brain": {}}
 
             def _dock_offset(self, chips):
                 return 4 + len(chips) * 16 + 2
 
-        chips = [{"text": "AI scan"}, {"text": "CAP 12 run"}]
+        chips = [{"text": "A2C scan"}, {"text": "CAP 12 run"}]
         frame, tiles = render_tools_page(_FakeUI(), _shared(), chips)
         self.assertEqual(frame.size, (480, 320))
         top = 4 + 2 * 16 + 2
@@ -474,7 +474,7 @@ class ShippedPluginsEndToEndTests(unittest.TestCase):
             "display-password",
             "memtemp",
             "capture_engines",
-            "ai_brain",
+            "a2c_brain",
             "krawl_honeypot",
             "themes",
             "loki_animation",
@@ -777,7 +777,7 @@ class ToolsPageRealLokiUiTests(unittest.TestCase):
     @staticmethod
     def _chips(ui):
         for name, text in (
-            ("ai_brain", "AI L scan 33% r+0.00"),
+            ("a2c_brain", "A2C L scan 33% r+0.00"),
             ("capture_engines", "CAP 4 run 9 fb 1 hw"),
             ("krawl_honeypot", "KRAWL offline"),
             ("memtemp", "RAM 85%"),
@@ -813,7 +813,7 @@ class ToolsPageRealLokiUiTests(unittest.TestCase):
             def _dock_width(self, chips):
                 return 120
 
-        chips = [{"text": "AI scan"}, {"text": "CAP 12 run"}]
+        chips = [{"text": "A2C scan"}, {"text": "CAP 12 run"}]
         frame, tiles = render_tools_page(_DockUI(), _shared(), chips)
         self.assertEqual(frame.size, (480, 320))
         for tile in tiles:
@@ -846,7 +846,7 @@ class ToolsPageRealLokiUiTests(unittest.TestCase):
         dock_w = ui._dock_width(chips)
         self.assertGreater(dock_w, 0)
         self.assertEqual(ui._dock_width([]), 0)  # no chips -> no inset
-        self.assertGreater(ui._dock_width([("ai", {"text": "AI scan"})]), 0)
+        self.assertGreater(ui._dock_width([("a2c", {"text": "A2C scan"})]), 0)
         frame = display.frames[-1]
         for tile in tiles:
             # Readable height (title + body lines), not an 8px sliver.

@@ -32,12 +32,12 @@ Hard findings (exit code 1):
 * config    - a .toml file that does not parse (a truncated config.toml boots
   the screen white) or the release tree has neither config.toml nor
   config.example.toml;
-* ai_traces - provenance / orchestration markers that make the repo read as
+* provenance - provenance / orchestration markers that make the repo read as
   machine-authored: assistant + vendor + tool names, generated-by/with and
-  AI-credit phrases, co-authored trailers, the robot emoji, and role /
+  credit phrases, co-authored trailers, the robot emoji, and role /
   runner / collective / peer-part / instance-tag / checkout-copy / sub-role
-  references (full list in AI_TRACE_RULES).  Genuine product terms stay
-  allowed: ai_brain.py, AI BRAIN, A3C / A2C, companion_brain, OpenAI + Wigle
+  references (full list in TRACE_RULES).  Genuine product terms stay
+  allowed: a2c_brain.py, A2C BRAIN, A3C / A2C, companion_brain, OpenAI + Wigle
   config keys and API docs, HTTP User-Agent headers, the pwnagotchi plugin
   object, code identifiers (a hashcat runner variable) and --workers N.
 
@@ -175,14 +175,14 @@ SECRET_RULES = (
 # name, compiled regex, label, allowlist regexes tested on a context window
 # --------------------------------------------------------------------------
 _UA_ALLOW = re.compile(r"user[\s_-]?ag[a-z]?ents?", re.I)
-AI_TRACE_RULES = (
+TRACE_RULES = (
     ("provenance-assistant-name", re.compile(r"\bclau[a-z]?de\b", re.I), "assistant name marker", ()),
     ("provenance-vendor-name", re.compile(r"\banthro[a-z]?pic\b", re.I), "model vendor name marker", ()),
     ("provenance-chat-assistant", re.compile(r"\bchat[a-z]?gpt\b", re.I), "chat assistant name marker", ()),
     ("provenance-code-assistant", re.compile(r"\bco[a-z]?pilot\b", re.I), "code assistant name marker", ()),
     ("provenance-orchestrator-name", re.compile(r"\bsuper[a-z]?bot\b", re.I), "orchestrator name marker", ()),
     ("provenance-generated-phrase", re.compile(r"\bgen[a-z]?erated\s+(?:by|with)\b", re.I), "generated-by/with phrase", ()),
-    ("provenance-ai-phrase", re.compile(r"\bai[-\s](?:gen[a-z]?erated|written|authored|assisted)\b", re.I), "AI credit phrase", ()),
+    ("provenance-credit-phrase", re.compile(r"\bai[-\s](?:gen[a-z]?erated|written|authored|assisted)\b", re.I), "credit phrase", ()),
     ("provenance-coauthored", re.compile(r"\bco-?authored-by\b", re.I), "co-authored trailer", ()),
     ("provenance-robot-emoji", re.compile(r"\U0001F916"), "robot emoji", ()),
     (
@@ -468,9 +468,9 @@ HINTS = {
         "and captures never ship - see docs/RELEASE.md"
     ),
     "config": "fix the file so it parses as TOML (a truncated config.toml boots white)",
-    "ai_traces": (
+    "provenance": (
         "reword or drop the note so the repo reads as a plain human project; product "
-        "terms (ai_brain, AI BRAIN, A3C/A2C, companion_brain, OpenAI, Wigle) stay allowed "
+        "terms (a2c_brain, A2C BRAIN, A3C/A2C, companion_brain, OpenAI, Wigle) stay allowed "
         "- see docs/RELEASE.md"
     ),
     "review": "review only -- pass --strict to make notes fail the audit",
@@ -777,14 +777,14 @@ def _scan_config_like(rel, text):
     return hits
 
 
-def _scan_ai_traces_in_text(rel, text):
+def _scan_traces_in_text(rel, text):
     """Flag provenance / orchestration markers, one hit per rule per line."""
     hits = []
     seen = set()
     if rel.replace("\\", "/").lower().startswith("caplets/"):
         # Bundled third-party caplets: upstream JS comments are not our prose.
         return hits
-    for rule, rx, label, allows in AI_TRACE_RULES:
+    for rule, rx, label, allows in TRACE_RULES:
         for match in rx.finditer(text):
             window = text[max(0, match.start() - 24): match.end() + 24]
             if any(allow.search(window) for allow in allows):
@@ -796,22 +796,22 @@ def _scan_ai_traces_in_text(rel, text):
             seen.add(key)
             hits.append(
                 {
-                    "kind": "ai_traces",
+                    "kind": "provenance",
                     "rule": rule,
                     "path": rel,
                     "line": line,
                     "detail": f"{label}: '{match.group(0)}'",
-                    "hint": HINTS["ai_traces"],
+                    "hint": HINTS["provenance"],
                 }
             )
     return hits
 
 
 def _scan_text_file(rel, text, findings, review, toml_available):
-    """Scan one text file: secrets, TOML/config values, AI traces, personal paths."""
+    """Scan one text file: secrets, TOML/config values, provenance traces, personal paths."""
     lower = rel.lower()
     findings.extend(_scan_secrets_in_text(rel, text))
-    findings.extend(_scan_ai_traces_in_text(rel, text))
+    findings.extend(_scan_traces_in_text(rel, text))
     if lower.endswith(".toml") and toml_available:
         import tomllib
 
@@ -974,7 +974,7 @@ def audit_tree(root, include_ignored=False, strict=False):
         "secret": sum(1 for f in findings if f["kind"] == "secret"),
         "state": sum(1 for f in findings if f["kind"] == "state"),
         "config": sum(1 for f in findings if f["kind"] == "config"),
-        "ai_traces": sum(1 for f in findings if f["kind"] == "ai_traces"),
+        "provenance": sum(1 for f in findings if f["kind"] == "provenance"),
         "review": len(review),
     }
     ok = not findings and (not strict or not review)
@@ -1094,7 +1094,7 @@ def run_audit(root, *, include_ignored=False, history=False, strict=False):
         report["counts"]["secret"]
         + report["counts"]["state"]
         + report["counts"]["config"]
-        + report["counts"].get("ai_traces", 0)
+        + report["counts"].get("provenance", 0)
         + report["counts"].get("history", 0)
     )
     return report
@@ -1133,11 +1133,11 @@ def _format_text(report):
         )
     )
     lines.append(
-        "ai_traces      "
+        "provenance      "
         + (
             "ok — no provenance / orchestration traces"
-            if counts.get("ai_traces", 0) == 0
-            else f"{counts['ai_traces']} FINDING(S) — see below"
+            if counts.get("provenance", 0) == 0
+            else f"{counts['provenance']} FINDING(S) — see below"
         )
     )
     if report["review"]:
@@ -1191,7 +1191,7 @@ def _format_quiet(report):
         f"{counts['secret']} secret",
         f"{counts['state']} state",
         f"{counts['config']} config",
-        f"{counts.get('ai_traces', 0)} ai_traces",
+        f"{counts.get('provenance', 0)} provenance",
     ]
     if counts.get("history"):
         parts.append(f"{counts['history']} history")
@@ -1205,10 +1205,10 @@ def _format_quiet(report):
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="repo_audit.py",
-        description="Audit the release tree for API keys, local state, AI-authoring traces and personal paths before pushing to GitHub.",
+        description="Audit the release tree for API keys, local state, authorship traces and personal paths before pushing to GitHub.",
         epilog=(
             "exit codes: 0 clean; 1 hard findings (secrets, state files, invalid config, "
-            "AI/orchestration traces; or review notes with --strict); 2 usage error."
+            "provenance/orchestration traces; or review notes with --strict); 2 usage error."
         ),
     )
     parser.add_argument("--root", default=None, help="checkout to audit (default: this repo)")

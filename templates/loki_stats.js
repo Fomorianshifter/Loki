@@ -182,7 +182,7 @@
       xp_pct: clampPct((xp / xpNext) * 100)
     };
 
-    var brain = asObject(data.ai_brain);
+    var brain = asObject(data.a2c_brain);
     var probsObj = asObject(brain.action_probs);
     var probs = Object.keys(probsObj).map(function (key) {
       var value = num(probsObj[key]);
@@ -191,7 +191,7 @@
       return { name: p.name, pct: Math.round(p.value * 100), width: clampPct(p.value * 100) };
     });
     var confidence = num(brain.confidence);
-    var ai = {
+    var a2c = {
       action: text(brain.current_action, 'idle'),
       confidence_pct: confidence === null ? null : Math.round(confidence * 100),
       probs: probs,
@@ -286,7 +286,7 @@
       uptime_text: uptimeText,
       system: system,
       companion: companion,
-      ai: ai,
+      a2c: a2c,
       krawl: krawl,
       theme: theme,
       chips: chips,
@@ -361,21 +361,21 @@
   }
 
   function renderAi(node, doc, view) {
-    var ai = view.ai;
-    node.appendChild(kv(doc, 'Action', ai.action));
-    node.appendChild(kv(doc, 'Confidence', ai.confidence_pct === null ? '—' : ai.confidence_pct + '%'));
-    node.appendChild(kv(doc, 'Steps', ai.steps));
-    node.appendChild(kv(doc, 'Source', ai.source));
-    node.appendChild(kv(doc, 'Mode', ai.learning ? 'learning' : 'inference'));
-    node.appendChild(kv(doc, 'Reward', ai.reward === null ? '—' : String(ai.reward)));
-    node.appendChild(kv(doc, 'Value', ai.value === null ? '—' : String(ai.value)));
-    if (ai.hint) node.appendChild(make(doc, 'div', 'muted', ai.hint));
-    if (!ai.probs.length) {
+    var a2c = view.a2c;
+    node.appendChild(kv(doc, 'Action', a2c.action));
+    node.appendChild(kv(doc, 'Confidence', a2c.confidence_pct === null ? '—' : a2c.confidence_pct + '%'));
+    node.appendChild(kv(doc, 'Steps', a2c.steps));
+    node.appendChild(kv(doc, 'Source', a2c.source));
+    node.appendChild(kv(doc, 'Mode', a2c.learning ? 'learning' : 'inference'));
+    node.appendChild(kv(doc, 'Reward', a2c.reward === null ? '—' : String(a2c.reward)));
+    node.appendChild(kv(doc, 'Value', a2c.value === null ? '—' : String(a2c.value)));
+    if (a2c.hint) node.appendChild(make(doc, 'div', 'muted', a2c.hint));
+    if (!a2c.probs.length) {
       node.appendChild(make(doc, 'div', 'muted', 'No action probabilities yet'));
       return;
     }
     var list = make(doc, 'div', 'prob-list');
-    ai.probs.forEach(function (prob) {
+    a2c.probs.forEach(function (prob) {
       var row = make(doc, 'div', 'prob');
       row.appendChild(kv(doc, prob.name, prob.pct + '%'));
       row.appendChild(bar(doc, prob.width));
@@ -495,7 +495,7 @@
     var view = describe(raw);
     if (!root) return view;
     try { fillFields(root, view); } catch (err) { /* keep page usable */ }
-    fillSlot(root, 'ai', function (node, doc) { renderAi(node, doc, view); });
+    fillSlot(root, 'a2c', function (node, doc) { renderAi(node, doc, view); });
     fillSlot(root, 'krawl', function (node, doc) { renderKrawl(node, doc, view); });
     fillSlot(root, 'theme', function (node, doc) { renderTheme(node, doc, view); });
     fillSlot(root, 'chips', function (node, doc) { renderChips(node, doc, view); });

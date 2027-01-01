@@ -55,7 +55,7 @@ Notes
 | UI text | `templates/index.html`, `templates/loki_stats.js` | HW tag legend ("ESP32 board (Flipper devboard...)") and the marauder stats fallback reason. | kept |
 | Config | `config.example.toml` (`[plugins.capture_engines.engines.marauder]`) | `port = "/dev/ttyUSB0"`, `command = "scanall"`. | kept |
 | Docs | `docs/SETUP.md` (engine table row `marauder`), `README.md` (Marauder paragraph, `esp32` preflight row) | How the Flipper-devboard engine is provisioned and checked. | kept |
-| Tests | `tests/test_capture_engines.py` (3 marauder builder/serial-probe tests), `tests/test_all_plugins.py` (hardware state + attached devboard), `tests/test_marauder_cli.py` (5 tests), `tests/test_stats_page.py` (fixture summary), `tests/test_loki_tiles.py` (`marauder HW` tile), `tests/test_ai_brain.py` (fixture) | Cover the Marauder engine on the Flipper devboard. | kept |
+| Tests | `tests/test_capture_engines.py` (3 marauder builder/serial-probe tests), `tests/test_all_plugins.py` (hardware state + attached devboard), `tests/test_marauder_cli.py` (5 tests), `tests/test_stats_page.py` (fixture summary), `tests/test_loki_tiles.py` (`marauder HW` tile), `tests/test_a2c_brain.py` (fixture) | Cover the Marauder engine on the Flipper devboard. | kept |
 
 ## 4. Wall of Flippers config reference - kept (inert)
 
@@ -114,7 +114,7 @@ action does, section 7 brain training, section 8 mock mode, section 9 troublesho
 | Loki <-> Flipper bridge | `plugins/flipper.py` | Bridge plugin over USB CDC serial, BLE UART or the built-in mock; publishes `shared_state["flipper"]`, `["flipper_events"]`, `["flipper_queue"]`, `["flipper_action"]` | new (not mine) - verified |
 | Mock Flipper | `tools/flipper_mock.py` | Mock device speaking the line protocol (`--demo`, `--serve`, `--emit`, `--firmware`, ...) for `mock = true` and the tests | new (not mine) - verified |
 | Screen + web | `loki_tiles.py`, `loki_ui.py`, `web_ui.py`, `templates/index.html`, `templates/loki_stats.js` (+ `tests/test_loki_tiles.py`, `tests/test_scene_switch.py`, `tests/test_stats_page.py`, `tests/test_web_ui.py`) | FLIPPER tools tile and overlay, on-screen controls, GET `/api/flipper`, POST `/api/flipper/action` | new (not mine) - verified |
-| Brain tuning | `plugins/ai_brain.py`, `tools/selfcheck.py`, `config.example.toml` | `[plugins.flipper]` config and the `flipper` / `curiosity` reward terms: `reward_flipper_event` 2.0, `reward_flipper_new_type` 0.5, `reward_curiosity` 0.02, `curiosity_decay` 0.9, `flipper_seen_limit` 512 | new (not mine) - verified |
+| Brain tuning | `plugins/a2c_brain.py`, `tools/selfcheck.py`, `config.example.toml` | `[plugins.flipper]` config and the `flipper` / `curiosity` reward terms: `reward_flipper_event` 2.0, `reward_flipper_new_type` 0.5, `reward_curiosity` 0.02, `curiosity_decay` 0.9, `flipper_seen_limit` 512 | new (not mine) - verified |
 | Replay + checkpoints | `plugins/experience_replay.py`, `plugins/companion_brain.py`, `tests/test_experience_replay.py` | Experience replay buffer and best-brain checkpoints wired to the companion brain | new (not mine) - verified |
 | Docs | `docs/FLIPPER.md`, `README.md` (Flipper Zero section), `docs/SETUP.md` (section 16), `tools/README.md` (Flipper Zero tools) | Connect, build, enable, use, API, troubleshooting, safety | new (not mine) - verified |
 | Contract + release check | `tools/check_flipper.py`, `tests/test_flipper_contract.py`, `tests/test_flipper.py` | 46 static contract checks (assets, fap, build, plugin, mock, tiles, ui, web, brain, replay, docs, roster, release gates) plus unit/bridge tests | new (not mine) - verified |
@@ -201,7 +201,7 @@ Stale references in the recovered text (do not follow them):
   `loki_scene_dragon.png`, `loki_scene_theme.png`) are missing; none is a Flipper asset.
 - Commit `2b8637b` (release, clean sweep): deleted only those five files.
 - Commit `a52336c` (brain tuning chart): touched `README.md`, `config.example.toml`,
-  `plugins/ai_brain.py`, `plugins/companion_brain.py`, `tests/test_ai_brain.py`,
+  `plugins/a2c_brain.py`, `plugins/companion_brain.py`, `tests/test_a2c_brain.py`,
   `tests/test_companion_brain.py`, `tools/selfcheck.py` - no Flipper file.
 - Driver history: added `aa962ca` (2026-02-23, "Add driver: Flipper Zero bidirectional UART
   communication"), moved under `drivers/flipper_uart/` in `de2cd84` / `6ee0d66` (March 2026),

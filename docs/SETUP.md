@@ -3,7 +3,7 @@
 This is the in-depth install guide for Loki: the dragon companion for a
 Raspberry Pi with a 3.5" ILI9486 480×320 TFT display that also runs a
 Pwnagotchi-style Wi-Fi capture stack, a BadUSB Ducky Script runner, a Flipper
-Zero companion and an AI "brain" you can watch on the screen and in the web
+Zero companion and an A2C "brain" you can watch on the screen and in the web
 dashboard.
 
 Everything optional is installed by one command from the repo root:
@@ -231,7 +231,7 @@ the tools list — no manual launch step.
 | ``wigle`` | — (built-in helper) | helper | cloud-optional: set your Wigle key in ``config.toml`` |
 | ``h4x_tools`` | ``h4x-tools`` / ``h4xtools.py`` | periodic | git clone of vil/H4X-Tools in ``/opt/loki/h4x-tools`` (or the checkout's ``h4x-tools/``) + ``.venv`` and ``requirements.txt``; the installer clones it and writes the ``h4x-tools`` wrapper — see [docs/H4X_TOOLS.md](H4X_TOOLS.md) |
 
-Until a binary exists its slot runs a Python stand-in, so Loki (and the AI
+Until a binary exists its slot runs a Python stand-in, so Loki (and the A2C
 brain reward) still works — a missing tool never blocks boot. Engines whose
 binary is missing show as ``missing`` / ``degraded`` in the panel, the tools
 page and ``/api/status["capture_engines"]``. Metasploit's Python stand-in says
@@ -247,7 +247,7 @@ config.toml used to make ``main.py`` fail on `tomllib.load` at boot (the
 "white screen" case). It works like this:
 
 1. **Validate the candidate first** with `tomllib`: it must parse, and must
-   contain ``[main]``, ``[ui]``, ``[plugins.display]`` and ``[plugins.ai_brain]``;
+   contain ``[main]``, ``[ui]``, ``[plugins.display]`` and ``[plugins.a2c_brain]``;
    ``[plugins.display] scene`` must be one of ``theme / dragon / both / rotate``,
    `rotate_seconds` numeric, `reward_clip` a positive number, `pages` a list.
    (Same hard rules ``tools/selfcheck.py`` applies.)
@@ -369,7 +369,7 @@ From Windows: ``powershell -ExecutionPolicy Bypass -File .\tools\update_pi.ps1``
 ```bash
 python3 tools/engine_ids.py --check     # manifest matches plugins/capture_engines.py ENGINES
 python3 tools/preflight.py              # one line per engine + radio checks (writes ~/.local/share/loki/preflight.json)
-python3 tools/selfcheck.py              # read-only: engines, UI knobs, simulated AI-brain reward tick
+python3 tools/selfcheck.py              # read-only: engines, UI knobs, simulated A2C-brain reward tick
 python3 tools/selfcheck.py -q           # one summary line
 python3 tools/selfcheck.py --json       # full JSON report
 python3 tools/check_flipper.py          # Flipper Zero stack: FAP, build script, plugin, mock, tile, UI, web, brain, replay, docs
@@ -389,7 +389,7 @@ On the device: the scene page (theme + dragon) is the boot screen; the bottom
 strip shows ``◀ 1/4 scene ▶`` and arrows/swipes move between **scene → brain →
 tools → krawl** (the screen never auto-ticks: ``rotate_seconds = 0``). The
 tools page tiles show every plugin with its coordinates (PASSWORD, MEMTEMP, IP,
-ENGINES, AI BRAIN, KRAWL, THEME, LOKI, PET ACTIONS …). The web dashboard
+ENGINES, A2C BRAIN, KRAWL, THEME, LOKI, PET ACTIONS …). The web dashboard
 (`http://<pi-ip>:8082/`) mirrors the same four pages.
 
 ## 11. White screen after install
@@ -567,7 +567,7 @@ ids: `status`, `ping`).
 
 ### 16.3 Brain keys the Flipper adds
 
-Under `[plugins.ai_brain]` (all optional; defaults shown):
+Under `[plugins.a2c_brain]` (all optional; defaults shown):
 
 | Key | Default | Effect |
 | --- | --- | --- |
@@ -586,7 +586,7 @@ gains `flipper_connected`, `flipper_battery`, `flipper_events`,
 `targets_present`, `engine_health` and `curiosity`, and the state file moves to
 v4 (`seen_flipper`, `seen_kinds`, `curiosity_level`).
 
-Other new `[plugins.ai_brain]` keys in the same release:
+Other new `[plugins.a2c_brain]` keys in the same release:
 
 | Key | Default | Effect |
 | --- | --- | --- |

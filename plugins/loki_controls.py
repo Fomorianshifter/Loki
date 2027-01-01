@@ -297,7 +297,7 @@ class LokiControlsPlugin(Plugin):
         self._root = None
         self._ui = None
         self._capture = None          # optional explicit supervisor (tests / embedders)
-        self._brain = None            # optional explicit ai_brain plugin
+        self._brain = None            # optional explicit a2c_brain plugin
         self._queue: list = []
         self._history: deque = deque(maxlen=self._history_size)
         self._last_event = None
@@ -420,7 +420,7 @@ class LokiControlsPlugin(Plugin):
     def _brain_plugin(self):
         if self._brain is not None:
             return self._brain
-        return self._renderer_owner("ai_brain")
+        return self._renderer_owner("a2c_brain")
 
     # ------------------------------------------------------------------
     # live data
@@ -444,8 +444,8 @@ class LokiControlsPlugin(Plugin):
     def _collect(self, frame):
         cap = self._source(frame, "capture_engines")
         cap_info = summarize_capture(cap)
-        ai = self._source(frame, "ai_brain")
-        if not ai:
+        a2c_state = self._source(frame, "a2c_brain")
+        if not a2c_state:
             brain = self._brain_plugin()
             if brain is not None:
                 try:
@@ -453,13 +453,13 @@ class LokiControlsPlugin(Plugin):
                 except Exception:
                     brain_state = None
                 if isinstance(brain_state, dict):
-                    ai = brain_state
+                    a2c_state = brain_state
         system = self._source(frame, "system")
         memtemp = self._source(frame, "memtemp")
 
-        brain_action = ai.get("current_action")
+        brain_action = a2c_state.get("current_action")
         brain_action = brain_action.strip().lower() if isinstance(brain_action, str) else ""
-        reward = _as_float(ai.get("last_reward"))
+        reward = _as_float(a2c_state.get("last_reward"))
 
         ip = ""
         for candidate in (system.get("ip"), memtemp.get("ip")):

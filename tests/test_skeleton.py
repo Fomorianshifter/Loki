@@ -154,7 +154,7 @@ class ManifestTests(unittest.TestCase):
             "plugins/loki_animation.py",
             "plugins/themes.py",
             "plugins/display-password.py",
-            "plugins/ai_brain.py",
+            "plugins/a2c_brain.py",
             "plugins/capture_engines.py",
             "plugins/companions.py",
             "plugins/companion_brain.py",
@@ -323,7 +323,7 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(report["counts"]["secret"], 0)
         self.assertEqual(report["counts"]["state"], 0)
         self.assertEqual(report["counts"]["config"], 0)
-        self.assertEqual(report["counts"]["ai_traces"], 0)
+        self.assertEqual(report["counts"]["provenance"], 0)
         self.assertFalse(report["config_toml_in_release"])
         self.assertTrue(report["config_example_present"])
         self.assertEqual(report["audit"], "tools/repo_audit.py")
@@ -339,9 +339,9 @@ class CheckTests(unittest.TestCase):
             "// USB CDC transport and worker for the Loki Companion FAP.",
             "// worker-thread draw must be dropped",
         ):
-            self.assertEqual(ra._scan_ai_traces_in_text("notes.md", line), [], line)
+            self.assertEqual(ra._scan_traces_in_text("notes.md", line), [], line)
         for line in ("the wor" + "ker finished the job", "wor" + "ker completed step 3"):
-            hits = [h for h in ra._scan_ai_traces_in_text("notes.md", line) if h["rule"] == "orchestration-runner-ref"]
+            hits = [h for h in ra._scan_traces_in_text("notes.md", line) if h["rule"] == "orchestration-runner-ref"]
             self.assertTrue(hits, line)
 
     def test_check_cli_json_and_quiet(self):
@@ -425,8 +425,8 @@ class CheckTests(unittest.TestCase):
             _write(tmp, "notes.txt", "This file was %s.\n" % _fake_trace())
             report = skeleton.run_check(tmp)
             self.assertFalse(report["ok"])
-            self.assertGreaterEqual(report["counts"]["ai_traces"], 1)
-            self.assertTrue(any(item["kind"] == "ai_traces" for item in report["findings"]))
+            self.assertGreaterEqual(report["counts"]["provenance"], 1)
+            self.assertTrue(any(item["kind"] == "provenance" for item in report["findings"]))
 
     def test_check_fails_on_broken_config_example(self):
         with _temp_root() as tmp:
@@ -823,7 +823,7 @@ class PlanTests(unittest.TestCase):
             # the checkout path printed on the header line is local data, not authored text
             outputs[" ".join(argv)] = proc.stdout.replace(str(ROOT), "<checkout>")
         for name, text in outputs.items():
-            hits = ra._scan_ai_traces_in_text(name, text)
+            hits = ra._scan_traces_in_text(name, text)
             self.assertEqual(hits, [], "%s: %r" % (name, hits))
 
 
@@ -1007,7 +1007,7 @@ class RebuildDocTests(unittest.TestCase):
 
     def test_rebuild_doc_has_no_provenance_markers(self):
         ra = skeleton.load_repo_audit()
-        self.assertEqual(ra._scan_ai_traces_in_text("docs/REBUILD.md", self.text), [])
+        self.assertEqual(ra._scan_traces_in_text("docs/REBUILD.md", self.text), [])
         self.assertEqual(ra._scan_secrets_in_text("docs/REBUILD.md", self.text), [])
 
 
@@ -1027,7 +1027,7 @@ class HygieneTests(unittest.TestCase):
         ra = skeleton.load_repo_audit()
         for path in (SKELETON, Path(__file__).resolve()):
             text = path.read_text(encoding="utf-8")
-            hits = ra._scan_ai_traces_in_text(path.name, text)
+            hits = ra._scan_traces_in_text(path.name, text)
             self.assertEqual(hits, [], "%s: %r" % (path.name, hits))
 
     def test_no_scratch_files_and_release_set_unchanged_after_all_commands(self):

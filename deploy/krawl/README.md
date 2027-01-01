@@ -12,8 +12,8 @@ section 8 of [docs/SETUP.md](../../docs/SETUP.md).
 
 | File | Installed as | What it is |
 | --- | --- | --- |
-| `config.yaml` | `/opt/krawl/config.yaml` — Docker mounts it read-only at `/app/config.yaml`; native also copies it to `/opt/krawl/src/config.yaml` | Krawl standalone config: `mode: standalone`, `server.port: 5000`, `dashboard.secret_path: "/loki-krawl"`, `metrics.enabled: true`, AI off (`ai.enabled: false`), tarpit off (`tarpit.enabled: false`, `delay_seconds: 5`), VPNDetection off, SQLite at `data/krawl.db`, retention `30d/30d/5d/7d` with `overall: null`, enrichment via ip-api.com (Esri map tiles for the dashboard) |
-| `docker-compose.yml` | `/opt/krawl/docker-compose.yml` (Docker method only) | Service `krawl` — container `loki-krawl`, image `ghcr.io/blessedrebus/krawl:latest`, `network_mode: host`, `restart: unless-stopped`, `stop_grace_period: 45s`, `mem_limit: 768m`, `env_file: ./krawl.env`; mounts `./config.yaml:/app/config.yaml:ro`, `./data:/app/data`, `./logs:/app/logs`; `logging` json-file `max-size: 10m`, `max-file: 3`; environment `CONFIG_LOCATION=/app/config.yaml`, `KRAWL_MODE=standalone`, `KRAWL_PORT=5000`, `KRAWL_AI_ENABLED=false`, `KRAWL_METRICS_ENABLED=true`, `KRAWL_UVICORN_LIMIT_CONCURRENCY=64`, `KRAWL_UVICORN_BACKLOG=64` |
+| `config.yaml` | `/opt/krawl/config.yaml` — Docker mounts it read-only at `/app/config.yaml`; native also copies it to `/opt/krawl/src/config.yaml` | Krawl standalone config: `mode: standalone`, `server.port: 5000`, `dashboard.secret_path: "/loki-krawl"`, `metrics.enabled: true`, LLM pages off (`ai.enabled: false`), tarpit off (`tarpit.enabled: false`, `delay_seconds: 5`), VPNDetection off, SQLite at `data/krawl.db`, retention `30d/30d/5d/7d` with `overall: null`, enrichment via ip-api.com (Esri map tiles for the dashboard) |
+| `docker-compose.yml` | `/opt/krawl/docker-compose.yml` (Docker method only) | Service `krawl` — container `loki-krawl`, image `ghcr.io/blessedrebus/krawl:latest`, `network_mode: host`, `restart: unless-stopped`, `stop_grace_period: 45s`, `mem_limit: 768m`, `env_file: ./krawl.env`; mounts `./config.yaml:/app/config.yaml:ro`, `./data:/app/data`, `./logs:/app/logs`; `logging` json-file `max-size: 10m`, `max-file: 3`; environment `CONFIG_LOCATION=/app/config.yaml`, `KRAWL_MODE=standalone`, `KRAWL_PORT=5000`, `KRAWL_METRICS_ENABLED=true`, `KRAWL_UVICORN_LIMIT_CONCURRENCY=64`, `KRAWL_UVICORN_BACKLOG=64` |
 | `krawl.env.example` | Template for `/opt/krawl/krawl.env` (mode `600`, gitignored) | `KRAWL_DASHBOARD_SECRET_PATH=/loki-krawl` and `KRAWL_DASHBOARD_PASSWORD=change-me` — placeholders only |
 
 ## How they get installed
@@ -31,7 +31,7 @@ runs `scripts/setup_krawl_pi.sh`, which:
 3. Writes `/opt/krawl/krawl.env` (mode `600`) — `KRAWL_DASHBOARD_SECRET_PATH`
    (default `/loki-krawl`), a generated `KRAWL_DASHBOARD_PASSWORD` (unless you
    pass one), `KRAWL_MODE=standalone`, `KRAWL_PORT=5000`,
-   `KRAWL_AI_ENABLED=false`, `KRAWL_METRICS_ENABLED=true`,
+   `KRAWL_METRICS_ENABLED=true`,
    `CONFIG_LOCATION=/opt/krawl/config.yaml`.
 4. **Docker:** copies `docker-compose.yml` and `krawl.env` to `/opt/krawl`,
    `chown -R 1000:1000` on `data` and `logs`, pulls the image and runs
@@ -94,7 +94,6 @@ next to the compose file (`env_file`); without it `up` fails, so copy it from
 | `KRAWL_DASHBOARD_PASSWORD` | `krawl.env`, `krawl.env.example` | Dashboard password (`change-me` in the example — never commit a real one) |
 | `KRAWL_MODE` | `krawl.env`, compose environment | `standalone` |
 | `KRAWL_PORT` | `krawl.env`, compose environment | `5000` |
-| `KRAWL_AI_ENABLED` | `krawl.env`, compose environment | `false` (no LLM calls) |
 | `KRAWL_METRICS_ENABLED` | `krawl.env`, compose environment | `true` — the `/<secret>/metrics` endpoint Loki polls |
 | `CONFIG_LOCATION` | `krawl.env`, compose environment | `/opt/krawl/config.yaml` → `/app/config.yaml` inside the container |
 | `KRAWL_UVICORN_LIMIT_CONCURRENCY`, `KRAWL_UVICORN_BACKLOG` | `docker-compose.yml` environment | `64` each — concurrent requests and listen backlog (`--limit-concurrency 64 --backlog 64` in the native unit) |

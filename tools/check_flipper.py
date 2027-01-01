@@ -15,7 +15,7 @@ place and wired the way the rest of Loki expects:
     ui       LokiUI.state["flipper"] exists and exposes action controls
     web      web_ui routes /api/flipper + /api/flipper/action and passes
              "flipper" through /api/status
-    brain    ai_brain REWARD_TERMS has "flipper" and "curiosity", the reward
+    brain    a2c_brain REWARD_TERMS has "flipper" and "curiosity", the reward
              weights exist as plugin attributes and in config.example.toml
     replay   plugins/experience_replay.py exposes record / replay / checkpoint helpers
     docs     docs/FLIPPER.md + links from README/SETUP and
@@ -80,7 +80,7 @@ BUILD_PATH = Path("tools") / "build_fap.sh"
 TILES_PATH = Path("loki_tiles.py")
 UI_PATH = Path("loki_ui.py")
 WEB_PATH = Path("web_ui.py")
-BRAIN_PATH = Path("plugins") / "ai_brain.py"
+BRAIN_PATH = Path("plugins") / "a2c_brain.py"
 REPLAY_PATH = Path("plugins") / "experience_replay.py"
 CONFIG_EXAMPLE = Path("config.example.toml")
 DOCS_FLIPPER = Path("docs") / "FLIPPER.md"
@@ -207,14 +207,14 @@ class _Context:
             self._config_error = "config.example.toml is not valid TOML: %s: %s" % (type(exc).__name__, exc)
         return self._config, self._config_error
 
-    def ai_brain_config(self):
+    def a2c_brain_config(self):
         data, error = self.config_example()
         if error:
             return None, error
         plugins = data.get("plugins") if isinstance(data, dict) else None
-        table = plugins.get("ai_brain") if isinstance(plugins, dict) else None
+        table = plugins.get("a2c_brain") if isinstance(plugins, dict) else None
         if not isinstance(table, dict):
-            return None, "config.example.toml has no [plugins.ai_brain] table"
+            return None, "config.example.toml has no [plugins.a2c_brain] table"
         return table, None
 
     def probe(self):
@@ -222,7 +222,7 @@ class _Context:
             return self._probe
         self._probe_done = True
         wanted = []
-        table, _error = self.ai_brain_config()
+        table, _error = self.a2c_brain_config()
         if isinstance(table, dict):
             for key in table:
                 low = str(key).lower()
@@ -391,7 +391,7 @@ def p_web():
 
 
 def p_brain():
-    mod = importlib.import_module("plugins.ai_brain")
+    mod = importlib.import_module("plugins.a2c_brain")
     cls = None
     for name in dir(mod):
         obj = getattr(mod, name)
@@ -399,7 +399,7 @@ def p_brain():
             cls = obj
             break
     if cls is None:
-        raise RuntimeError("no class with REWARD_TERMS in plugins.ai_brain")
+        raise RuntimeError("no class with REWARD_TERMS in plugins.a2c_brain")
     terms = [str(t) for t in (getattr(cls, "REWARD_TERMS", ()) or ())]
     weights = getattr(cls, "DEFAULT_REWARD_WEIGHTS", {}) or {}
     weight_keys = [str(k) for k in weights]
@@ -1062,7 +1062,7 @@ def chk_web_status(ctx: _Context):
 def chk_brain_terms(ctx: _Context):
     data, error = _probe_part(ctx, "brain")
     if error:
-        return False, "ai_brain probe failed: %s" % error
+        return False, "a2c_brain probe failed: %s" % error
     terms = [str(t) for t in (data.get("terms") or [])]
     missing = [name for name in BRAIN_TERMS if name not in terms]
     if missing:
@@ -1073,7 +1073,7 @@ def chk_brain_terms(ctx: _Context):
 def chk_brain_weights(ctx: _Context):
     data, error = _probe_part(ctx, "brain")
     if error:
-        return False, "ai_brain probe failed: %s" % error
+        return False, "a2c_brain probe failed: %s" % error
     keys = [str(k) for k in (data.get("weight_keys") or [])]
     found = {}
     for needle in BRAIN_CONFIG_NEEDLES:
@@ -1101,7 +1101,7 @@ def chk_brain_source(ctx: _Context):
 
 
 def chk_brain_config(ctx: _Context):
-    table, error = ctx.ai_brain_config()
+    table, error = ctx.a2c_brain_config()
     if error:
         return False, error
     found = {}
@@ -1109,7 +1109,7 @@ def chk_brain_config(ctx: _Context):
         found[needle] = [str(key) for key in table if needle in str(key).lower()]
     missing = [needle for needle in BRAIN_CONFIG_NEEDLES if not found[needle]]
     if missing:
-        return False, "[plugins.ai_brain] in config.example.toml has no key matching %s" % ", ".join(missing)
+        return False, "[plugins.a2c_brain] in config.example.toml has no key matching %s" % ", ".join(missing)
     wanted = sorted({key for keys in found.values() for key in keys})
     data, probe_error = _probe_part(ctx, "brain")
     if probe_error:
@@ -1117,8 +1117,8 @@ def chk_brain_config(ctx: _Context):
     has_attr = data.get("has_attr") if isinstance(data.get("has_attr"), dict) else {}
     unknown = [key for key in wanted if not has_attr.get(key)]
     if unknown:
-        return False, "[plugins.ai_brain] key(s) not read by the plugin: %s" % ", ".join(unknown)
-    return True, "config.example.toml [plugins.ai_brain] keys present and read: %s" % ", ".join(wanted)
+        return False, "[plugins.a2c_brain] key(s) not read by the plugin: %s" % ", ".join(unknown)
+    return True, "config.example.toml [plugins.a2c_brain] keys present and read: %s" % ", ".join(wanted)
 
 
 def _replay_callables(ctx: _Context):
@@ -1646,9 +1646,9 @@ def chk_release_hygiene_and_rebuild(ctx: _Context):
                 )
             elif report.get("ok") is False and not any(k in counts for k in ("secret", "state", "config")):
                 problems.append("repo_audit reports the release set is not clean")
-            ai_traces = counts.get("ai_traces")
-            if isinstance(ai_traces, int) and ai_traces > 0:
-                audit_bits += " (%d ai_traces noted separately)" % ai_traces
+            provenance = counts.get("provenance")
+            if isinstance(provenance, int) and provenance > 0:
+                audit_bits += " (%d provenance noted separately)" % provenance
     forbidden = [
         rel for rel in _release_paths(ctx.root)
         if rel.rsplit("/", 1)[-1] in ("config.toml", "config.local.toml")

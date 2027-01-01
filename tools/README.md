@@ -127,7 +127,7 @@ only), `tools` (`engines verify`), full install (no args). Flags: `--dry-run`,
 be combined with `--game-only`; run `./loki-setup krawl` later instead).
 
 `config` validates the TOML (parse + `[main]`, `[ui]`, `[plugins.display]`,
-`[plugins.ai_brain]`) before and after an atomic replace, keeps
+`[plugins.a2c_brain]`) before and after an atomic replace, keeps
 `config.toml.bak-<timestamp>`, and repairs a truncated file from
 `git HEAD:config.toml` (kept as `config.toml.broken-<timestamp>`).
 
@@ -151,13 +151,13 @@ fall back to the defaults shown):
 `reconnect_seconds = 5.0`, `event_limit = 64`, `mock = false`,
 `ble_address = ""`, `max_queue = 64`.
 
-Brain keys the Flipper adds (`[plugins.ai_brain]`): `reward_flipper_event = 2.0`,
+Brain keys the Flipper adds (`[plugins.a2c_brain]`): `reward_flipper_event = 2.0`,
 `reward_flipper_new_type = 0.5`, `reward_curiosity = 0.02`,
 `curiosity_decay = 0.9`, `penalty_idle_with_targets = 0.05`,
 `flipper_seen_limit = 512`, `mask_idle_when_targets = true`,
 `mask_cooldown_when_degraded = true`.
 
-Also new in `[plugins.ai_brain]` this release: `reward_mimikatz_cred = 1.5`,
+Also new in `[plugins.a2c_brain]` this release: `reward_mimikatz_cred = 1.5`,
 `mimikatz_seen_limit = 512`, `reward_krawl_hit = 0.2`, `reward_krawl_cred = 0.5`,
 `reward_tools_ready = 0.75`, `tools_ready_threshold = 3`, `adaptive_lr = true`,
 `lr_decay = 0.999`, `lr_min_scale = 0.25`, `reward_norm = true`,

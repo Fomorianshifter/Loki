@@ -1,7 +1,7 @@
 """Experience replay, prioritized sampling and best-brain checkpoints.
 
 Stdlib-only companion to plugins/companion_brain.py.  The companion brain
-records one transition per AI-brain reward tick:
+records one transition per A2C-brain reward tick:
 
     {ts, reward, raw_reward, terms, action, actor, context, next_context,
      value, advantage, updates, id, priority, rare}
@@ -22,7 +22,7 @@ RARE_TERM_HINTS: "crack", "flipper", "mimikatz" or "cred" (captures, Flipper
 actions, Mimikatz credentials), plus the reward itself when it reaches
 rare_reward_threshold.  Records are term-agnostic: the full numeric terms
 dict and the context vector are stored as given, unknown or missing terms are
-fine, and new AI-brain terms (curiosity, krawl hits, ...) need no code change.
+fine, and new A2C-brain terms (curiosity, krawl hits, ...) need no code change.
 Routine scan ticks stay near weight 1; a capture or Flipper event is replayed
 many times more often.  `prioritized=False` (config `replay_prioritized = false`)
 turns sampling uniform: priorities are still recorded, but every row weighs

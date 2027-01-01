@@ -19,8 +19,8 @@ On top of that the compositor manages a small page layer and a scene switch:
   dashboard Scene picker (`POST /api/scene` -> `set_scene`) switches it live;
   `config.toml` holds the value the compositor boots with.
 * pages (`pages`, `start_page`, `touch_swipe`): "scene" (dragon + FEED/PLAY
-  buttons), "brain" (AI reward breakdown + pet + chips), "tools" (plugin
-  tiles: display-password, memtemp, IP, engines, AI, Krawl, theme, dragon,
+  buttons), "brain" (A2C reward breakdown + pet + chips), "tools" (plugin
+  tiles: display-password, memtemp, IP, engines, A2C, Krawl, theme, dragon,
   BadUSB and Flipper + every engine/plugin with its RUN / FB / OPT / HW
   state, reason and one-step fix; tapping the FLIPPER tile opens the Flipper
   controls overlay) and "krawl" (attacker world map + recent entries).  The old
@@ -61,12 +61,12 @@ PAGE_NAMES = ("scene", "brain", "tools", "krawl")
 DEFAULT_PAGES = ("scene", "brain", "tools", "krawl")
 PAGE_ALIASES = {
     "stats": "brain",
-    "ai": "brain",
+    "a2c": "brain",
     "game": "scene",
     "map": "krawl",
     "crawl": "krawl",
 }
-PANEL_RENDERERS = ("capture_engines", "ai_brain")
+PANEL_RENDERERS = ("capture_engines", "a2c_brain")
 HARDWARE_ONLY_ENGINES = ("marauder",)
 SCENE_BUTTONS = ("feed", "play")
 BUTTON_LABELS = {"feed": "FEED", "play": "PLAY"}
@@ -495,7 +495,7 @@ def _plugin_items(shared: Any, renderer_names: Any = ()) -> list[tuple[str, str,
     elif isinstance(plugins, dict):
         for key in plugins:
             names.append(str(key))
-    known = ("ai_brain", "capture_engines", "display-password", "krawl_honeypot", "loki_animation", "themes", "flipper")
+    known = ("a2c_brain", "capture_engines", "display-password", "krawl_honeypot", "loki_animation", "themes", "flipper")
     for key in known:
         if key not in names and (key in shared or key in renderer_names):
             names.append(key)
@@ -519,11 +519,11 @@ def _plugin_row(name: str, shared: dict) -> tuple[str, str, str]:
         if isinstance(state, dict) and state.get("active"):
             return "RUN", f"theme {state['active']}", ""
         return "OPT", "themes plugin idle", "enable [plugins.themes]"
-    if name == "ai_brain":
+    if name == "a2c_brain":
         if not isinstance(state, dict):
-            return "OPT", "brain not reporting", "set [plugins.ai_brain] enabled = true"
+            return "OPT", "brain not reporting", "set [plugins.a2c_brain] enabled = true"
         if state.get("enabled") is False:
-            return "OPT", "disabled in config", "set [plugins.ai_brain] enabled = true"
+            return "OPT", "disabled in config", "set [plugins.a2c_brain] enabled = true"
         action = str(state.get("current_action", "idle") or "idle")
         try:
             pct = int(round(float(state.get("confidence", 0.0) or 0.0) * 100))
@@ -568,7 +568,7 @@ def _has_page_data(shared: Any) -> bool:
     if not isinstance(shared, dict):
         return False
     for key in (
-        "capture_engines", "ai_brain", "krawl_honeypot", "krawl", "themes",
+        "capture_engines", "a2c_brain", "krawl_honeypot", "krawl", "themes",
         "loki_animation", "plugins", "tools", "krawl_map", "pet", "system",
         "display-password", "memtemp", "tiles", "badusb", "flipper",
         "flipper_events",
@@ -596,7 +596,7 @@ def _points(value: Any) -> float | None:
 
 
 def _reward_terms(state: Any) -> list[tuple[str, float]]:
-    """Return (term, points) rows from an ai_brain reward breakdown snapshot.
+    """Return (term, points) rows from an a2c_brain reward breakdown snapshot.
 
     Reads the first breakdown container present: reward_breakdown, breakdown,
     reward_terms, terms, last_breakdown or reward.  Accepts either a mapping
@@ -3385,9 +3385,9 @@ class LokiUI:
             themes = shared.get("themes")
             if isinstance(themes, dict) and themes.get("active"):
                 chip_texts.append("THEME " + str(themes["active"]))
-            ai_state = shared.get("ai_brain")
+            ai_state = shared.get("a2c_brain")
             if isinstance(ai_state, dict):
-                chip_texts.append("AI " + str(ai_state.get("current_action", "idle")))
+                chip_texts.append("A2C " + str(ai_state.get("current_action", "idle")))
             krawl = shared.get("krawl_honeypot")
             if not isinstance(krawl, dict):
                 krawl = shared.get("krawl")
@@ -3409,14 +3409,14 @@ class LokiUI:
         return " · ".join(parts)
 
     def _render_brain_page(self, shared: dict, chips: list, now: float | None = None) -> Any:
-        """BRAIN page: what the AI decided, what it was paid and why."""
+        """BRAIN page: what the brain decided, what it was paid and why."""
         counts = capture_counts(shared)
-        state = shared.get("ai_brain")
-        header = "BRAIN  AI"
+        state = shared.get("a2c_brain")
+        header = "BRAIN  A2C"
         rows: list[tuple[str, tuple[int, int, int]]] = []
         if isinstance(state, dict):
-            tag, reason, _fix = _plugin_row("ai_brain", shared)
-            header = f"BRAIN  AI {tag} {reason}"
+            tag, reason, _fix = _plugin_row("a2c_brain", shared)
+            header = f"BRAIN  A2C {tag} {reason}"
             breakdown = state.get("reward_breakdown")
             if not isinstance(breakdown, dict):
                 breakdown = {}
@@ -3483,7 +3483,7 @@ class LokiUI:
             if isinstance(hint, str) and hint.strip():
                 rows.append(("HINT " + sanitize_terms(hint), (170, 190, 215)))
         else:
-            rows.append(("AI OPT brain not reporting", TAG_COLORS["OPT"]))
+            rows.append(("A2C OPT brain not reporting", TAG_COLORS["OPT"]))
         pet_line = self._format_pet(shared.get("pet"))
         if pet_line:
             rows.append(("PET " + pet_line, (220, 210, 255)))
@@ -3603,12 +3603,12 @@ class LokiUI:
         else:
             engine_text, engine_color = "no data yet", (150, 165, 190)
         tiles.append(("ENGINES", engine_text, engine_color))
-        ai_state = shared.get("ai_brain")
+        ai_state = shared.get("a2c_brain")
         if isinstance(ai_state, dict):
-            tag, reason, _fix = _plugin_row("ai_brain", shared)
-            tiles.append(("AI BRAIN", reason, TAG_COLORS[tag]))
+            tag, reason, _fix = _plugin_row("a2c_brain", shared)
+            tiles.append(("A2C BRAIN", reason, TAG_COLORS[tag]))
         else:
-            tiles.append(("AI BRAIN", "not reporting", (150, 165, 190)))
+            tiles.append(("A2C BRAIN", "not reporting", (150, 165, 190)))
         krawl = shared.get("krawl_honeypot")
         if not isinstance(krawl, dict):
             krawl = shared.get("krawl")

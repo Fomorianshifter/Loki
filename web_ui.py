@@ -1214,10 +1214,10 @@ class ConfigWebUI:
         if isinstance(tools_state, dict):
             payload["tools"] = _safe_tools_state(tools_state)
 
-        brain = self.shared_state.get("ai_brain")
+        brain = self.shared_state.get("a2c_brain")
         if isinstance(brain, dict):
             observation = brain.get("observation")
-            payload["ai_brain"] = {
+            payload["a2c_brain"] = {
                 "current_action": brain.get("current_action", "idle"),
                 "action_probs": brain.get("action_probs", {}),
                 "confidence": brain.get("confidence", 0.0),
@@ -1441,7 +1441,7 @@ class ConfigWebUI:
 
         main.py clears and rebuilds shared_state every frame and assigns the
         "ui" block last, so a snapshot taken mid-frame can miss it. The last
-        complete ui/themes/krawl/ai_brain/capture blocks are also cached in
+        complete ui/themes/krawl/a2c_brain/capture blocks are also cached in
         _stats_snapshot so a request never flickers to empty values.
         """
         status = self._status_snapshot()
@@ -1460,7 +1460,7 @@ class ConfigWebUI:
         status = self._stats_status()
         cache = self._stats_cache
         for key in (
-            "ui", "themes", "ai_brain", "krawl", "capture_engines", "tools",
+            "ui", "themes", "a2c_brain", "krawl", "capture_engines", "tools",
             "theme_companion", "companions", "flipper", "flipper_events",
         ):
             value = status.get(key)
@@ -1598,7 +1598,7 @@ class ConfigWebUI:
                 if isinstance(state, dict):
                     safe_engines[str(name)] = _safe_engine_state(state)
 
-        ai_brain = status.get("ai_brain")
+        a2c_brain = status.get("a2c_brain")
         krawl = status.get("krawl")
         logs = status.get("logs")
         return {
@@ -1626,7 +1626,7 @@ class ConfigWebUI:
             "hunger": companion["hunger"],
             "water": companion["water"],
             "interactions": companion["interactions"],
-            "ai_brain": ai_brain if isinstance(ai_brain, dict) else {},
+            "a2c_brain": a2c_brain if isinstance(a2c_brain, dict) else {},
             "krawl": krawl if isinstance(krawl, dict) else {},
             "themes": {
                 "active": themes_status.get("active", ""),
@@ -2138,7 +2138,7 @@ class ConfigWebUI:
             return HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid interaction"}
         # FEED / PLAY go through pet_actions (shared_state["pet_action"]) so
         # the dashboard buttons bump pet fed/plays, relay to the dragon once
-        # and pay the AI brain's pet reward.  The dragon handler is only the
+        # and pay the A2C brain's pet reward.  The dragon handler is only the
         # fallback when no pet_actions plugin is published.
         if kind in PET_ACTION_KINDS:
             pet_result = self._call_pet_action(kind)

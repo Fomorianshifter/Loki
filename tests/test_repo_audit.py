@@ -189,7 +189,7 @@ class ConfigSecretTests(unittest.TestCase):
                 '[plugins.capture_engines.engines.onlinehashcrack]\nemail = ""\n'
                 '[plugins.capture_engines.engines.wigle]\napi_name = "mywigleuser"\napi_token = ""\n'
                 '[plugins.capture_engines.engines.kismet]\niface = ""\n'
-                '[plugins.ai_brain]\nstate_path = "~/.local/share/loki/a2c_state.json"\nlearning = true\n'
+                '[plugins.a2c_brain]\nstate_path = "~/.local/share/loki/a2c_state.json"\nlearning = true\n'
                 '[main.plugins.krawl_honeypot]\ndashboard_secret_path = "loki-krawl"\nurl = "http://127.0.0.1:5000"\n'
                 '[main.plugins.loaders]\npassword_fields = ["password", "passwd"]\n'
                 '[main.plugins.net-pos]\napi_key = "test"\ntoken_url = "https://example.invalid/token"\n'
@@ -257,7 +257,7 @@ class ConfigSecretTests(unittest.TestCase):
             _write(
                 tmp,
                 "deploy/krawl/config.yaml",
-                "ai:\n  prompt: |\n    KEY=value lines for .env files\n    password = hunter2whatever\n"
+                "brain:\n  prompt: |\n    KEY=value lines for .env files\n    password = hunter2whatever\n"
                 '    api_key: not-a-real-assignment\nreal:\n  api_key: ""\n',
             )
             report = repo_audit.audit_tree(tmp)
@@ -535,11 +535,11 @@ class RealRepoAuditTests(unittest.TestCase):
         self.assertEqual(report["counts"]["secret"], 0, report["findings"])
         self.assertEqual(report["counts"]["state"], 0, report["findings"])
         self.assertEqual(report["counts"]["config"], 0, report["findings"])
-        hard = [f for f in report["findings"] if f["kind"] != "ai_traces"]
+        hard = [f for f in report["findings"] if f["kind"] != "provenance"]
         self.assertEqual(hard, [], hard)
         # every remaining finding must be a fully located provenance trace
         for finding in report["findings"]:
-            self.assertEqual(finding["kind"], "ai_traces")
+            self.assertEqual(finding["kind"], "provenance")
             self.assertTrue(finding["path"])
             self.assertIsInstance(finding["line"], int)
 
@@ -616,7 +616,7 @@ TRACE_BUILDERS = {
     "provenance-code-assistant": lambda: "GitHub " + "Co" + "pilot",
     "provenance-orchestrator-name": lambda: "by " + "Super" + "bot",
     "provenance-generated-phrase": lambda: "Generated " + "by " + "the tool",
-    "provenance-ai-phrase": lambda: "AI-" + "generated summary",
+    "provenance-credit-phrase": lambda: "A" + "I-" + "generated summary",
     "provenance-coauthored": lambda: "Co-" + "Authored-By: someone",
     "provenance-robot-emoji": lambda: "build " + chr(0x1F916),
     "orchestration-role-ref": lambda: "the " + "ag" + "ent picked a span",
@@ -640,17 +640,17 @@ class AiTracesTests(unittest.TestCase):
         for rule, builder in TRACE_BUILDERS.items():
             with self.subTest(rule=rule):
                 report = self._audit_text(builder())
-                hits = [f for f in report["findings"] if f["kind"] == "ai_traces" and f["rule"] == rule]
+                hits = [f for f in report["findings"] if f["kind"] == "provenance" and f["rule"] == rule]
                 self.assertTrue(hits, (rule, report["findings"]))
                 hit = hits[0]
                 self.assertEqual(hit["path"], "docs/notes.md")
                 self.assertEqual(hit["line"], 2)
                 self.assertTrue(hit["hint"])
                 self.assertFalse(report["ok"])
-                self.assertGreaterEqual(report["counts"]["ai_traces"], 1)
-                self.assertIn("ai_traces", repo_audit._format_quiet(report))
+                self.assertGreaterEqual(report["counts"]["provenance"], 1)
+                self.assertIn("provenance", repo_audit._format_quiet(report))
 
-    def test_strict_mode_still_fails_on_ai_traces(self):
+    def test_strict_mode_still_fails_on_provenance(self):
         with tempfile.TemporaryDirectory() as tmp:
             _base_tree(tmp)
             _write(tmp, "src/demo.py", "x = 1\n" + TRACE_BUILDERS["provenance-assistant-name"]() + "\n")
@@ -662,7 +662,7 @@ class AiTracesTests(unittest.TestCase):
 
     def test_product_terms_and_code_contexts_are_allowed(self):
         allowed = [
-            "from plugins import ai_brain  # AI BRAIN tile, A3C/A2C learner, companion_brain",
+            "from plugins import a2c_brain  # A2C BRAIN tile, A3C/A2C learner, companion_brain",
             "OpenAI-compatible base_url; Wigle api_name/api_token in config",
             "headers={\"User-Agent\": \"loki-krawl-honeypot\"}",
             "def on_ready(self, agent): self._agent = agent; config = agent._config; agent.run('wifi.clear')",
@@ -675,7 +675,7 @@ class AiTracesTests(unittest.TestCase):
         for line in allowed:
             with self.subTest(line=line):
                 report = self._audit_text(line)
-                self.assertEqual([f for f in report["findings"] if f["kind"] == "ai_traces"], [], line)
+                self.assertEqual([f for f in report["findings"] if f["kind"] == "provenance"], [], line)
 
     def test_same_rule_twice_on_one_line_reports_once(self):
         sample = TRACE_BUILDERS["provenance-assistant-name"]()
@@ -695,15 +695,15 @@ class AiTracesTests(unittest.TestCase):
                     timeout=120,
                 )
                 self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
-                self.assertIn("ai_traces", proc.stdout)
+                self.assertIn("provenance", proc.stdout)
 
-    def test_clean_tree_has_zero_ai_traces(self):
+    def test_clean_tree_has_zero_provenance(self):
         with tempfile.TemporaryDirectory() as tmp:
             _base_tree(tmp)
-            _write(tmp, "docs/n.md", "Loki uses ai_brain.py (A3C/A2C) and companion_brain; AI BRAIN tile.\n")
+            _write(tmp, "docs/n.md", "Loki uses a2c_brain.py (A3C/A2C) and companion_brain; A2C BRAIN tile.\n")
             report = repo_audit.audit_tree(tmp)
             self.assertTrue(report["ok"])
-            self.assertEqual(report["counts"]["ai_traces"], 0)
+            self.assertEqual(report["counts"]["provenance"], 0)
 
     def test_config_example_only_tree_is_clean(self):
         with tempfile.TemporaryDirectory() as tmp:

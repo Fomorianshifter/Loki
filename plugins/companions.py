@@ -18,7 +18,7 @@ the shared state):
 
     shared_state["companion"] = {
         "id", "name", "role", "tagline", "theme", "theme_label", "color",
-        "useful",      # monotonic count of help events (ai_brain +0.3 each)
+        "useful",      # monotonic count of help events (a2c_brain +0.3 each)
         "acts",        # monotonic count of things the companion did/spoke
         "level", "xp", "xp_next",
         "mood", "mood_score",
@@ -39,7 +39,7 @@ Inputs (all optional, each tolerated when absent or malformed):
 * shared_state["themes"]["active"]        -> which companion is on screen
 * shared_state["capture_engines"]         -> cracks, handshakes, engines
 * shared_state["metasploit_queue"]        -> handshake events
-* shared_state["bettercap"] / ai_brain observation -> new APs / clients
+* shared_state["bettercap"] / a2c_brain observation -> new APs / clients
 * shared_state["krawl"]                   -> Krawl hits / creds
 * shared_state["loki_controls"]["live"]   -> "doing" status + "last_event"
 * shared_state["companion_brain"]         -> A3C actor bots' suggestion
@@ -1218,9 +1218,9 @@ class CompanionPlugin(Plugin):
                 "ap": max(0, _as_int(bettercap.get("ap_count"), 0)),
                 "clients": max(0, _as_int(bettercap.get("client_count"), 0)),
             }
-        ai = self._block(frame, root, "ai_brain")
-        if ai:
-            obs = ai.get("observation")
+        a2c = self._block(frame, root, "a2c_brain")
+        if a2c:
+            obs = a2c.get("observation")
             if isinstance(obs, dict):
                 tel["delta_ap"] = max(0, _as_int(obs.get("delta_ap"), 0))
                 tel["delta_clients"] = max(0, _as_int(obs.get("delta_clients"), 0))

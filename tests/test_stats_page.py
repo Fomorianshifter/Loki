@@ -125,7 +125,7 @@ def _stub_shared_state():
             {"name": "loki_animation", "status": "active"},
             {"name": "capture_engines", "status": "active"},
             {"name": "themes", "status": "active"},
-            {"name": "ai_brain", "status": "active"},
+            {"name": "a2c_brain", "status": "active"},
             {"name": "krawl_honeypot", "status": "active"},
             {"name": "display-password", "status": "idle"},
         ],
@@ -142,7 +142,7 @@ def _stub_shared_state():
             "engines": engines,
             "cracks": [{"ssid": "home", "passwd": "hunter2"}],
         },
-        "ai_brain": {
+        "a2c_brain": {
             "current_action": "scan",
             "action_probs": {"scan": 0.6, "idle": 0.4},
             "confidence": 0.6,
@@ -171,9 +171,9 @@ def _stub_shared_state():
         },
         "ui": {
             "rendered": 42,
-            "renderers": ["loki_animation", "themes", "capture_engines", "ai_brain"],
+            "renderers": ["loki_animation", "themes", "capture_engines", "a2c_brain"],
             "chips": {
-                "ai_brain": "AI I scan 64%",
+                "a2c_brain": "A2C I scan 64%",
                 "capture_engines": "CAP 1 run/13",
                 "themes": "THEME cyber",
             },
@@ -236,7 +236,7 @@ if (!LokiStats) throw new Error('LokiStats global missing');
 function buildRoot() {
   const doc = new FakeDoc();
   const slots = {};
-  ['ai', 'krawl', 'theme', 'chips', 'ui', 'engines', 'plugins', 'tools', 'logs'].forEach(function (name) {
+  ['a2c', 'krawl', 'theme', 'chips', 'ui', 'engines', 'plugins', 'tools', 'logs'].forEach(function (name) {
     const node = doc.createElement('div');
     doc.register(node, 'data-stat', name);
     slots[name] = node;
@@ -683,7 +683,7 @@ class TestStatsPayload(StatsTestBase):
         self.assertEqual(payload["companion"]["level"], 4)
         self.assertEqual(payload["companion"]["xp_next"], 50)
 
-        brain = payload["ai_brain"]
+        brain = payload["a2c_brain"]
         self.assertEqual(brain["current_action"], "scan")
         self.assertEqual(brain["action_probs"], {"scan": 0.6, "idle": 0.4})
         self.assertEqual(brain["steps"], 7)
@@ -700,10 +700,10 @@ class TestStatsPayload(StatsTestBase):
         self.assertEqual(payload["scene"]["active"], "theme")
 
         chips = {item["name"]: item["text"] for item in payload["chips"]}
-        self.assertEqual(chips["ai_brain"], "AI I scan 64%")
+        self.assertEqual(chips["a2c_brain"], "A2C I scan 64%")
         self.assertEqual(chips["themes"], "THEME cyber")
         self.assertEqual(payload["ui"]["chips"]["capture_engines"], "CAP 1 run/13")
-        self.assertEqual(payload["ui"]["renderers"], ["loki_animation", "themes", "capture_engines", "ai_brain"])
+        self.assertEqual(payload["ui"]["renderers"], ["loki_animation", "themes", "capture_engines", "a2c_brain"])
         self.assertEqual(payload["ui"]["rendered"], 42)
         self.assertEqual(payload["logs"], ["started loki", "capture engines ready"])
 
@@ -753,7 +753,7 @@ class TestStatsPayload(StatsTestBase):
         self.assertIn("kimocoder/wifite2", engines["wifite2"]["fix"])
         self.assertIn("airgeddon", engines["airgeddon"]["fix"])
 
-        for name in ("loki_animation", "capture_engines", "themes", "ai_brain", "krawl_honeypot", "display-password"):
+        for name in ("loki_animation", "capture_engines", "themes", "a2c_brain", "krawl_honeypot", "display-password"):
             self.assertEqual(plugins[name]["state"], "RUN", name)
         self.assertEqual(plugins["demo_plugin"]["state"], "FALLBACK")
         self.assertIn("not loaded", plugins["demo_plugin"]["reason"])
@@ -914,7 +914,7 @@ class TestStatsPayload(StatsTestBase):
         full = {
             "ui": {"rendered": 5, "renderers": ["themes"], "chips": {"themes": "THEME cyber"}},
             "themes": {"active": "cyber", "label": "Cyber", "available": ["cyber"]},
-            "ai_brain": {"current_action": "scan"},
+            "a2c_brain": {"current_action": "scan"},
             "krawl": {"online": True},
             "capture_engines": {"engines": {"bettercap": {"status": "running"}}},
         }
@@ -925,7 +925,7 @@ class TestStatsPayload(StatsTestBase):
         self.assertEqual(first["ui"]["rendered"], 5)
         self.assertEqual(second["ui"]["rendered"], 5)
         self.assertEqual(second["themes"]["active"], "cyber")
-        self.assertEqual(second["ai_brain"]["current_action"], "scan")
+        self.assertEqual(second["a2c_brain"]["current_action"], "scan")
         self.assertTrue(second["krawl"]["online"])
         self.assertIn("bettercap", second["tools"]["engines"][0]["name"] + ",".join(r["name"] for r in second["tools"]["engines"]))
 
@@ -934,7 +934,7 @@ class TestStatsPayload(StatsTestBase):
             {},
             {
                 "capture_engines": "nope",
-                "ai_brain": None,
+                "a2c_brain": None,
                 "themes": 5,
                 "plugins": "bad",
                 "ui": [],
@@ -1030,7 +1030,7 @@ class TestStatsPage(StatsTestBase):
         ui, port = self._start(shared_state=self._stub_with_plugins())
         _, _, body = self._get(port, "/stats")
         page = body.decode("utf-8")
-        for slot in ("system", "companion", "ai", "krawl", "theme", "chips", "ui", "engines", "plugins", "tools", "logs"):
+        for slot in ("system", "companion", "a2c", "krawl", "theme", "chips", "ui", "engines", "plugins", "tools", "logs"):
             self.assertIn(f'data-stat="{slot}"', page, slot)
         for field in ("cpu_temp", "cpu_load", "ram", "uptime", "stage", "level", "mood", "hunger", "water", "xp_text"):
             self.assertIn(f'data-field="{field}"', page, field)
@@ -1067,7 +1067,7 @@ class TestStatsPage(StatsTestBase):
         # still resolve through the alias table (screen -> scene, stats -> brain).
         for gone in ("pane-screen", "pane-stats", "tab-screen", "tab-stats"):
             self.assertNotIn(gone, page)
-        self.assertIn("const HASH_ALIASES = { screen: 'scene', game: 'scene', stats: 'brain', ai: 'brain', map: 'krawl', crawl: 'krawl' };", page)
+        self.assertIn("const HASH_ALIASES = { screen: 'scene', game: 'scene', stats: 'brain', a2c: 'brain', map: 'krawl', crawl: 'krawl' };", page)
         self.assertIn('role="tablist"', page)
         self.assertIn('role="tab"', page)
         self.assertIn('id="pager"', page)
@@ -1179,14 +1179,14 @@ class TestStatsRendererWithNode(unittest.TestCase):
         slots = rendered["slots"]
         for name, content in slots.items():
             self.assertTrue(content.strip(), f"slot {name} rendered blank")
-        self.assertIn("scan", slots["ai"])
-        self.assertIn("60%", slots["ai"])
-        self.assertIn("7", slots["ai"])
-        self.assertIn("bettercap", slots["ai"])
+        self.assertIn("scan", slots["a2c"])
+        self.assertIn("60%", slots["a2c"])
+        self.assertIn("7", slots["a2c"])
+        self.assertIn("bettercap", slots["a2c"])
         self.assertIn("3", slots["krawl"])
         self.assertIn("Cyber", slots["theme"])
         self.assertIn("theme", slots["theme"])
-        self.assertIn("AI I scan 64%", slots["chips"])
+        self.assertIn("A2C I scan 64%", slots["chips"])
         self.assertIn("loki_animation", slots["ui"])
         self.assertIn("RUN", slots["engines"])
         self.assertIn("FALLBACK", slots["engines"])

@@ -50,7 +50,7 @@ rotate_seconds = 0
 start_page = "scene"
 pages = ["scene", "brain", "tools", "krawl"]
 
-[plugins.ai_brain]
+[plugins.a2c_brain]
 reward_clip = 10.0
 enabled = true
 
@@ -91,7 +91,7 @@ rotate_seconds = 0
 start_page = "scene"
 pages = ["scene", "brain", "tools", "krawl"]
 
-[plugins.ai_brain]
+[plugins.a2c_brain]
 enabled = true
 reward_clip = 10.0
 """
@@ -125,7 +125,7 @@ class ConfigValidationTests(unittest.TestCase):
         problems = loki_setup.validate_config_text('[main]\nname = "loki"\n')[0]
         self.assertTrue(any("[ui]" in p for p in problems), problems)
         self.assertTrue(any("[plugins.display]" in p for p in problems), problems)
-        self.assertTrue(any("[plugins.ai_brain]" in p for p in problems), problems)
+        self.assertTrue(any("[plugins.a2c_brain]" in p for p in problems), problems)
 
     def test_truncation_inside_a_value_line_of_the_stock_config_is_rejected(self):
         text = _stock_config_path().read_text(encoding="utf-8")
@@ -144,7 +144,7 @@ class ConfigValidationTests(unittest.TestCase):
         self.assertGreaterEqual(rejected, 4)
 
     def test_each_required_table_is_reported_when_missing(self):
-        for table in ("[main]", "[ui]", "[plugins.display]", "[plugins.ai_brain]"):
+        for table in ("[main]", "[ui]", "[plugins.display]", "[plugins.a2c_brain]"):
             text = VALID_CONFIG.replace(table + "\n", "", 1)
             problems = loki_setup.validate_config_text(text)[0]
             name = table.strip("[]")
@@ -1473,7 +1473,8 @@ class KrawlDockerChainTests(unittest.TestCase):
         env_text = env_file.read_text(encoding="utf-8")
         self.assertIn("KRAWL_DASHBOARD_SECRET_PATH=/loki-test-secret", env_text)
         self.assertIn("KRAWL_DASHBOARD_PASSWORD=testpass123", env_text)
-        self.assertIn("KRAWL_AI_ENABLED=false", env_text)
+        self.assertNotIn("KRAWL_AI_ENABLED", env_text)
+        self.assertIn("KRAWL_METRICS_ENABLED=true", env_text)
         config_text = (self.repo / "config.toml").read_text(encoding="utf-8")
         self.assertIn('dashboard_secret_path = "loki-test-secret"', config_text)
         calls = self.log.read_text(encoding="utf-8").replace("\r\n", "\n").splitlines()

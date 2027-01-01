@@ -102,7 +102,7 @@ def _count_pixels(frame, color):
 SHARED = {
     "plugins": [
         {"name": "capture_engines", "status": "active"},
-        {"name": "ai_brain", "status": "active"},
+        {"name": "a2c_brain", "status": "active"},
         {"name": "krawl_honeypot", "status": "active"},
         {"name": "themes", "status": "active"},
         {"name": "display-password", "status": "active"},
@@ -126,7 +126,7 @@ SHARED = {
         },
         "cracks": [{"ssid": "Cafe", "passwd": "latte"}],
     },
-    "ai_brain": {
+    "a2c_brain": {
         "enabled": True,
         "current_action": "scan",
         "confidence": 0.64,
@@ -579,7 +579,7 @@ class PageLayerTests(unittest.TestCase):
         self.assertEqual(ui.state["page"], "brain")
         brain_text = "\n".join(ui.page_lines("brain"))
         self.assertIn("BRAIN", brain_text)
-        self.assertIn("AI RUN", brain_text)
+        self.assertIn("A2C RUN", brain_text)
         self.assertIn("REWARD", brain_text)
         self.assertIn("KRAWL RUN", brain_text)
         self.assertIn("CHIPS", brain_text)
@@ -595,11 +595,11 @@ class PageLayerTests(unittest.TestCase):
             "onlinehashcrack", "webgpsmap", "wigle",
         ):
             self.assertIn(engine, tools_text)
-        for plugin in ("capture_engines", "ai_brain", "krawl_honeypot", "themes", "display-password", "loki_animation"):
+        for plugin in ("capture_engines", "a2c_brain", "krawl_honeypot", "themes", "display-password", "loki_animation"):
             self.assertIn(plugin, tools_text)
         for tile in ("PASSWORD:", "MEMTEMP:", "IP:", "ENGINES:", "KRAWL:"):
             self.assertIn(tile, tools_text)
-        self.assertIn("AI BRAIN:", tools_text)
+        self.assertIn("A2C BRAIN:", tools_text)
 
         ui.tap()  # -> krawl
         ui.render(now=4.0, force=True)
@@ -645,12 +645,12 @@ class StatsAndToolsPageTests(unittest.TestCase):
             "onlinehashcrack", "webgpsmap", "wigle",
         ):
             self.assertIn(engine, joined)
-        for plugin in ("capture_engines", "ai_brain", "krawl_honeypot", "themes", "display-password", "loki_animation"):
+        for plugin in ("capture_engines", "a2c_brain", "krawl_honeypot", "themes", "display-password", "loki_animation"):
             self.assertIn(plugin, joined)
 
-        # Tiles come first (PASSWORD/MEMTEMP/IP/ENGINES/AI/KRAWL/THEME/LOKI),
+        # Tiles come first (PASSWORD/MEMTEMP/IP/ENGINES/A2C/KRAWL/THEME/LOKI),
         # drawn by loki_tiles: one line per tile as "TITLE: body".
-        for tile in ("PASSWORD:", "MEMTEMP:", "IP:", "ENGINES:", "AI BRAIN:", "KRAWL:", "THEME:", "LOKI:"):
+        for tile in ("PASSWORD:", "MEMTEMP:", "IP:", "ENGINES:", "A2C BRAIN:", "KRAWL:", "THEME:", "LOKI:"):
             self.assertTrue(any(line.startswith(tile) for line in lines), tile)
         self.assertIn("PASSWORD: Cafe: latte cracked — tap to show QR", lines)
         self.assertIn("ENGINES: 5/13 run · 4 fb 3 opt 1 hw crack Cafe: latte", lines)
@@ -767,8 +767,8 @@ class StatsAndToolsPageTests(unittest.TestCase):
 
     def test_brain_page_shows_reward_breakdown_ai_krawl_and_chips(self):
         shared = dict(SHARED)
-        shared["ai_brain"] = dict(
-            SHARED["ai_brain"],
+        shared["a2c_brain"] = dict(
+            SHARED["a2c_brain"],
             last_reward=3.85,
             last_value=0.12,
             reward_clip=10.0,
@@ -799,12 +799,12 @@ class StatsAndToolsPageTests(unittest.TestCase):
         _, ui = _make_ui(width=480, height=320, scene="theme", pages=["brain"], start_page="brain")
         ui.set_shared_state(shared)
         ui.set_chip("theme", "THEME rick_and_morty")
-        ui.set_chip("ai", "AI L scan 64%")
+        ui.set_chip("a2c", "A2C L scan 64%")
         ui.render(now=1.0, force=True)
         lines = ui.page_lines("brain")
         text = "\n".join(lines)
         self.assertTrue(lines[0].startswith("BRAIN"))
-        self.assertIn("AI RUN scan 64%", text)
+        self.assertIn("A2C RUN scan 64%", text)
         self.assertIn("REWARD +3.85 / 10.0 clip", text)
         self.assertIn("  cracks +3.00", lines)
         self.assertIn("  engines_up +0.50", lines)
@@ -816,7 +816,7 @@ class StatsAndToolsPageTests(unittest.TestCase):
         self.assertIn("PET fed 3 · plays 1 · happy · L1", text)
         self.assertIn("KRAWL RUN online", text)
         self.assertIn("ENGINES 5 run 4 fb 3 opt 1 hw / 13", text)
-        self.assertIn("CHIPS THEME rick_and_morty | AI L scan 64%", text)
+        self.assertIn("CHIPS THEME rick_and_morty | A2C L scan 64%", text)
         self.assertNotIn("missing", text.lower())
         self.assertNotIn("unconfigured", text.lower())
 
@@ -834,8 +834,8 @@ class StatsAndToolsPageTests(unittest.TestCase):
 
         # Capped reward is flagged on the reward line.
         capped = dict(shared)
-        capped["ai_brain"] = dict(
-            shared["ai_brain"],
+        capped["a2c_brain"] = dict(
+            shared["a2c_brain"],
             last_reward=10.0,
             reward_breakdown={
                 "terms": {"cracks": 12.0},
@@ -1566,13 +1566,13 @@ class ToolsTilesAndHelpersTests(unittest.TestCase):
         self.assertEqual(by_id["network"]["lines"][0], "192.168.1.42")
         self.assertIn("10.0.0.5", by_id["network"]["lines"][1])
         self.assertEqual(by_id["capture_engines"]["lines"], ["5/13 run · 4 fb 3 opt 1 hw", "crack Cafe: latte"])
-        self.assertEqual(by_id["ai_brain"]["lines"], ["scan 64% · 27 steps", "src capture"])
+        self.assertEqual(by_id["a2c_brain"]["lines"], ["scan 64% · 27 steps", "src capture"])
         self.assertEqual(by_id["krawl_honeypot"]["lines"], ["online · 1 hits", "2 creds captured"])
         self.assertEqual(by_id["themes"]["lines"], ["Rick And Morty", "rick_and_morty"])
         self.assertEqual(by_id["loki_animation"]["lines"][0], "adult · L3 · happy")
         self.assertEqual(by_id["pet_actions"]["lines"], ["fed 3 · plays 1", "happy"])
         for expected in (
-            "display-password", "memtemp", "network", "capture_engines", "ai_brain",
+            "display-password", "memtemp", "network", "capture_engines", "a2c_brain",
             "krawl_honeypot", "themes", "loki_animation", "pet_actions",
         ):
             self.assertIn(expected, by_id)
@@ -1581,7 +1581,7 @@ class ToolsTilesAndHelpersTests(unittest.TestCase):
             "PASSWORD: Cafe: latte cracked — tap to show QR",
             "MEMTEMP: CPU 52.3C 14% RAM 42% 512 / 1024 MB",
             "ENGINES: 5/13 run · 4 fb 3 opt 1 hw crack Cafe: latte",
-            "AI BRAIN: scan 64% · 27 steps src capture",
+            "A2C BRAIN: scan 64% · 27 steps src capture",
             "KRAWL: online · 1 hits 2 creds captured",
             "THEME: Rick And Morty rick_and_morty",
             "LOKI: adult · L3 · happy XP 0",
@@ -1647,7 +1647,7 @@ class ToolsTilesAndHelpersTests(unittest.TestCase):
         fake = types.SimpleNamespace(render_tiles=render_tiles, tiles_to_lines=tiles_to_lines)
         with mock.patch.dict(sys.modules, {"loki_tiles": fake}):
             _, ui = _make_ui(width=480, height=320, scene="theme", pages=["tools"], start_page="tools")
-            ui.register_renderer("ai_brain", lambda w, h: None, priority=5)
+            ui.register_renderer("a2c_brain", lambda w, h: None, priority=5)
             ui.set_shared_state(dict(SHARED))
             ui.render(now=1.0, force=True)
         self.assertEqual(ui.state["tiles"][0]["id"], "display-password")
@@ -1656,7 +1656,7 @@ class ToolsTilesAndHelpersTests(unittest.TestCase):
         self.assertEqual(recorded["height"], 320)
         self.assertEqual(recorded["top"], 0)
         self.assertGreater(recorded["bottom"], 0)
-        self.assertIn("ai_brain", recorded["renderer_names"])
+        self.assertIn("a2c_brain", recorded["renderer_names"])
 
         def broken(*args, **kwargs):
             raise RuntimeError("boom")

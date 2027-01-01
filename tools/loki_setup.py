@@ -46,7 +46,7 @@ TOOL_VERSION = "1.0"
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 VALID_SCENES = ("theme", "dragon", "both", "rotate")
-REQUIRED_TABLES = (("main",), ("ui",), ("plugins", "display"), ("plugins", "ai_brain"))
+REQUIRED_TABLES = (("main",), ("ui",), ("plugins", "display"), ("plugins", "a2c_brain"))
 DEFAULT_SYS_DIRS = ("/var/lib/loki", "/var/log/loki", "/etc/loki/conf.d")
 BASE_PACKAGES = (
     "git",
@@ -133,7 +133,7 @@ def validate_config_text(text):
     """Validate a config.toml candidate.  Returns (problems, notes, data).
 
     Mirrors the hard config checks of tools/selfcheck.py: the file must parse
-    as TOML, carry the [main], [ui], [plugins.display] and [plugins.ai_brain]
+    as TOML, carry the [main], [ui], [plugins.display] and [plugins.a2c_brain]
     tables, name a valid [plugins.display] scene, keep rotate_seconds numeric
     and reward_clip a positive number.  A truncated file fails here instead of
     crashing main.py at boot (a white TFT).
@@ -163,7 +163,7 @@ def validate_config_text(text):
             problems.append("[%s] must be a table" % name)
     plugins = data.get("plugins") if isinstance(data.get("plugins"), dict) else {}
     display = plugins.get("display") if isinstance(plugins.get("display"), dict) else None
-    brain = plugins.get("ai_brain") if isinstance(plugins.get("ai_brain"), dict) else None
+    brain = plugins.get("a2c_brain") if isinstance(plugins.get("a2c_brain"), dict) else None
     if isinstance(display, dict):
         scene = display.get("scene")
         if not isinstance(scene, str) or not scene.strip():
@@ -181,7 +181,7 @@ def validate_config_text(text):
     if isinstance(brain, dict) and "reward_clip" in brain:
         clip = brain.get("reward_clip")
         if isinstance(clip, bool) or not isinstance(clip, (int, float)) or clip <= 0:
-            problems.append("[plugins.ai_brain] reward_clip must be a positive number")
+            problems.append("[plugins.a2c_brain] reward_clip must be a positive number")
     if "build" not in data:
         notes.append("no [build] table (tools/gen_config.py needs it for the C headers)")
     return problems, notes, data

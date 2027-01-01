@@ -772,7 +772,7 @@ class PluginReplayFlowTests(_ReplayTestCase):
         self.assertIn(records[0]["action"], MOVES)
         self.assertIn("flipper_bonus", records[0]["rare"])
         self.assertNotIn("flipper_bonus", records[1]["rare"])
-        # Full terms dict is stored, including unknown future AI-brain terms.
+        # Full terms dict is stored, including unknown future A2C-brain terms.
         plugin.observe({}, _signal(6.0, 0.4, {"mimikatz_creds": 1.0, "krawl_hits": 2.0,
                                               "curiosity": 0.01, "mystery": 0.3}))
         latest = plugin._replay.records[-1]

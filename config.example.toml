@@ -201,7 +201,7 @@ framebuffer_path = "auto"
 window = true
 # One status line along the bottom of the shared Loki screen.
 status_bar = true
-# Top-right info dock: one auto-stacked chip per plugin (AI brain, capture
+# Top-right info dock: one auto-stacked chip per plugin (A2C brain, capture
 # engines, theme, Krawl, cracked password), measured so they never overlap.
 dock = true
 # What the scene page draws: "both" (theme backdrop + transparent dragon),
@@ -213,7 +213,7 @@ scene = "both"
 # cycle); 0 = never switches on its own (only touch swipes/taps/alerts move it).
 rotate_seconds = 0
 # Pages reachable on the touchscreen: "scene" (dragon + FEED/PLAY buttons),
-# "brain" (AI reward breakdown + pet + chips), "tools" (every engine/plugin
+# "brain" (reward breakdown + pet + chips), "tools" (every engine/plugin
 # with RUN/FB/OPT/HW + reason), "krawl" (attacker crawl map).
 pages = ["scene", "brain", "tools", "krawl"]
 # Page shown at start: "scene", "brain", "tools", "krawl", or an index (0-3).
@@ -306,7 +306,7 @@ command = "scanall"
 # Flipper Zero bridge (plugins/flipper.py): talks to a Flipper Zero over USB
 # serial (or the mock transport) and publishes shared_state["flipper"]
 # (connected, battery, counters) and shared_state["flipper_events"]. Each new
-# event id pays the AI brain reward_flipper_event once (seen_flipper is
+# event id pays the A2C brain reward_flipper_event once (seen_flipper is
 # persisted); the curious-brain bonus adds reward_curiosity x curiosity
 # decay for a kind of Flipper/AP event not seen before. transport "auto"
 # picks USB CDC / serial when a Flipper answers and falls back to mock when
@@ -336,14 +336,14 @@ mock = false
 # clone_dir = "/opt/loki/h4x-tools"
 # clone_discovery = true
 
-# On-device A2C AI brain (plugins/ai_brain.py): observes Bettercap telemetry
+# On-device A2C A2C brain (plugins/a2c_brain.py): observes Bettercap telemetry
 # (or capture_engines as a fallback), picks an action and learns from the
 # reward. State (weights + paid crack keys) is persisted to state_path
 # between runs. Every tick the reward terms below are summed, a healthy
 # stack is floored at its running-engine drip, then the total is clamped to
 # +/- reward_clip. The per-term breakdown is published in
-# shared_state["ai_brain"]["reward_breakdown"] (and /api/status).
-[plugins.ai_brain]
+# shared_state["a2c_brain"]["reward_breakdown"] (and /api/status).
+[plugins.a2c_brain]
 enabled = true
 learning = true
 deterministic = false
@@ -412,7 +412,7 @@ entropy_decay = 0.9999
 entropy_min = 0.002
 
 # Automated Metasploit dispatch (optional plugins/metasploit_auto.py module).
-# ai_brain imports that module if present, calls drain(shared_state) on each
+# a2c_brain imports that module if present, calls drain(shared_state) on each
 # reward tick and folds the result into its breakdown under the
 # "metasploit_actions" term (clamped with everything else by reward_clip).
 [plugins.metasploit_auto]
@@ -422,12 +422,12 @@ dispatch_interval = 5.0
 max_queue = 4
 max_active = 1
 default_module = "auxiliary/scanner/smb/smb_version"
-# Reward weights read by plugins/ai_brain.py:
+# Reward weights read by plugins/a2c_brain.py:
 reward_success = 1.0           # per successful auto-action
 reward_queued = 0.25           # per queued auto-action
 
 # Companion brain (optional plugins/companion_brain.py, an A3C learner that
-# trains on the AI brain's reward). Every reward tick plugins/ai_brain.py
+# trains on the A2C brain's reward). Every reward tick plugins/a2c_brain.py
 # publishes shared_state["reward_signal"] = {total, pre_clamp, terms, ts} and,
 # when the module is importable, calls observe(shared, signal) (or
 # drain(state)); failures are swallowed. The plugin reads these keys itself;
@@ -455,7 +455,7 @@ restore_drop_pct = 0.35
 # FEED / PLAY actions (plugins/pet_actions.py). The scene-page buttons, the
 # dashboard Feed/Play buttons (POST /api/interact) and POST /api/pet/feed|play
 # all run through shared_state["pet_action"]: they bump the monotonic fed /
-# plays counters the AI brain rewards (+reward_pet_fed / +reward_pet_plays),
+# plays counters the A2C brain rewards (+reward_pet_fed / +reward_pet_plays),
 # relay the action to the dragon (its state persists) and publish
 # shared_state["pet"]. fed/plays/xp/mood/hunger/energy/journal are saved here.
 [plugins.pet_actions]
@@ -480,7 +480,7 @@ state_path = "~/.local/share/loki/theme.txt"
 # space Cosmo (Sky Scout), forest Hoot (Night Watch). The companion follows the
 # active theme unless `theme` pins one (theme key or companion name, e.g.
 # "cyber" / "volt"); it narrates cracks, handshakes, engines, Krawl hits,
-# FEED / PLAY and loki_controls events, and its `useful` count pays the AI
+# FEED / PLAY and loki_controls events, and its `useful` count pays the
 # brain +reward_companion per increment. Full guide: docs/companions.md.
 # Every key is optional; these values are the defaults.
 [plugins.companions]
@@ -1464,8 +1464,8 @@ clear_on_start = true
 throttle_a = 0.3
 throttle_d = 0.75
 
-# tunes recon parameters when AI is disabled
-# Affects: instattack, deauth (retunes recon and attack parameters when AI is disabled, changing how often attacks run)
+# tunes recon parameters when the brain is disabled
+# Affects: instattack, deauth (retunes recon and attack parameters when the brain is disabled, changing how often attacks run)
 [main.plugins.auto_tune]
 
 enabled = false

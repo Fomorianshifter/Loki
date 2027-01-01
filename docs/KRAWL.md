@@ -62,8 +62,7 @@ form field matches) fake logins; it writes down the request and moves on.
     `map.tile_url` (Esri dark canvas, keyless) — not by the Pi. The tile URL
     and colours live in `templates/krawl_map.js` / `deploy/krawl/config.yaml`.
   - **No LLM calls** unless you turn them on: `ai.enabled: false` in
-    `deploy/krawl/config.yaml` and `KRAWL_AI_ENABLED=false` in
-    `docker-compose.yml` and in the generated `krawl.env`. If enabled, `ai`
+    `deploy/krawl/config.yaml` and in the generated `krawl.env`. If enabled, `ai`
     uses OpenRouter or OpenAI with `ai.api_key` and caps at `ai.max_daily_requests`
     (100).
   - `banlist.sources` is commented out and `banlist.export_path` is empty;
@@ -86,7 +85,7 @@ form field matches) fake logins; it writes down the request and moves on.
 | KRAWL tools tile | `RUN` + `online · N hits` / `M creds captured`; `FB` + `honeypot offline` / `start krawl on :5000` when offline, or `honeypot not reporting` when the plugin state is absent. |
 | Plugin roster row | `RUN  krawl_honeypot  online · N hits · M creds` or `FB  honeypot offline  > start krawl on http://127.0.0.1:5000`. |
 | Dock chip | `KRAWL online N hits M creds` or `KRAWL offline` (colour `(255, 150, 140)`; removed when the plugin is disabled). |
-| Companions | Voice `krawl`: `+1` useful and `xp_krawl` × min(max(Δhits, Δcreds), 10) XP (default `xp_krawl` 2, so 2–20 XP per tick; first sighting is a silent baseline) — see [companions.md](companions.md). The companion's `useful` increment pays the AI brain `reward_companion` (0.3). |
+| Companions | Voice `krawl`: `+1` useful and `xp_krawl` × min(max(Δhits, Δcreds), 10) XP (default `xp_krawl` 2, so 2–20 XP per tick; first sighting is a silent baseline) — see [companions.md](companions.md). The companion's `useful` increment pays the A2C brain `reward_companion` (0.3). |
 | Dashboard | The **Krawl** tab: the same map on a canvas (polled every 5 s from `/api/krawl/map`, land rings from `/api/krawl/land`, Esri tiles, red `attacker` / amber `bad_crawler` / blue `local` dots), a recent-attacker list and a local-addresses box. |
 
 ## Install: `./loki-setup --with-krawl`
@@ -110,7 +109,7 @@ does, in order:
 3. Writes `/opt/krawl/krawl.env` (mode `600`) with a fresh
    `KRAWL_DASHBOARD_PASSWORD` (18-byte URL-safe token unless you set one) and
    `KRAWL_DASHBOARD_SECRET_PATH` (default `/loki-krawl`), plus `KRAWL_MODE=standalone`,
-   `KRAWL_PORT=5000`, `KRAWL_AI_ENABLED=false`, `KRAWL_METRICS_ENABLED=true`,
+   `KRAWL_PORT=5000`, `KRAWL_METRICS_ENABLED=true`,
    `CONFIG_LOCATION=/opt/krawl/config.yaml`.
 4. **Docker:** copies `docker-compose.yml` and `krawl.env` to `/opt/krawl`,
    `chown -R 1000:1000` on `data`/`logs`, pulls
@@ -290,7 +289,7 @@ in-memory) is the only mode the installer deploys.
 | `custom_template_path` | commented out | Optional custom honeypot page (`{counter}` / `{content}` placeholders) |
 
 Environment variables (in `/opt/krawl/krawl.env`, mode `600`) override the
-matching config values: `KRAWL_MODE`, `KRAWL_PORT`, `KRAWL_AI_ENABLED`,
+matching config values: `KRAWL_MODE`, `KRAWL_PORT`,
 `KRAWL_METRICS_ENABLED`, `CONFIG_LOCATION`, `KRAWL_DASHBOARD_SECRET_PATH`,
 `KRAWL_DASHBOARD_PASSWORD`; the file also documents `KRAWL_MAP_API_KEY`,
 `KRAWL_MAP_API_KEY_PARAM`, `KRAWL_VPNDETECTION_ENABLED` and
@@ -630,7 +629,7 @@ and anything they type into the decoy forms, so:
 - [deploy/krawl/README.md](../deploy/krawl/README.md) — the deployment files in this repo and how they map to `/opt/krawl`.
 - [SETUP.md](SETUP.md) — `./loki-setup` steps and flags (section 8 — Krawl honeypot).
 - [LEGAL.md](LEGAL.md) / [NOTICE.md](../NOTICE.md) — creator, liability and use disclaimer.
-- [companions.md](companions.md) — how Krawl hits turn into quips, XP and the AI reward.
+- [companions.md](companions.md) — how Krawl hits turn into quips, XP and the brain reward.
 - [screenshots/README.md](screenshots/README.md) — `pages/krawl.png` and the demo data behind it.
 - [RELEASE.md](RELEASE.md) — what must never be committed (Krawl DB, logs, `krawl.env`).
 - [README.md](../README.md) — the game and the rest of the plugin stack.

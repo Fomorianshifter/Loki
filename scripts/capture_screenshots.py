@@ -5,7 +5,7 @@ Every PNG under `docs/screenshots/` is a real frame of the Loki compositor
 (`LokiUI`) at 480x320.  The stock `config.toml` boots the real plugin set
 (`main.discover_plugins` + `main.instantiate_plugins`: themes,
 loki_animation, companions, companion_brain, loki_controls, pet_actions,
-capture_engines, ai_brain, display-password, memtemp, krawl_honeypot,
+capture_engines, a2c_brain, display-password, memtemp, krawl_honeypot,
 badusb), a short deterministic demo run drives them through `on_tick()`,
 and the frames are composited by `LokiUI._compose()` on a fake framebuffer
 - the same code path that paints the Pi's ILI9486 panel (themes.render_theme,
@@ -34,7 +34,7 @@ What is real and what is pinned
     - 5 Krawl attackers on the map (documentation IPs 203.0.113.0/24,
       198.51.100.0/24, 192.0.2.0/24 + one LAN client);
     - an adult Loki (XP 88, happy);
-    - ai_brain / companion_brain RNG seeded, decision_interval 0 so every
+    - a2c_brain / companion_brain RNG seeded, decision_interval 0 so every
       tick of the demo is a learning step.
 * Fonts are pinned to Pillow's bundled scalable font
   (`ImageFont.load_default(size=...)`) so the frames do not depend on which
@@ -318,7 +318,7 @@ def _quiet_logging():
     logging.basicConfig(level=logging.ERROR)
     for name in ("loki.ui", "loki.dragon", "loki.themes", "loki.controls",
                  "loki.krawl", "loki.companions", "loki.brain", "loki.anim",
-                 "loki", "capture_engines", "ai_brain", "memtemp"):
+                 "loki", "capture_engines", "a2c_brain", "memtemp"):
         logging.getLogger(name).setLevel(logging.CRITICAL)
 
 
@@ -366,7 +366,7 @@ class Studio:
             "rotate": 0,
             "state_path": str(self.tmp / "loki" / "theme.txt"),
         })
-        plugins_cfg.setdefault("ai_brain", {}).update({
+        plugins_cfg.setdefault("a2c_brain", {}).update({
             "enabled": True,
             "learning": True,
             "deterministic": False,

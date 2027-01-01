@@ -39,7 +39,7 @@ except Exception:  # pragma: no cover - optional plugin not present
     PetActionsPlugin = None
 
 try:
-    from plugins.ai_brain import A2CBrainPlugin
+    from plugins.a2c_brain import A2CBrainPlugin
 except Exception:  # pragma: no cover - optional plugin not present
     A2CBrainPlugin = None
 
@@ -393,7 +393,7 @@ class PublishContractTests(unittest.TestCase):
             {"capture_engines": {"cracks": [None, "x", {"ssid": 5, "passwd": None}], "engines": {"a": _engine()}}},
             {"krawl": {"honeypot_triggers": "x", "credentials_captured": None}},
             {"bettercap": {"ap_count": "x", "client_count": []}},
-            {"ai_brain": {"observation": "broken"}},
+            {"a2c_brain": {"observation": "broken"}},
             {"loki_controls": {"live": {"doing": 123, "last_event": {"id": None, "text": 7}}}},
             {"loki_controls": {"live": {"last_event": []}}},
             {"companion_brain": {"actors": "no", "updates": "x", "value": float("nan"), "best": {}}},
@@ -604,7 +604,7 @@ class EventTests(unittest.TestCase):
             frame = _tick(plugin, root, {"krawl": {"online": True, "honeypot_triggers": 5, "credentials_captured": 1}}, clock)
             self.assertEqual(frame["companion"]["useful"], 1)
 
-    def test_discovery_from_bettercap_and_from_ai_brain(self):
+    def test_discovery_from_bettercap_and_from_a2c_brain(self):
         with tempfile.TemporaryDirectory() as td:
             plugin, root, clock = _armed(td, xp_per_level=100)
             _tick(plugin, root, {"bettercap": {"ap_count": 3, "client_count": 4}}, clock)
@@ -614,10 +614,10 @@ class EventTests(unittest.TestCase):
             self.assertEqual(c["useful"], 1)
             self.assertIn("2", c["line"])
             self.assertEqual(c["xp"], 2)
-            # ai_brain observation deltas when no bettercap block is present.
+            # a2c_brain observation deltas when no bettercap block is present.
             frame = _tick(plugin, root, {
                 "bettercap": {},
-                "ai_brain": {"observation": {"delta_ap": 2, "delta_clients": 1}},
+                "a2c_brain": {"observation": {"delta_ap": 2, "delta_clients": 1}},
             }, clock)
             self.assertEqual(frame["companion"]["voice"], "discovery")
             self.assertEqual(frame["companion"]["useful"], 2)
@@ -1066,9 +1066,9 @@ class PersistenceTests(unittest.TestCase):
 
 
 class IntegrationTests(unittest.TestCase):
-    def test_ai_brain_companion_term_consumes_useful(self):
+    def test_a2c_brain_companion_term_consumes_useful(self):
         if A2CBrainPlugin is None or "companion" not in getattr(A2CBrainPlugin, "REWARD_TERMS", ()):
-            self.skipTest("ai_brain companion reward term not available")
+            self.skipTest("a2c_brain companion reward term not available")
         with tempfile.TemporaryDirectory() as td:
             brain = A2CBrainPlugin({
                 "enabled": True, "learning": False, "decision_interval": 0,

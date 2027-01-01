@@ -14,7 +14,7 @@ knowing what they do.  This plugin owns that:
   XP / mood / hunger / energy update and persist; when the dragon is absent
   the same numbers are applied to a small local pet model,
 * it publishes ``shared_state["pet"]`` every tick with the monotonic
-  counters the AI brain rewards (``fed``, ``plays``) plus the pet's
+  counters the A2C brain rewards (``fed``, ``plays``) plus the pet's
   ``actions``, ``mood``, ``mood_score``, ``xp``, ``xp_next``,
   ``level``, ``stage``, ``title``, ``hunger``, ``energy``,
   ``last_action``, ``last_message``, ``last_ts``, ``updated``,
@@ -48,7 +48,7 @@ and the next tick's snapshot carry it, then the old ``anim`` key is cleared
 persisted).
 
 ``fed`` and ``plays`` are monotonic totals: they only ever go up, one per
-applied action, so ``plugins/ai_brain.py`` can pay +0.5 per new ``fed``
+applied action, so ``plugins/a2c_brain.py`` can pay +0.5 per new ``fed``
 and +0.1 per new ``plays`` exactly once.
 
 Config (``[plugins.pet_actions]``, every key optional — no table is needed):
@@ -252,7 +252,7 @@ class PetActionsPlugin(Plugin):
         # companion published no companion_action callable (or it failed).
         self._companion_pending: list = []
 
-        # Monotonic action totals (what ai_brain rewards).
+        # Monotonic action totals (what a2c_brain rewards).
         self._fed = 0
         self._plays = 0
         # Local pet model; the dragon's snapshot overwrites these when attached.

@@ -2065,7 +2065,7 @@ def collect_metasploit_events(paths: dict) -> list[dict]:
     """Structured crack/handshake events, oldest first, deduplicated by id.
 
     One event per capture file (id `handshake:<file>`) and one per cracked
-    credential (id `crack:<ssid>|<passwd>`, the same key the AI brain uses).
+    credential (id `crack:<ssid>|<passwd>`, the same key the A2C brain uses).
     Each event carries the source engine, crack key, the pcap + hcxtools
     22000 (hccapx) paths and the record timestamp (file mtime), so a separate
     consumer can act on new captures without importing anything from here.
@@ -3361,7 +3361,7 @@ class CaptureEngineSupervisor:
             summary["unconfigured"] = 0
             summary["active"] = summary["total"] - summary["disabled"]
             cracks = self.cracks(limit=8)
-            # Same crack list under summary.cracks: the AI brain keys on
+            # Same crack list under summary.cracks: the A2C brain keys on
             # crack["key"] ("ssid|passwd") to pay out only for new cracks.
             summary["cracks"] = cracks
             summary["crack_count"] = len(cracks)
@@ -3516,7 +3516,7 @@ def plugin_tool_rows(shared_state: dict | None) -> list[dict]:
                 listed.append(entry)
     if not listed:
         for key, pname in (
-            ("ai_brain", "ai_brain"), ("capture_engines", "capture_engines"),
+            ("a2c_brain", "a2c_brain"), ("capture_engines", "capture_engines"),
             ("display-password", "display-password"), ("krawl_honeypot", "krawl_honeypot"),
             ("loki_animation", "loki_animation"), ("themes", "themes"),
         ):
@@ -3527,8 +3527,8 @@ def plugin_tool_rows(shared_state: dict | None) -> list[dict]:
         capture = {}
     rows: list[dict] = []
     for name in listed:
-        if name == "ai_brain":
-            brain = shared.get("ai_brain")
+        if name == "a2c_brain":
+            brain = shared.get("a2c_brain")
             if isinstance(brain, dict):
                 action = brain.get("current_action", "idle")
                 try:
@@ -3541,20 +3541,20 @@ def plugin_tool_rows(shared_state: dict | None) -> list[dict]:
                 if source in ("", "none") and steps == 0:
                     rows.append(_plugin_row(
                         name, "degraded", "DEGR",
-                        "AI brain loaded but has no telemetry yet",
+                        "A2C brain loaded but has no telemetry yet",
                         "enable capture_engines or bettercap so the brain has observations",
                     ))
                 else:
                     rows.append(_plugin_row(
                         name, "running", "RUN",
                         f"A2C action {action} ({conf:.0%}), {steps} steps, telemetry source {source}",
-                        "none — learning" if learning else "optional: set learning = true in [plugins.ai_brain]",
+                        "none — learning" if learning else "optional: set learning = true in [plugins.a2c_brain]",
                     ))
             else:
                 rows.append(_plugin_row(
                     name, "degraded", "DEGR",
-                    "AI brain plugin is loaded but has not published state yet",
-                    "check [plugins.ai_brain] enabled = true and restart Loki",
+                    "A2C brain plugin is loaded but has not published state yet",
+                    "check [plugins.a2c_brain] enabled = true and restart Loki",
                 ))
         elif name == "capture_engines":
             summary = capture.get("summary") if isinstance(capture, dict) else {}

@@ -876,7 +876,7 @@ class SceneDockAvoidanceTests(unittest.TestCase):
         ("ip", "IP 10.0.0.42"),
         ("themes", "THEME cyber"),
         ("capture", "CAP 5 run"),
-        ("ai", "AI scan 64%"),
+        ("a2c", "A2C scan 64%"),
         ("krawl", "KRAWL ok"),
     ]
 

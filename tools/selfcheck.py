@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Read-only self-check for the Loki capture stack and AI-brain reward.
+"""Read-only self-check for the Loki capture stack and A2C-brain reward.
 
 Run it on the Pi (or anywhere the repo is checked out) before trusting the
-reward the AI brain shows on screen:
+reward the A2C brain shows on screen:
 
     python3 tools/selfcheck.py            # short tables on stdout
     python3 tools/selfcheck.py --json     # the same report as JSON on stdout
@@ -22,8 +22,8 @@ or touching the network:
   directory, removed before the check returns;
 * the UI knobs from config.toml: [plugins.display] scene, rotate_seconds,
   start_page and pages (scene -> brain -> tools -> krawl, with loki_ui's
-  aliases stats/ai -> brain, map/crawl -> krawl, game -> scene and the
-  legacy three-page upgrade) and [plugins.ai_brain] reward_clip / learning;
+  aliases stats/a2c -> brain, map/crawl -> krawl, game -> scene and the
+  legacy three-page upgrade) and [plugins.a2c_brain] reward_clip / learning;
 * a simulated reward tick through the real A2CBrainPlugin: the live stack
   (engines the supervisor's summary.running counts, cracks already in the
   potfiles) plus one engine coming up (when one is down) and one new crack,
@@ -71,15 +71,15 @@ PAGE_NAMES = ("scene", "brain", "tools", "krawl")
 DEFAULT_PAGES = ("scene", "brain", "tools", "krawl")
 PAGE_ALIASES = {
     "stats": "brain",
-    "ai": "brain",
+    "a2c": "brain",
     "game": "scene",
     "map": "krawl",
     "crawl": "krawl",
 }
 
-# Weights of plugins/ai_brain.py::_compute_reward, used for the per-term
+# Weights of plugins/a2c_brain.py::_compute_reward, used for the per-term
 # breakdown when the plugin does not publish its own terms.  The reward block
-# always carries a residual so a formula change in ai_brain.py shows up as an
+# always carries a residual so a formula change in a2c_brain.py shows up as an
 # "unattributed" term instead of silently mis-attributing the tick.
 W_AP_GAIN = 0.3
 W_CLIENT_GAIN = 0.15
@@ -245,7 +245,7 @@ def _parse_start_page(value, pages: list[str]):
 
 
 def check_config(config_info: dict):
-    """Validate [plugins.display] / [plugins.ai_brain]; return (ui, problems)."""
+    """Validate [plugins.display] / [plugins.a2c_brain]; return (ui, problems)."""
     problems: list[dict] = []
     ui = {
         "scene": None,
@@ -268,7 +268,7 @@ def check_config(config_info: dict):
 
     data = config_info["data"]
     display = _table(data, "plugins", "display")
-    brain = _table(data, "plugins", "ai_brain")
+    brain = _table(data, "plugins", "a2c_brain")
     capture = _table(data, "plugins", "capture_engines")
     if not display:
         problems.append(_problem(
@@ -278,7 +278,7 @@ def check_config(config_info: dict):
     if not brain:
         problems.append(_problem(
             "config_broken", "hard",
-            "missing [plugins.ai_brain] table (reward_clip and learning are read from it)",
+            "missing [plugins.a2c_brain] table (reward_clip and learning are read from it)",
         ))
     if not capture:
         problems.append(_problem(
@@ -361,25 +361,25 @@ def check_config(config_info: dict):
         if "reward_clip" not in brain:
             problems.append(_problem(
                 "config_broken", "hard",
-                "[plugins.ai_brain] reward_clip is missing (set reward_clip = 10.0)",
+                "[plugins.a2c_brain] reward_clip is missing (set reward_clip = 10.0)",
             ))
         else:
             clip = _as_number(brain.get("reward_clip"))
             if clip is None or clip <= 0:
                 problems.append(_problem(
                     "config_broken", "hard",
-                    f"[plugins.ai_brain] reward_clip = {brain.get('reward_clip')!r} must be a positive number",
+                    f"[plugins.a2c_brain] reward_clip = {brain.get('reward_clip')!r} must be a positive number",
                 ))
             else:
                 ui["reward_clip"] = clip
         ui["ai_enabled"] = _as_bool(brain.get("enabled", True), True)
         if ui["ai_enabled"] is False:
-            problems.append(_problem("ai_disabled", "warn", "[plugins.ai_brain] enabled = false - the brain is not running"))
+            problems.append(_problem("ai_disabled", "warn", "[plugins.a2c_brain] enabled = false - the brain is not running"))
         ui["learning"] = _as_bool(brain.get("learning", False), False)
         if ui["learning"] is False and ui["ai_enabled"]:
             problems.append(_problem(
                 "learning_disabled", "warn",
-                "[plugins.ai_brain] learning = false - the brain picks actions but never updates its weights",
+                "[plugins.a2c_brain] learning = false - the brain picks actions but never updates its weights",
             ))
         ui["decision_interval"] = _as_number(brain.get("decision_interval"))
 
@@ -841,7 +841,7 @@ def _sim_plugin_config(ai_cfg: dict | None, state_path: Path) -> dict:
 
 
 def builtin_reward_terms(prev: dict, cur: dict, action: str, passive_actions) -> list[dict]:
-    """The terms of plugins/ai_brain.py::_compute_reward, one row each."""
+    """The terms of plugins/a2c_brain.py::_compute_reward, one row each."""
     terms: list[dict] = []
 
     def add(name: str, value: float, detail: str) -> None:
@@ -1008,7 +1008,7 @@ _PLUGIN_WEIGHT_DEFAULTS = {
 
 
 def _brain_weights(plugin) -> dict:
-    """Reward weights the brain actually uses (falls back to ai_brain.py defaults)."""
+    """Reward weights the brain actually uses (falls back to a2c_brain.py defaults)."""
     weights = dict(_PLUGIN_WEIGHT_DEFAULTS)
     if plugin is not None:
         for key in weights:
@@ -1178,7 +1178,7 @@ def plugin_term_details(prev: dict, cur: dict, action: str, passive_actions, wei
 
 
 def simulate_reward_tick(
-    ai_brain,
+    a2c_brain,
     ai_cfg: dict | None,
     running: int,
     cracks: list[dict] | None,
@@ -1199,19 +1199,19 @@ def simulate_reward_tick(
     if state_dir is None:
         with tempfile.TemporaryDirectory(prefix="loki-selfcheck-a2c-") as tmp:
             return _simulate_reward_tick(
-                ai_brain, ai_cfg, running, cracks, new_engines, action,
+                a2c_brain, ai_cfg, running, cracks, new_engines, action,
                 Path(tmp) / "a2c_state.json",
             )
     return _simulate_reward_tick(
-        ai_brain, ai_cfg, running, cracks, new_engines, action,
+        a2c_brain, ai_cfg, running, cracks, new_engines, action,
         Path(state_dir) / f"loki-selfcheck-a2c-{os.getpid()}.json",
     )
 
 
-def _simulate_reward_tick(ai_brain, ai_cfg, running, cracks, new_engines, action, state_path) -> dict:
-    plugin_cls = getattr(ai_brain, "A2CBrainPlugin", None)
+def _simulate_reward_tick(a2c_brain, ai_cfg, running, cracks, new_engines, action, state_path) -> dict:
+    plugin_cls = getattr(a2c_brain, "A2CBrainPlugin", None)
     if plugin_cls is None:
-        return {"available": False, "error": "plugins.ai_brain has no A2CBrainPlugin", "terms": []}
+        return {"available": False, "error": "plugins.a2c_brain has no A2CBrainPlugin", "terms": []}
 
     actions = [str(a) for a in (getattr(plugin_cls, "ACTIONS", ()) or ())]
     passive = tuple(str(a) for a in (getattr(plugin_cls, "PASSIVE_ACTIONS", ()) or ()))
@@ -1316,7 +1316,7 @@ def _simulate_reward_tick(ai_brain, ai_cfg, running, cracks, new_engines, action
         terms.append({
             "name": "unattributed",
             "value": residual,
-            "detail": "_compute_reward() paid this outside the known terms - ai_brain.py's formula changed; "
+            "detail": "_compute_reward() paid this outside the known terms - a2c_brain.py's formula changed; "
                       "expose state['reward_terms'] or update selfcheck's builtin terms",
         })
     total = round(sum(t["value"] for t in terms), 6)
@@ -1373,9 +1373,9 @@ def _simulate_reward_tick(ai_brain, ai_cfg, running, cracks, new_engines, action
 # ----------------------------------------------------------------------
 
 def load_plugins(root=None):
-    """Import plugins.capture_engines and plugins.ai_brain from *root*.
+    """Import plugins.capture_engines and plugins.a2c_brain from *root*.
 
-    Returns (capture_engines, ai_brain, errors); never raises.
+    Returns (capture_engines, a2c_brain, errors); never raises.
     """
     root_path = Path(root).resolve() if root else REPO_ROOT
     root_str = str(root_path)
@@ -1385,23 +1385,23 @@ def load_plugins(root=None):
         added = True
     errors: list[str] = []
     capture_engines = None
-    ai_brain = None
+    a2c_brain = None
     try:
         try:
             import plugins.capture_engines as capture_engines  # type: ignore[no-redef]
         except Exception as exc:
             errors.append(f"plugins.capture_engines: {type(exc).__name__}: {exc}")
         try:
-            import plugins.ai_brain as ai_brain  # type: ignore[no-redef]
+            import plugins.a2c_brain as a2c_brain  # type: ignore[no-redef]
         except Exception as exc:
-            errors.append(f"plugins.ai_brain: {type(exc).__name__}: {exc}")
+            errors.append(f"plugins.a2c_brain: {type(exc).__name__}: {exc}")
     finally:
         if added:
             try:
                 sys.path.remove(root_str)
             except ValueError:
                 pass
-    return capture_engines, ai_brain, errors
+    return capture_engines, a2c_brain, errors
 
 
 def collect(
@@ -1416,7 +1416,7 @@ def collect(
     hardware_present=None,
     action=None,
     capture_engines=None,
-    ai_brain=None,
+    a2c_brain=None,
     now=None,
 ) -> dict:
     """Run every check read-only and return the JSON-serialisable report."""
@@ -1443,7 +1443,7 @@ def collect(
                 "no main.py process found - Loki is not running, so the UP column is what runs right now (nothing)",
             ))
 
-    ce_mod, ai_mod = capture_engines, ai_brain
+    ce_mod, ai_mod = capture_engines, a2c_brain
     load_errors: list[str] = []
     if ce_mod is None or ai_mod is None:
         loaded_ce, loaded_ai, load_errors = load_plugins(root_path)
@@ -1457,7 +1457,7 @@ def collect(
     if ai_mod is None:
         problems.append(_problem(
             "plugins_unavailable", "hard",
-            "plugins.ai_brain could not be imported: " + ("; ".join(load_errors) or "not found"),
+            "plugins.a2c_brain could not be imported: " + ("; ".join(load_errors) or "not found"),
         ))
 
     rows: list[dict] = []
@@ -1501,7 +1501,7 @@ def collect(
         ]
         try:
             reward = simulate_reward_tick(
-                ai_mod, _table(data, "plugins", "ai_brain"), summary["counted_running"], cracks,
+                ai_mod, _table(data, "plugins", "a2c_brain"), summary["counted_running"], cracks,
                 new_engines=1 if down else 0, action=action,
             )
         except Exception as exc:
@@ -1512,7 +1512,7 @@ def collect(
                 f"reward simulation failed: {reward.get('error') or 'unknown error'}",
             ))
     elif ai_mod is None:
-        reward = {"available": False, "error": "plugins.ai_brain is not importable", "terms": []}
+        reward = {"available": False, "error": "plugins.a2c_brain is not importable", "terms": []}
 
     # hard problems first, warnings after (stable within each group)
     problems.sort(key=lambda p: 0 if p["severity"] == "hard" else 1)
@@ -1759,7 +1759,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="selfcheck.py",
         description=(
-            "Read-only check of the Loki capture engines, UI config and AI-brain reward. "
+            "Read-only check of the Loki capture engines, UI config and A2C-brain reward. "
             "Prints engines (binary on PATH / daemon up / stand-in), the bettercap pcap "
             "path + writability, scene/rotate_seconds/start_page/reward_clip, and a "
             "simulated reward tick with its per-term breakdown."

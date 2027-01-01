@@ -1,5 +1,5 @@
 """A3C companion brain for Loki: little actor bots that try moves and learn
-from the AI brain's reward.
+from the A2C brain's reward.
 
 The theme companion (plugins/companions.py) is voiced by whichever little
 actor bot is most confident about its move, and the scene draws those bots as
@@ -8,7 +8,7 @@ learner behind them.
 
 How it learns (a miniature asynchronous advantage actor-critic, stdlib only):
 
-* the AI brain (plugins/ai_brain.py) publishes
+* the A2C brain (plugins/a2c_brain.py) publishes
   shared_state["reward_signal"] = {"total", "pre_clamp", "terms", "ts"}
   on every reward tick (about every 3 s) and calls observe(shared, signal);
 * a shared linear softmax policy theta over the 8 moves in MOVES is read in a
@@ -22,7 +22,7 @@ How it learns (a miniature asynchronous advantage actor-critic, stdlib only):
   the next reward lands pushes one advantage-weighted policy-gradient step
   into the shared theta, then picks its next move.  Several actor learners,
   one shared policy and critic: A3C in miniature;
-* the reward that pays the bots is the AI brain's own per-tick reward
+* the reward that pays the bots is the A2C brain's own per-tick reward
   (cracks, engines up/running, discovery, pet, metasploit actions, ...), so
   moves that keep company with captures get picked more often.
 
@@ -62,7 +62,7 @@ Config ([plugins.companion_brain], every key optional):
     gamma          = 0.97      # discount for the critic
     actors         = 3         # little bots (1..8); 2-3 keeps the Pi's RAM in check
     epsilon        = 0.2       # exploration; bots get 0.5x .. 1.0x of it
-    reward_scale   = 1.0       # multiply the AI brain reward
+    reward_scale   = 1.0       # multiply the A2C brain reward
     temperature    = 1.0       # softmax temperature of the policy
     advantage_clip = 3.0       # clamp on the TD error used for updates
     critic_lr      = null      # null = 2 x lr
@@ -94,7 +94,7 @@ Config ([plugins.companion_brain], every key optional):
     checkpoint_path  = null    # default: <state>.best.json
     checkpoint_prev_path = null  # default: <state>.best.prev.json
 
-The module also exposes observe(shared, signal) (the hook the AI brain
+The module also exposes observe(shared, signal) (the hook the A2C brain
 calls) and drain(brain_state) (a fallback that reads the brain's
 reward_breakdown).  Without an instantiated plugin both are no-ops.
 """
@@ -130,7 +130,7 @@ MAX_ACTORS = 8
 # paying (a crack move chosen 200 times and rewarded beats a one-off).
 BEST_PRIOR = 3.0
 
-# Context features read from the AI brain's reward terms (all normalised to
+# Context features read from the A2C brain's reward terms (all normalised to
 # roughly [-1, 1]); "bias" lets the policy learn a plain move preference.
 FEATURES = (
     "bias",
@@ -277,7 +277,7 @@ def default_state_path():
 
 
 def context_features(terms=None):
-    """Turn AI brain reward terms into the small context vector x."""
+    """Turn A2C brain reward terms into the small context vector x."""
     table = terms if isinstance(terms, dict) else {}
 
     def term(key):
@@ -332,7 +332,7 @@ def suggestion_for(move, ctx=None):
 
 
 # ---------------------------------------------------------------------------
-# Module-level hook (ai_brain imports this module and calls observe())
+# Module-level hook (a2c_brain imports this module and calls observe())
 
 _ACTIVE = None
 
@@ -350,7 +350,7 @@ def _clear_active(plugin):
 
 
 def observe(shared, signal):
-    """Hook called by plugins/ai_brain.py on every reward tick.
+    """Hook called by plugins/a2c_brain.py on every reward tick.
 
     Dispatches to the live plugin instance; a no-op when no plugin has been
     instantiated (e.g. disabled in config or imported for tests only).
@@ -362,7 +362,7 @@ def observe(shared, signal):
 
 
 def drain(brain_state):
-    """Fallback hook: read the AI brain state's reward_breakdown once."""
+    """Fallback hook: read the A2C brain state's reward_breakdown once."""
     plugin = _ACTIVE
     if plugin is None:
         return None
@@ -900,7 +900,7 @@ class CompanionBrainPlugin(Plugin):
     # hooks -------------------------------------------------------------
 
     def observe(self, shared, signal):
-        """Handle one AI brain reward signal (ai_brain's observe hook)."""
+        """Handle one A2C brain reward signal (a2c_brain's observe hook)."""
         if not self.enabled:
             return None
         try:
@@ -911,7 +911,7 @@ class CompanionBrainPlugin(Plugin):
             return None
 
     def drain(self, brain_state):
-        """Read a reward breakdown off the AI brain state once (fallback)."""
+        """Read a reward breakdown off the A2C brain state once (fallback)."""
         if not self.enabled or not isinstance(brain_state, dict):
             return None
         breakdown = brain_state.get("reward_breakdown")
@@ -984,13 +984,13 @@ class CompanionBrainPlugin(Plugin):
     def _context(self, shared, terms):
         obs = {}
         if isinstance(shared, dict):
-            ai = shared.get("ai_brain")
-            if isinstance(ai, dict) and isinstance(ai.get("observation"), dict):
-                obs = ai["observation"]
+            a2c = shared.get("a2c_brain")
+            if isinstance(a2c, dict) and isinstance(a2c.get("observation"), dict):
+                obs = a2c["observation"]
         if not obs and isinstance(self._root, dict):
-            ai = self._root.get("ai_brain")
-            if isinstance(ai, dict) and isinstance(ai.get("observation"), dict):
-                obs = ai["observation"]
+            a2c = self._root.get("a2c_brain")
+            if isinstance(a2c, dict) and isinstance(a2c.get("observation"), dict):
+                obs = a2c["observation"]
         table = terms if isinstance(terms, dict) else {}
         delta_cracks = _as_int(obs.get("delta_cracks"), 0)
         if delta_cracks <= 0 and _as_float(table.get("cracks", 0.0)) > 0.0:
@@ -1030,7 +1030,7 @@ class CompanionBrainPlugin(Plugin):
     def _is_known_signal(self, signal):
         """True for the exact signal object already learned from.
 
-        Identity is the dedupe key: ai_brain hands observe() the same dict it
+        Identity is the dedupe key: a2c_brain hands observe() the same dict it
         stores in shared_state["reward_signal"], so the hook call and the
         on_tick fallback can never learn one tick twice, while two genuinely
         new ticks are both learned even when a coarse OS clock gives them the

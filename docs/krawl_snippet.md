@@ -24,7 +24,7 @@ Where every fact comes from: `plugins/krawl_honeypot.py`, `loki_ui.py`,
 | `krawl` screen page | Attacker world map + recent entries (`shared_state["krawl_map"]`), header `KRAWL online · N hits · M creds · K on map` |
 | Scared dragon | A new `honeypot_triggers` / `attack_detections` / `credentials_captured` count → `KRAWL ALERT: N traps, N attacks, N logins` (12 s, throttled by `cooldown_seconds` 30 s) |
 | KRAWL tile / dock chip | `online · N hits`, `M creds captured`; `KRAWL online N hits M creds` |
-| Companions | `krawl` voice, `+1` useful, `xp_krawl` (2) XP per new hit → AI brain `reward_companion` |
+| Companions | `krawl` voice, `+1` useful, `xp_krawl` (2) XP per new hit → A2C brain `reward_companion` |
 | Dashboard **Krawl** tab | The same map + recent attackers, polled from `/api/krawl/map` every 5 s |
 
 Loki polls `http://127.0.0.1:5000/<dashboard_secret_path>/metrics` (default `/loki-krawl/metrics`) every `poll_interval_seconds` (10 s). Config is `[main.plugins.krawl_honeypot]` in `config.toml`: `enabled`, `url`, `dashboard_secret_path`, `poll_interval_seconds`, `timeout_seconds`, `cooldown_seconds`, `alert_seconds`, plus the optional `map_enabled`, `map_on_screen`, `map_limit`, `map_db_path`. It logs and serves decoys only — no outbound to visitors; with Krawl stopped (or `enabled = false`) Loki just shows `KRAWL offline` and the rest of the game carries on.

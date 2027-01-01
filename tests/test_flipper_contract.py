@@ -295,7 +295,7 @@ class ConfigWebUI:
         return payload
 '''
 
-FIXTURE_AI = '''"""Stub ai_brain module for the contract fixture."""
+FIXTURE_BRAIN = '''"""Stub a2c_brain module for the contract fixture."""
 
 
 class A2CBrainPlugin:
@@ -355,7 +355,7 @@ def load_checkpoint(path):
     return {"path": path}
 '''
 
-FIXTURE_CONFIG = '''[plugins.ai_brain]
+FIXTURE_CONFIG = '''[plugins.a2c_brain]
 reward_flipper = 0.4
 reward_curiosity = 0.05
 '''
@@ -619,7 +619,7 @@ FIXTURE_REPO_AUDIT = (
     "def audit_tree(root, include_ignored=False, strict=False):\n"
     "    return {\n"
     '        "ok": True,\n'
-    '        "counts": {"secret": 0, "state": 0, "config": 0, "ai_traces": 0, "review": 0},\n'
+    '        "counts": {"secret": 0, "state": 0, "config": 0, "provenance": 0, "review": 0},\n'
     '        "findings": [],\n'
     '        "review": [],\n'
     "    }\n"
@@ -646,7 +646,7 @@ FIXTURE_FILES = {
     "loki_tiles.py": FIXTURE_TILES,
     "loki_ui.py": FIXTURE_UI,
     "web_ui.py": FIXTURE_WEB,
-    "plugins/ai_brain.py": FIXTURE_AI,
+    "plugins/a2c_brain.py": FIXTURE_BRAIN,
     "plugins/experience_replay.py": FIXTURE_REPLAY,
     "config.example.toml": FIXTURE_CONFIG,
     "docs/FLIPPER.md": FIXTURE_FLIPPER_MD,
@@ -908,10 +908,10 @@ class CheckerFixtureTests(unittest.TestCase):
             ("web status route missing", "web", _replace("web_ui.py", 'ROUTES = ("/api/status", "/api/flipper", "/api/flipper/action")', 'ROUTES = ("/api/status", "/api/flipper/action")'), "web.route_status", "/api/flipper"),
             ("web action route missing", "web", _replace("web_ui.py", 'ROUTES = ("/api/status", "/api/flipper", "/api/flipper/action")', 'ROUTES = ("/api/status", "/api/flipper")'), "web.route_action", "/api/flipper/action"),
             ("web status has no flipper", "web", _replace("web_ui.py", 'payload["flipper"] = dict(flipper)', 'payload["flipper_x"] = dict(flipper)'), "web.status_passthrough", '"flipper" key'),
-            ("brain flipper term missing", "brain", _replace("plugins/ai_brain.py", '        "flipper",\n', ""), "brain.reward_terms", "flipper"),
-            ("brain curiosity term missing", "brain", _replace("plugins/ai_brain.py", '        "curiosity",\n', ""), "brain.reward_terms", "curiosity"),
-            ("brain weight key missing", "brain", _replace("plugins/ai_brain.py", '        "reward_curiosity": 0.05,\n', ""), "brain.weight_keys", "curio"),
-            ("brain reward source missing curiosity", "brain", _replace("plugins/ai_brain.py", 'terms["curiosity"] = 0.0', 'terms["misc"] = 0.0'), "brain.reward_source", "curiosity"),
+            ("brain flipper term missing", "brain", _replace("plugins/a2c_brain.py", '        "flipper",\n', ""), "brain.reward_terms", "flipper"),
+            ("brain curiosity term missing", "brain", _replace("plugins/a2c_brain.py", '        "curiosity",\n', ""), "brain.reward_terms", "curiosity"),
+            ("brain weight key missing", "brain", _replace("plugins/a2c_brain.py", '        "reward_curiosity": 0.05,\n', ""), "brain.weight_keys", "curio"),
+            ("brain reward source missing curiosity", "brain", _replace("plugins/a2c_brain.py", 'terms["curiosity"] = 0.0', 'terms["misc"] = 0.0'), "brain.reward_source", "curiosity"),
             ("config curiosity key missing", "brain", _replace("config.example.toml", "reward_curiosity = 0.05\n", ""), "brain.config_keys", "curio"),
             ("config key not read by plugin", "brain", _append("config.example.toml", "reward_flipper_extra = 1.0\n"), "brain.config_keys", "reward_flipper_extra"),
             ("replay module missing", "replay", _remove("plugins/experience_replay.py"), "replay.module", "experience_replay.py"),
@@ -1199,8 +1199,8 @@ class RepoFlipperContractTests(unittest.TestCase):
             finally:
                 live.stop()
 
-    def test_ai_brain_has_flipper_and_curiosity_terms_and_config_keys(self):
-        from plugins.ai_brain import A2CBrainPlugin
+    def test_a2c_brain_has_flipper_and_curiosity_terms_and_config_keys(self):
+        from plugins.a2c_brain import A2CBrainPlugin
 
         terms = tuple(getattr(A2CBrainPlugin, "REWARD_TERMS", ()) or ())
         if "flipper" not in terms and not _have("plugins/flipper.py"):
@@ -1213,7 +1213,7 @@ class RepoFlipperContractTests(unittest.TestCase):
         self.assertTrue(any("curio" in key for key in weights), weights)
         with (ROOT / "config.example.toml").open("rb") as handle:
             data = tomllib.load(handle)
-        table = data["plugins"]["ai_brain"]
+        table = data["plugins"]["a2c_brain"]
         self.assertTrue(any("flipper" in key for key in table), "config.example.toml reward keys")
         self.assertTrue(any("curio" in key for key in table), "config.example.toml curiosity keys")
         with tempfile.TemporaryDirectory() as directory:
