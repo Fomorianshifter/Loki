@@ -265,13 +265,13 @@ class DemoScenarioTests(unittest.TestCase):
             self.assertNotIn("wifite", engines)
             self.assertEqual(len(engines), len(registry))
             self.assertEqual(state["summary"]["total"], len(registry))
-            self.assertEqual(state["summary"]["running"], 10)
+            self.assertEqual(state["summary"]["running"], 11)
             studio.tick()
             counts = studio.shared["capture_engines"]
             from loki_ui import capture_counts
 
             got = capture_counts(studio.shared)
-            self.assertEqual(got, {"run": 10, "fb": 4, "opt": 0, "hw": 1, "total": len(registry)})
+            self.assertEqual(got, {"run": 11, "fb": 4, "opt": 0, "hw": 1, "total": len(registry)})
             from loki_ui import classify_engine
 
             self.assertEqual(classify_engine("mimikatz", counts["engines"]["mimikatz"])[0], "RUN")
@@ -300,12 +300,12 @@ class DemoScenarioTests(unittest.TestCase):
         self.assertEqual(sorted(engines), ["bettercap", "mimikatz", "wifite2"])
         self.assertEqual(_FakeCapture._cached_state["summary"]["total"], 3)
 
-        # Pre-swap registry: the old keys are renamed in place, count kept.
+        # Pre-swap wifite key: the old key is renamed in place, count kept.
         class _OldCapture:
             _cached_state = {
                 "engines": {
                     "bettercap": {"name": "bettercap", "tag": "RUN"},
-                    "hcxdumptool": {"name": "hcxdumptool", "tag": "RUN"},
+                    "mimikatz": {"name": "mimikatz", "tag": "RUN"},
                     "wifite": {"name": "wifite", "tag": "FB"},
                 },
                 "summary": {"total": 3},
@@ -315,13 +315,16 @@ class DemoScenarioTests(unittest.TestCase):
         studio._rename_demo_engines()
         engines = _OldCapture._cached_state["engines"]
         self.assertEqual(sorted(engines), ["bettercap", "mimikatz", "wifite2"])
-        self.assertEqual(engines["mimikatz"]["name"], "mimikatz")
         self.assertEqual(engines["wifite2"]["tag"], "FB")
         self.assertEqual(_OldCapture._cached_state["summary"]["total"], 3)
         # alias resolution: exact name first, then the old registry's key
-        self.assertEqual(cs.Studio._registry_name({"mimikatz": {}}, "mimikatz"), "mimikatz")
-        self.assertEqual(cs.Studio._registry_name({"hcxdumptool": {}}, "mimikatz"), "hcxdumptool")
-        self.assertIsNone(cs.Studio._registry_name({"bettercap": {}}, "mimikatz"))
+        self.assertEqual(cs.Studio._registry_name({"wifite2": {}}, "wifite2"), "wifite2")
+        self.assertEqual(cs.Studio._registry_name({"wifite": {}}, "wifite2"), "wifite")
+        self.assertIsNone(cs.Studio._registry_name({"bettercap": {}}, "wifite2"))
+        # no pre-swap hcxdumptool alias survives in the alias map
+        self.assertFalse(any("hcxdump" in alias
+                             for aliases in cs.ENGINE_ALIASES.values()
+                             for alias in aliases))
 
     def test_demo_wifite2_fix_mirrors_the_registry(self):
         # The swap replaced wifite's derv82 URL with kimocoder/wifite2; the

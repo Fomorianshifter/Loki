@@ -230,6 +230,80 @@ class LokiDisplay:
         with self._lock:
             return self._draw_frame(image)
 
+    def draw_raw_rgb(self, rgb: Any, width: int | None = None, height: int | None = None) -> bool:
+        """Write raw RGB24 pixels (width*height*3 bytes) to the framebuffer.
+
+        Used by the Pillow-free recovery frames (loki_recovery when Pillow is
+        not installed for this interpreter) so the panel is never left white.
+        """
+        with self._lock:
+            if self.fb is None or self._buffer is None:
+                return False
+            try:
+                w = max(1, int(width if width is not None else self.width))
+                h = max(1, int(height if height is not None else self.height))
+            except (TypeError, ValueError):
+                return False
+            try:
+                data = bytes(rgb)
+            except (TypeError, ValueError):
+                return False
+            expected = w * h * 3
+            if len(data) < expected:
+                data = data + bytes(expected - len(data))
+            elif len(data) > expected:
+                data = data[:expected]
+            if self.pixel_format == "RGB565":
+                pixels = bytearray(w * h * 2)
+                out = 0
+                for i in range(0, expected, 3):
+                    r = data[i]
+                    g = data[i + 1]
+                    b = data[i + 2]
+                    val = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
+                    pixels[out] = val & 0xFF
+                    pixels[out + 1] = val >> 8
+                    out += 2
+                payload = bytes(pixels)
+            elif self.pixel_format in {"BGRA", "XRGB8888"} or self._bytes_per_pixel == 4:
+                pixels = bytearray(w * h * 4)
+                out = 0
+                for i in range(0, expected, 3):
+                    pixels[out] = data[i + 2]
+                    pixels[out + 1] = data[i + 1]
+                    pixels[out + 2] = data[i]
+                    pixels[out + 3] = 0xFF
+                    out += 4
+                payload = bytes(pixels)
+            else:
+                payload = data
+            if (w, h) != (self.width, self.height):
+                # Raw frames are generated at the display size; still write
+                # row by row when a caller passes another size.
+                stride = self._row_stride()
+                bpp = self._bytes_per_pixel
+                row_bytes = w * bpp
+                buf = bytearray(self._buffer)
+                rows = min(h, self.height)
+                for row in range(rows):
+                    src = payload[row * row_bytes:(row + 1) * row_bytes]
+                    start = row * stride
+                    buf[start:start + min(len(src), len(buf) - start)] = src[: max(0, len(buf) - start)]
+                payload = bytes(buf)
+            # _write_buffer expects packed rows matching self.width/height;
+            # fill the shared buffer directly and push it to the device.
+            if (w, h) == (self.width, self.height):
+                self._buffer[: len(payload)] = payload[: len(self._buffer)]
+            else:
+                self._buffer[:] = payload[: len(self._buffer)]
+            try:
+                self.fb.seek(0)
+                self.fb.write(self._buffer)
+            except OSError:
+                self.fb = None
+                return False
+            return True
+
     @property
     def available(self) -> bool:
         """True when frames can be shown (framebuffer or preview window)."""
@@ -240,6 +314,13 @@ class LokiDisplay:
     def _draw_frame(self, image: Any) -> bool:
         if self.fb is None or self._buffer is None:
             if self._window_requested:
+                # Tk is single-threaded: a Tk call from a worker thread (the
+                # boot splash thread, a plugin render thread) while the main
+                # loop is also calling Tk raises "main thread is not in main
+                # loop" and tears the preview window down for good.  Drop
+                # those frames here; the main loop repaints on its next tick.
+                if threading.current_thread() is not threading.main_thread():
+                    return False
                 return self._draw_window(image)
             return False
 

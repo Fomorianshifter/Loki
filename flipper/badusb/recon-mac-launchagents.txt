@@ -1,0 +1,14 @@
+REM TITLE: Lists all LaunchAgents and LaunchDaemons to ~/Desktop/loki-recon/launchagents.txt and opens it
+REM OS: macOS
+REM RISK: low - read only
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN mkdir -p ~/Desktop/loki-recon
+STRINGLN ls -la ~/Library/LaunchAgents /Library/LaunchAgents /Library/LaunchDaemons > ~/Desktop/loki-recon/launchagents.txt 2>/dev/null
+STRINGLN open -a TextEdit ~/Desktop/loki-recon/launchagents.txt

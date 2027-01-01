@@ -82,6 +82,39 @@ class TestDisplay(unittest.TestCase):
         finally:
             display.close()
 
+    def test_window_preview_only_draws_from_the_main_thread(self):
+        # The boot splash / plugin render threads share the display with the
+        # main loop; Tk is not thread-safe, so a worker-thread draw must be
+        # dropped instead of racing the main thread's Tk calls.
+        import threading
+
+        display = LokiDisplay(
+            width=4,
+            height=4,
+            pixel_format="RGB565",
+            framebuffer_path="/tmp/loki-display-does-not-exist",
+            window=True,
+        )
+        try:
+            drawn = []
+            display._draw_window = lambda image: (drawn.append(image), True)[1]
+            img = _FakeImage((4, 4), (0, 255, 0))
+            result = {}
+            worker = threading.Thread(
+                target=lambda: result.setdefault("ok", display.draw_frame(img)),
+                name="loki-boot-splash",
+            )
+            worker.start()
+            worker.join(5)
+            self.assertIs(result.get("ok"), False)
+            self.assertEqual(drawn, [])
+            self.assertFalse(display._window_failed)
+            # The main thread still paints normally afterwards.
+            self.assertTrue(display.draw_frame(img))
+            self.assertEqual(drawn, [img])
+        finally:
+            display.close()
+
     def test_window_preview_skips_regular_file_framebuffer(self):
         with tempfile.NamedTemporaryFile(delete=False) as tmp:
             path = tmp.name

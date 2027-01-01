@@ -1,0 +1,16 @@
+# Loki Companion — Flipper Zero external application manifest.
+# Build with ufbt from this directory (or run tools/build_fap.sh from the repo root).
+App(
+    appid="loki_companion",
+    name="Loki Companion",
+    apptype=FlipperAppType.EXTERNAL,
+    entry_point="loki_companion_app",
+    stack_size=4 * 1024,
+    fap_category="Tools",
+    fap_version=(1, 0),
+    fap_icon="assets/icon/loki_companion.png",
+    fap_description="Loki game companion: USB CDC link, status, controls and radio events",
+    fap_author="Loki",
+    # Only the app itself; selftest/ holds a host-only test with its own main().
+    sources=["loki_companion.c", "loki_link.c", "loki_protocol.c"],
+)

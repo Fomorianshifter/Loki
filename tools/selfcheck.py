@@ -32,7 +32,10 @@ or touching the network:
   immediately traceable to the input that was zero.  When the brain publishes
   its own term breakdown (state["reward_terms"] or a reward_terms() method)
   that is used instead; anything _compute_reward pays outside the known
-  terms shows up as an "unattributed" residual instead of being hidden.
+  terms shows up as an "unattributed" residual instead of being hidden.  The
+  Flipper terms ("flipper" per new event id / type, "curiosity" per new
+  Flipper/AP event kind at its decaying level) and the idle-with-targets
+  penalty are explained the same way, even when they are 0 this tick.
 
 Exit code: 0 when no hard problem is found — engines without a native binary
 are only warnings, they have Python stand-ins — and 1 on a hard problem:
@@ -598,6 +601,8 @@ def _standin_markers(name: str, paths: dict) -> list[Path]:
         markers.append(Path(paths["handshakes"]) / "bettercap-standin.pcap")
     elif name == "mimikatz":
         markers.append(Path(paths["run_dir"]) / "mimikatz-standin.json")
+    elif name == "h4x_tools":
+        markers.append(Path(paths["run_dir"]) / "h4x-standin.json")
     markers.append(Path(paths["run_dir"]) / f"scan-{name}.json")
     return markers
 
@@ -990,6 +995,15 @@ _PLUGIN_WEIGHT_DEFAULTS = {
     "reward_pet_fed": 0.5,
     "reward_pet_plays": 0.1,
     "reward_companion": 0.3,
+    "reward_flipper_event": 2.0,
+    "reward_flipper_new_type": 0.5,
+    "reward_curiosity": 0.02,
+    "penalty_idle_with_targets": 0.05,
+    "reward_mimikatz_cred": 1.5,
+    "reward_krawl_hit": 0.2,
+    "reward_krawl_cred": 0.5,
+    "reward_tools_ready": 0.75,
+    "tools_ready_threshold": 3,
 }
 
 
@@ -1032,6 +1046,38 @@ def plugin_term_details(prev: dict, cur: dict, action: str, passive_actions, wei
     http_status = _metric_int(cur, "http_status")
     ap_count = _metric_int(cur, "ap_count")
     client_count = _metric_int(cur, "client_count")
+    new_flipper_ids = cur.get("new_flipper_ids")
+    d_flipper_ids = (
+        len(new_flipper_ids) if isinstance(new_flipper_ids, (list, tuple))
+        else max(0, _metric_int(cur, "delta_flipper_events"))
+    )
+    new_flipper_types = cur.get("new_flipper_types")
+    d_flipper_types = (
+        len(new_flipper_types) if isinstance(new_flipper_types, (list, tuple))
+        else max(0, _metric_int(cur, "flipper_new_types"))
+    )
+    new_event_kinds = cur.get("new_event_kinds")
+    d_new_kinds = (
+        len(new_event_kinds) if isinstance(new_event_kinds, (list, tuple))
+        else max(0, _metric_int(cur, "new_event_kinds"))
+    )
+    curiosity_level = _as_number(cur.get("curiosity_level"))
+    if curiosity_level is None:
+        curiosity_level = _as_number(cur.get("curiosity"))
+    if curiosity_level is None:
+        curiosity_level = 1.0
+    curiosity_level = max(0.0, min(1.0, float(curiosity_level)))
+    targets_present = bool(cur.get("targets_present"))
+    new_mimikatz_ids = cur.get("new_mimikatz_ids")
+    d_mimikatz = (
+        len(new_mimikatz_ids) if isinstance(new_mimikatz_ids, (list, tuple))
+        else max(0, _metric_int(cur, "delta_mimikatz_creds"))
+    )
+    d_krawl_hits = max(0, _metric_int(cur, "delta_krawl_hits"))
+    d_krawl_creds = max(0, _metric_int(cur, "delta_krawl_creds"))
+    ready_now = bool(cur.get("tools_ready"))
+    was_ready = bool(prev.get("tools_ready"))
+    ready_threshold = w.get("tools_ready_threshold", 3)
     source = str(cur.get("source") or prev.get("source") or "")
     if source != "bettercap":
         targeting_why = "no bettercap AP/client feed this tick (capture_engines source)"
@@ -1069,12 +1115,54 @@ def plugin_term_details(prev: dict, cur: dict, action: str, passive_actions, wei
             f"+{w['reward_error_recovery']:g} x {cleared} cleared, HTTP {http_status}"
         ),
         "passive": (
-            f"-{w['penalty_passive']:g} for passive action 'idle'"
+            (
+                f"-{w['penalty_passive']:g} for passive action 'idle'"
+                + (
+                    f", -{w['penalty_idle_with_targets']:g} idle with targets present"
+                    if targets_present else ""
+                )
+            )
             if action == "idle"
             else (
                 "cooldown backoff is free (0.00)"
                 if action == "cooldown"
                 else f"action '{action}' is active (no penalty)"
+            )
+        ),
+        "flipper": (
+            f"+{w['reward_flipper_event']:g} x {d_flipper_ids} new Flipper event id(s), "
+            f"+{w['reward_flipper_new_type']:g} x {d_flipper_types} new type(s)"
+            if (d_flipper_ids or d_flipper_types)
+            else (
+                f"no new Flipper event this tick (+{w['reward_flipper_event']:g} each id, "
+                f"+{w['reward_flipper_new_type']:g} each new type)"
+            )
+        ),
+        "curiosity": (
+            f"+{w['reward_curiosity']:g} x {d_new_kinds} new Flipper/AP event kind(s) "
+            f"x {curiosity_level:.2f} decay level"
+            if d_new_kinds
+            else (
+                f"no new Flipper/AP event kind this tick "
+                f"(+{w['reward_curiosity']:g} x decay level {curiosity_level:.2f})"
+            )
+        ),
+        "mimikatz": (
+            f"+{w['reward_mimikatz_cred']:g} x {d_mimikatz} new mimikatz credential(s)"
+            if d_mimikatz
+            else f"no new mimikatz credential this tick (+{w['reward_mimikatz_cred']:g} each)"
+        ),
+        "krawl": (
+            f"+{w['reward_krawl_hit']:g} x {d_krawl_hits} Krawl hit(s), "
+            f"+{w['reward_krawl_cred']:g} x {d_krawl_creds} Krawl credential(s)"
+        ),
+        "tools_ready": (
+            f"+{w['reward_tools_ready']:g} engines newly reached {ready_threshold:g}+ running"
+            if (ready_now and not was_ready)
+            else (
+                f"engines already at/above {ready_threshold:g} running before this tick"
+                if ready_now
+                else f"engines below {ready_threshold:g} running ({running_cur})"
             )
         ),
         "repeat": (

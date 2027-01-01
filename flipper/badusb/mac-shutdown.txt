@@ -1,0 +1,12 @@
+REM TITLE: Shuts the Mac down gracefully via System Events
+REM OS: macOS
+REM RISK: medium - changes power state
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN osascript -e 'tell application "System Events" to shut down'

@@ -326,6 +326,10 @@ def render_markdown(payloads):
     add("python3 tools/badusb_catalog.py --check    # exit 1 if this file or a payload is out of date")
     add("```")
     add("")
+    add("**Flipper Zero copy:** " + chr(96) + "python3 tools/flipper_badusb.py --write" + chr(96) + " converts every payload to "
+        + chr(96) + "flipper/badusb/<name>.txt" + chr(96) + " (Flipper BadUSB dialect) and packs " + chr(96) + "flipper/loki_badusb.zip" + chr(96) + " with a "
+        + chr(96) + "badusb/" + chr(96) + " folder for the SD card; " + chr(96) + "--check" + chr(96) + " verifies it. See " + chr(96) + "docs/FLIPPER.md" + chr(96) + " section 3.4.")
+    add("")
     add("## Payload header")
     add("")
     add("Every payload starts with the same five REM lines and nothing else before the DuckyScript:")

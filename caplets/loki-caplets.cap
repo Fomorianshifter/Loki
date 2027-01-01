@@ -1,0 +1,3 @@
+# Show every caplet bettercap can see (CAPSPATH includes the repo caplets/ folder).
+caplets.paths
+caplets.show

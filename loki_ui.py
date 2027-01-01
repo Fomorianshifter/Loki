@@ -20,9 +20,10 @@ On top of that the compositor manages a small page layer and a scene switch:
   `config.toml` holds the value the compositor boots with.
 * pages (`pages`, `start_page`, `touch_swipe`): "scene" (dragon + FEED/PLAY
   buttons), "brain" (AI reward breakdown + pet + chips), "tools" (plugin
-  tiles: display-password, memtemp, IP, engines, AI, Krawl, theme, dragon +
-  every engine/plugin with its RUN / FB / OPT / HW state, reason and
-  one-step fix) and "krawl" (attacker world map + recent entries).  The old
+  tiles: display-password, memtemp, IP, engines, AI, Krawl, theme, dragon,
+  BadUSB and Flipper + every engine/plugin with its RUN / FB / OPT / HW
+  state, reason and one-step fix; tapping the FLIPPER tile opens the Flipper
+  controls overlay) and "krawl" (attacker world map + recent entries).  The old
   "stats" page name is accepted as an alias for "brain".  Touch swipe
   left/right and tap advance pages; tapping a scene button feeds/plays with
   Loki, and pages auto-rotate only when rotate_seconds > 0.
@@ -39,6 +40,7 @@ import inspect
 import logging
 import os
 import re
+import sys
 import threading
 import time
 from typing import Any, Callable
@@ -68,6 +70,23 @@ PANEL_RENDERERS = ("capture_engines", "ai_brain")
 HARDWARE_ONLY_ENGINES = ("marauder",)
 SCENE_BUTTONS = ("feed", "play")
 BUTTON_LABELS = {"feed": "FEED", "play": "PLAY"}
+# Flipper Zero tools-page overlay: action ids (sent to shared_state
+# ["flipper_action"]) and their button labels, left to right before X.
+FLIPPER_ACTIONS = ("scan", "subghz", "nfc", "ir", "rfid", "feed", "play", "sync")
+FLIPPER_LABELS = {
+    "scan": "SCAN",
+    "subghz": "SUBGHZ",
+    "nfc": "NFC",
+    "ir": "IR",
+    "rfid": "RFID",
+    "feed": "FEED",
+    "play": "PLAY",
+    "sync": "SYNC",
+}
+FLIPPER_ACCENT = (255, 170, 60)
+FLIPPER_FILL = (26, 20, 12)
+FLIPPER_BUTTON_FILL = (34, 26, 16)
+FLIPPER_BUTTON_EDGE = (128, 92, 44)
 BUTTON_FILL = (18, 28, 44)
 BUTTON_EDGE = (120, 225, 165)
 PAGE_STRIP_COLOR = (150, 180, 220)
@@ -476,7 +495,7 @@ def _plugin_items(shared: Any, renderer_names: Any = ()) -> list[tuple[str, str,
     elif isinstance(plugins, dict):
         for key in plugins:
             names.append(str(key))
-    known = ("ai_brain", "capture_engines", "display-password", "krawl_honeypot", "loki_animation", "themes")
+    known = ("ai_brain", "capture_engines", "display-password", "krawl_honeypot", "loki_animation", "themes", "flipper")
     for key in known:
         if key not in names and (key in shared or key in renderer_names):
             names.append(key)
@@ -534,6 +553,14 @@ def _plugin_row(name: str, shared: dict) -> tuple[str, str, str]:
         return "OPT", "capture supervisor idle", "enable [plugins.capture_engines]"
     if name == "display-password":
         return "RUN", "watching potfiles for cracks", ""
+    if name == "flipper":
+        view = flipper_snapshot(shared)
+        if not view["present"]:
+            return "OPT", "flipper not reporting", "enable [plugins.flipper]"
+        if not view["enabled"]:
+            return "OPT", "disabled in config", "set [plugins.flipper] enabled = true"
+        reason = f"{view['line']} · {view['event_line']}".strip(" ·")
+        return view["tag"], reason, ""
     return "RUN", "loaded", ""
 
 
@@ -543,7 +570,8 @@ def _has_page_data(shared: Any) -> bool:
     for key in (
         "capture_engines", "ai_brain", "krawl_honeypot", "krawl", "themes",
         "loki_animation", "plugins", "tools", "krawl_map", "pet", "system",
-        "display-password", "memtemp", "tiles", "badusb",
+        "display-password", "memtemp", "tiles", "badusb", "flipper",
+        "flipper_events",
     ):
         value = shared.get(key)
         if isinstance(value, dict) and value:
@@ -750,6 +778,188 @@ def _plain_text(value: Any, limit: int = 24) -> str:
     if len(text) > limit:
         text = text[: max(1, limit - 1)].rstrip() + "…"
     return text
+
+
+_FLIPPER_MOCK_WORDS = ("mock", "simulated", "simulation", "standby", "demo", "fake", "loopback")
+_FLIPPER_OFFLINE_WORDS = ("offline", "disconnected", "not connected", "absent", "down")
+_FLIPPER_LABELS_BY_TRANSPORT = {
+    "usb": "USB",
+    "serial": "serial",
+    "uart": "serial",
+    "ble": "BLE",
+    "bluetooth": "BLE",
+    "wifi": "WiFi",
+    "mock": "mock",
+    "simulated": "mock",
+    "simulation": "mock",
+    "standby": "mock",
+    "loopback": "mock",
+    "fake": "mock",
+}
+
+
+def _flipper_event_text(entry: Any, limit: int = 42) -> str:
+    """One short line for a flipper event (plain string or dict)."""
+    if isinstance(entry, str):
+        return _plain_text(entry, limit)
+    if isinstance(entry, dict):
+        for key in ("text", "summary", "label", "title", "name", "action", "type", "kind", "event"):
+            value = entry.get(key)
+            if isinstance(value, str) and value.strip():
+                return _plain_text(value, limit)
+    return ""
+
+
+def _flipper_battery_text(state: dict) -> str:
+    raw = state.get("battery")
+    if isinstance(raw, dict):
+        raw = raw.get("level", raw.get("pct", raw.get("percent", raw.get("charge"))))
+    if raw is None:
+        raw = state.get("battery_pct", state.get("battery_level", state.get("batt")))
+    if isinstance(raw, bool) or raw is None:
+        return ""
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            return ""
+        try:
+            raw = float(text.rstrip("%"))
+        except ValueError:
+            return _plain_text(text, 12)
+    value = _num_float(raw)
+    if value is None or value < 0:
+        return ""
+    return f"{int(round(value))}%"
+
+
+def flipper_snapshot(shared: Any) -> dict:
+    """Normalise shared_state["flipper"] + ["flipper_events"] for the screen.
+
+    Tolerant of every shape the bridge plugin may publish: returns
+    {present, enabled, connected, mock, transport, label, battery, events,
+     last_event, tag, line, event_line, events_list}.  tag is RUN when the
+    Flipper is connected, FB for mock/standby, OPT when disabled or when no
+    plugin is reporting.
+    """
+    data = shared if isinstance(shared, dict) else {}
+    state = data.get("flipper") if isinstance(data.get("flipper"), dict) else {}
+    raw_events = data.get("flipper_events")
+    events_list: list[str] = []
+    if isinstance(raw_events, (list, tuple)):
+        for entry in raw_events[-24:]:
+            text = _flipper_event_text(entry)
+            if text:
+                events_list.append(text)
+    events_field = state.get("events") if state else None
+    if isinstance(events_field, (list, tuple)):
+        for entry in events_field[-24:]:
+            text = _flipper_event_text(entry)
+            if text and text not in events_list:
+                events_list.append(text)
+    base = {
+        "present": bool(state),
+        "enabled": state.get("enabled") is not False if state else False,
+        "connected": False,
+        "mock": False,
+        "transport": "",
+        "label": "",
+        "battery": "",
+        "events": None,
+        "last_event": "",
+        "tag": "OPT",
+        "line": "not reporting",
+        "event_line": "tap for controls",
+        "events_list": events_list[-8:],
+    }
+    if not state:
+        return base
+    if state.get("enabled") is False:
+        base["line"] = "disabled in config"
+        base["event_line"] = "enable [plugins.flipper]"
+        return base
+    transport = ""
+    for key in ("transport", "connection", "link", "interface", "bus"):
+        value = state.get(key)
+        if isinstance(value, str) and value.strip():
+            transport = value.strip().lower()
+            break
+    if not transport:
+        port = state.get("port") or state.get("device")
+        if isinstance(port, str) and port.strip():
+            low = port.strip().lower()
+            transport = "usb" if ("tty" in low or low.startswith("com") or "usb" in low) else low[:12]
+    status = ""
+    for key in ("status", "state", "mode", "link_state"):
+        value = state.get(key)
+        if isinstance(value, str) and value.strip():
+            status = value.strip().lower()
+            break
+    mock = bool(state.get("mock") or state.get("simulated") or state.get("standby"))
+    mock = mock or any(word in transport for word in _FLIPPER_MOCK_WORDS)
+    mock = mock or any(word in status for word in _FLIPPER_MOCK_WORDS)
+    offline = any(word in status for word in _FLIPPER_OFFLINE_WORDS)
+    offline = offline or any(word in transport for word in _FLIPPER_OFFLINE_WORDS)
+    if state.get("connected") is not None:
+        connected = bool(state.get("connected"))
+    elif state.get("online") is not None:
+        connected = bool(state.get("online"))
+    else:
+        connected = bool(transport or status) and not offline and not mock
+    connected = connected and not mock and not offline
+    label = _FLIPPER_LABELS_BY_TRANSPORT.get(transport, transport.upper()[:7] if transport else "")
+    battery = _flipper_battery_text(state)
+    events_value: int | None = None
+    if isinstance(events_field, (list, tuple)):
+        events_value = len(events_field)
+    elif isinstance(events_field, (int, float)) and not isinstance(events_field, bool):
+        events_value = int(events_field)
+    for key in ("event_count", "events_count", "events_total"):
+        if events_value is None:
+            value = state.get(key)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                events_value = int(value)
+    if events_value is None and events_list:
+        events_value = len(events_list)
+    last = ""
+    for key in ("last_event", "latest_event", "last"):
+        last = _flipper_event_text(state.get(key))
+        if last:
+            break
+    if not last and events_list:
+        last = events_list[-1]
+    if connected:
+        tag = "RUN"
+        link = f"{label} connected" if label else "connected"
+    else:
+        tag = "FB"
+        if mock or label == "mock":
+            link = "mock · standby"
+        elif label:
+            link = f"{label} standby"
+        else:
+            link = "standby"
+    line = f"{link} · {battery}" if battery else link
+    count_text = f"{events_value} ev" if events_value is not None else ""
+    if last:
+        event_line = f"{count_text} · {last}" if count_text else last
+    elif count_text:
+        event_line = f"{count_text} · idle"
+    else:
+        event_line = "tap for controls"
+    base.update({
+        "enabled": True,
+        "connected": connected,
+        "mock": mock,
+        "transport": transport,
+        "label": label,
+        "battery": battery,
+        "events": events_value,
+        "last_event": last,
+        "tag": tag,
+        "line": line,
+        "event_line": event_line,
+    })
+    return base
 
 
 def _scene_brain(brain: Any, companion_brain: Any) -> dict | None:
@@ -1467,6 +1677,12 @@ class LokiUI:
         self._badusb_message = ""
         self._badusb_message_until = 0.0
         self.last_badusb_action: dict | None = None
+        # Flipper Zero controls overlay (tools page; tap the FLIPPER tile).
+        self._flipper_open = False
+        self._flipper_buttons: dict[str, tuple[int, int, int, int]] = {}
+        self._flipper_message = ""
+        self._flipper_message_until = 0.0
+        self.last_flipper_action: dict | None = None
         self._fonts: dict[int, Any] = {}
         self._touch_reader: TouchPageReader | None = None
         self._chips: dict[str, dict] = {}
@@ -1620,6 +1836,7 @@ class LokiUI:
             self._active_page = self.pages[index]
             if self.pages[index] != "tools":
                 self._badusb_open = False
+                self._flipper_open = False
             return self.pages[index]
 
     def next_page(self) -> str | None:
@@ -1630,6 +1847,7 @@ class LokiUI:
             self._page_anchor = None
             self._active_page = self.pages[self._page_index]
             self._badusb_open = False
+            self._flipper_open = False
             return self.pages[self._page_index]
 
     def prev_page(self) -> str | None:
@@ -1640,6 +1858,7 @@ class LokiUI:
             self._page_anchor = None
             self._active_page = self.pages[self._page_index]
             self._badusb_open = False
+            self._flipper_open = False
             return self.pages[self._page_index]
 
     def tap(self, x: Any = None, y: Any = None) -> str | None:
@@ -1651,13 +1870,15 @@ class LokiUI:
         return self.next_page()
 
     def tap_at(self, x: Any, y: Any) -> str | None:
-        """Tap at screen pixel (x, y): buttons > BadUSB browser > arrows > next page.
+        """Tap at screen pixel (x, y): buttons > overlays > arrows > next page.
 
         On the scene page: FEED/PLAY buttons then live control pills.  On the
         tools page: tapping the BADUSB tile opens the payload browser overlay
-        (rows select a payload; buttons arm/run/queue/close); while it is open
-        a bare tap keeps the browser open and the page strip arrows still
-        switch pages.  Anything else reaches the next page (same as tap()).
+        (rows select a payload; buttons arm/run/queue/close) and tapping the
+        FLIPPER tile opens the Flipper controls overlay (SCAN / SUBGHZ / NFC
+        / IR / RFID / FEED / PLAY / SYNC / X); while either overlay is open a
+        bare tap keeps it open and the page strip arrows still switch pages.
+        Anything else reaches the next page (same as tap()).
         """
         if not self.touch_swipe:
             return None
@@ -1675,6 +1896,8 @@ class LokiUI:
             badusb_open = bool(self._badusb_open)
             badusb_rows = [dict(row) for row in self._badusb_rows]
             badusb_buttons = dict(self._badusb_buttons)
+            flipper_open = bool(self._flipper_open)
+            flipper_buttons = dict(self._flipper_buttons)
         if page == "scene":
             for action in SCENE_BUTTONS:
                 rect = buttons.get(action)
@@ -1705,10 +1928,25 @@ class LokiUI:
                 if px >= width - 20:
                     return self.next_page()
             return "badusb"
+        if page == "tools" and flipper_open:
+            for name, rect in flipper_buttons.items():
+                if rect and rect[0] <= px <= rect[2] and rect[1] <= py <= rect[3]:
+                    if name == "close":
+                        return self.close_flipper()
+                    return self.press_flipper_action(name)
+            if strip_hit:
+                if px <= 20:
+                    return self.prev_page()
+                if px >= width - 20:
+                    return self.next_page()
+            return "flipper"
         if page == "tools":
             tile = self._badusb_tile_hit(px, py)
             if tile is not None:
                 return self.open_badusb()
+            ftile = self._flipper_tile_hit(px, py)
+            if ftile is not None:
+                return self.open_flipper()
         if strip_hit:
             if px <= 20:
                 return self.prev_page()
@@ -1870,6 +2108,8 @@ class LokiUI:
         """Open the BadUSB payload browser overlay (tools page)."""
         with self._lock:
             self._badusb_open = True
+            self._flipper_open = False
+            self._flipper_buttons = {}
         self._badusb_toast("pick a payload · tap a row")
         return "badusb:open"
 
@@ -2139,6 +2379,293 @@ class LokiUI:
             self._badusb_rows = rows
             self._badusb_buttons = buttons
 
+    # -- Flipper Zero controls overlay (tools page) --------------------------
+
+    def _flipper_hook(self, shared: Any = None):
+        if not isinstance(shared, dict):
+            shared = self._shared_state if isinstance(self._shared_state, dict) else {}
+        hook = shared.get("flipper_action")
+        if callable(hook):
+            return hook
+        plugin = shared.get("flipper_plugin")
+        if plugin is not None:
+            for attr in ("action", "command", "run_action"):
+                candidate = getattr(plugin, attr, None)
+                if callable(candidate):
+                    return candidate
+        return None
+
+    @staticmethod
+    def _call_flipper_hook(hook: Callable[..., Any], action: str, payload: Any = None) -> Any:
+        """Call shared_state["flipper_action"] with source="screen" when it
+        accepts one (and payload when it takes one)."""
+        try:
+            parameters = inspect.signature(hook).parameters
+        except (TypeError, ValueError):
+            parameters = {}
+        var_kw = any(
+            parameter.kind is inspect.Parameter.VAR_KEYWORD
+            for parameter in parameters.values()
+        )
+        kwargs: dict[str, Any] = {}
+        source_param = parameters.get("source")
+        if var_kw or (
+            source_param is not None and source_param.kind is not inspect.Parameter.POSITIONAL_ONLY
+        ):
+            kwargs["source"] = "screen"
+        payload_param = parameters.get("payload")
+        needs_payload = payload is not None or (
+            payload_param is not None and payload_param.default is inspect.Parameter.empty
+        )
+        if needs_payload and (
+            var_kw
+            or (payload_param is not None and payload_param.kind is not inspect.Parameter.POSITIONAL_ONLY)
+        ):
+            kwargs["payload"] = payload if payload is not None else {}
+        return hook(action, **kwargs)
+
+    def _flipper_message_text(self, now: float | None = None) -> str:
+        with self._lock:
+            message = self._flipper_message
+            until = self._flipper_message_until
+        now = time.monotonic() if now is None else now
+        if message and until and now <= until:
+            return message
+        return ""
+
+    def _flipper_toast(self, message: Any) -> str:
+        text = str(message or "").strip()
+        with self._lock:
+            self._flipper_message = text
+            self._flipper_message_until = time.monotonic() + 3.0
+        return text
+
+    def open_flipper(self) -> str:
+        """Open the Flipper controls overlay (tools page)."""
+        shared = self._shared_state if isinstance(self._shared_state, dict) else {}
+        view = flipper_snapshot(shared)
+        with self._lock:
+            self._flipper_open = True
+            self._badusb_open = False
+            self._badusb_buttons = {}
+            self._badusb_rows = []
+        if view["tag"] == "RUN":
+            self._flipper_toast("Flipper connected · tap an action")
+        elif view["present"] and view["enabled"]:
+            self._flipper_toast("Flipper %s · tap an action" % ("mock" if view["mock"] else "standby"))
+        else:
+            self._flipper_toast("Flipper not reporting · tap an action")
+        return "flipper:open"
+
+    def close_flipper(self) -> str:
+        with self._lock:
+            self._flipper_open = False
+            self._flipper_buttons = {}
+        return "flipper:close"
+
+    def press_flipper_action(self, name: str) -> str | None:
+        """Tap one Flipper overlay button (scan/subghz/nfc/ir/rfid/feed/play/sync).
+
+        Calls shared_state["flipper_action"](action, source="screen") when it
+        is callable; when it is absent appends {"action", "ts", "source":
+        "screen"} to the shared_state["flipper_queue"] list (created when
+        absent).  Never raises; publishes the last tap in
+        ui.state["last_flipper_action"].
+        """
+        action = str(name or "").strip().lower()
+        if action == "close":
+            return self.close_flipper()
+        if action not in FLIPPER_ACTIONS:
+            return None
+        shared = self._shared_state if isinstance(self._shared_state, dict) else {}
+        payload: Any = None
+        used_hook = False
+        hook_error = False
+        queued = False
+        hook = self._flipper_hook(shared)
+        if hook is not None:
+            used_hook = True
+            try:
+                payload = self._call_flipper_hook(hook, action)
+            except Exception:
+                logger.exception("flipper_action hook failed")
+                payload = None
+                hook_error = True
+        else:
+            queue = shared.get("flipper_queue")
+            if not isinstance(queue, list):
+                queue = []
+                try:
+                    shared["flipper_queue"] = queue
+                except Exception:
+                    queue = None
+            if isinstance(queue, list):
+                try:
+                    queue.append({"action": action, "ts": time.time(), "source": "screen"})
+                    payload = {"ok": True, "queued": True}
+                    queued = True
+                except Exception:
+                    logger.debug("flipper_queue append failed", exc_info=True)
+        ok = False
+        message = ""
+        if isinstance(payload, dict):
+            ok = bool(payload.get("ok", True))
+            raw_message = payload.get("message")
+            if isinstance(raw_message, str):
+                message = _plain_text(raw_message, 46)
+        elif isinstance(payload, str) and payload.strip():
+            ok = True
+            message = _plain_text(payload, 46)
+        elif payload is not None:
+            ok = True
+        elif used_hook and not hook_error:
+            ok = True
+        label = FLIPPER_LABELS.get(action, action.upper())
+        if not message:
+            if queued:
+                message = f"{label} queued"
+            elif ok:
+                message = f"{label} sent"
+            elif used_hook:
+                message = f"{label} failed"
+            else:
+                message = f"{label}: no flipper hook"
+        self.last_flipper_action = {
+            "action": action,
+            "ok": bool(ok),
+            "message": message,
+            "queued": queued,
+            "ts": time.time(),
+        }
+        self._flipper_toast(message)
+        with self._lock:
+            self._toast = {"text": message, "action": action, "until": time.monotonic() + 2.5}
+        return f"flipper:{action}" if ok else f"flipper:{action}:error"
+
+    def _tile_hit(self, tile_id: str, px: float, py: float) -> dict | None:
+        with self._lock:
+            tiles = [dict(tile) for tile in self._tiles]
+        for tile in tiles:
+            if tile.get("id") != tile_id:
+                continue
+            try:
+                x, y, w, h = float(tile["x"]), float(tile["y"]), float(tile["w"]), float(tile["h"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if x <= px < x + w and y <= py < y + h:
+                return tile
+        return None
+
+    def _flipper_tile_hit(self, px: float, py: float) -> dict | None:
+        return self._tile_hit("flipper", px, py)
+
+    def _flipper_overlay_state(self, shared: Any, now: float | None = None) -> dict:
+        data = shared if isinstance(shared, dict) else {}
+        view = flipper_snapshot(data)
+        with self._lock:
+            open_flag = bool(self._flipper_open)
+            buttons = {name: list(rect) for name, rect in self._flipper_buttons.items()}
+            last = dict(self.last_flipper_action) if isinstance(self.last_flipper_action, dict) else None
+        actions = [
+            {"id": action, "label": FLIPPER_LABELS[action], "enabled": open_flag}
+            for action in FLIPPER_ACTIONS
+        ]
+        return {
+            "open": open_flag,
+            "present": bool(view["present"]),
+            "enabled": bool(view["enabled"]),
+            "connected": bool(view["connected"]),
+            "mock": bool(view["mock"]),
+            "transport": view["transport"],
+            "label": view["label"],
+            "battery": view["battery"],
+            "events": view["events"],
+            "last_event": view["last_event"],
+            "tag": view["tag"],
+            "line": view["line"],
+            "event_line": view["event_line"],
+            "events_list": list(view["events_list"]),
+            "actions": actions,
+            "buttons": buttons,
+            "message": self._flipper_message_text(now),
+            "flipper_action": last,
+            "last_action": last,
+            "close_button": list(buttons["close"]) if "close" in buttons else None,
+        }
+
+    def _draw_flipper_overlay(self, draw: Any, shared: dict, now: float) -> None:
+        """Draw the Flipper Zero controls over the tools page."""
+        width, height = self.width, self.height
+        bottom = self._badusb_bottom()
+        accent = FLIPPER_ACCENT
+        dim = (168, 160, 146)
+        view = flipper_snapshot(shared)
+        try:
+            draw.rectangle((0, 0, width - 1, bottom - 1), fill=(8, 12, 22))
+            draw.rectangle((0, 0, width - 1, bottom - 1), outline=(110, 80, 40))
+        except Exception:
+            logger.debug("flipper overlay backdrop failed", exc_info=True)
+        font_title = self._page_font(10)
+        font = self._page_font(9)
+        font_small = self._page_font(8)
+        self._draw_text(draw, 5, 2, "FLIPPER", font_title, accent)
+        bits = [view["line"]]
+        if view["events"] is not None and view["last_event"]:
+            bits.append(f"{view['events']} ev · {view['last_event']}")
+        elif view["last_event"]:
+            bits.append(view["last_event"])
+        head = " · ".join(bit for bit in bits if bit)
+        self._draw_text(draw, 60, 3, self._fit_text(draw, head, font, max(20, width - 64)), font, (232, 226, 214))
+        message = self._flipper_message_text(now)
+        if message:
+            self._draw_text(draw, 5, 15, self._fit_text(draw, message, font_small, max(10, width - 10)), font_small, (255, 224, 140))
+        button_top = max(34, bottom - 21)
+        rows_top = 26
+        rows_bottom = max(rows_top + 8, button_top - 4)
+        events = list(view["events_list"])
+        if not events and view["last_event"]:
+            events = [view["last_event"]]
+        y = rows_top
+        line_h = 11
+        if not events:
+            self._draw_text(draw, 8, rows_top + 2, "no flipper events yet", font, dim)
+            self._draw_text(draw, 8, rows_top + 14, "tap a button to send an action", font_small, dim)
+        else:
+            visible = max(1, (rows_bottom - rows_top) // line_h)
+            for index, text in enumerate(events[-visible:]):
+                row_y = y + index * line_h
+                if row_y + line_h > rows_bottom:
+                    break
+                newest = index == len(events[-visible:]) - 1
+                self._draw_text(
+                    draw, 8, row_y,
+                    self._fit_text(draw, "· " + text, font_small if not newest else font, max(10, width - 16)),
+                    font_small if not newest else font,
+                    (255, 255, 255) if newest else dim,
+                )
+        labels = [(action, FLIPPER_LABELS[action]) for action in FLIPPER_ACTIONS] + [("close", "X")]
+        buttons: dict[str, tuple[int, int, int, int]] = {}
+        gap = 2
+        left = 4
+        bw = max(12, (width - 8 - gap * (len(labels) - 1)) // len(labels))
+        by = bottom - 21
+        bh = 18
+        for index, (key, label) in enumerate(labels):
+            x0 = left + index * (bw + gap)
+            rect = (x0, by, x0 + bw, by + bh)
+            buttons[key] = rect
+            is_close = key == "close"
+            fill = (60, 30, 24) if is_close else FLIPPER_BUTTON_FILL
+            outline = (190, 90, 70) if is_close else FLIPPER_BUTTON_EDGE
+            try:
+                draw.rectangle(rect, fill=fill, outline=outline)
+            except Exception:
+                logger.debug("flipper button draw failed", exc_info=True)
+            tw = self._text_width(draw, label, font_small)
+            self._draw_text(draw, x0 + max(1, (bw - tw) // 2), by + 3, label, font_small, (240, 230, 214))
+        with self._lock:
+            self._flipper_buttons = buttons
+
     @staticmethod
     def _pet_hook(shared: Any) -> Callable[[str], Any] | None:
         """Find the pet_actions callable published in shared_state, if any."""
@@ -2375,6 +2902,12 @@ class LokiUI:
 
     def render(self, now: float | None = None, force: bool = False) -> bool:
         """Compose and push one frame.  Returns True when a frame was drawn."""
+        if Image is None:
+            self.last_error = (
+                "Pillow (PIL) is not installed for %s - run .venv/bin/python3 main.py"
+                % sys.executable
+            )
+            return False
         now = time.monotonic() if now is None else float(now)
         with self._lock:
             if not force and (now - self._last_render) < (1.0 / self.fps):
@@ -2622,11 +3155,18 @@ class LokiUI:
                 self._draw_badusb_overlay(draw, shared, now)
             except Exception:
                 logger.exception("BadUSB overlay draw failed")
+        elif page == "tools" and self._flipper_open:
+            try:
+                self._draw_flipper_overlay(draw, shared, now)
+            except Exception:
+                logger.exception("Flipper overlay draw failed")
         else:
             with self._lock:
                 if self._badusb_buttons or self._badusb_rows:
                     self._badusb_buttons = {}
                     self._badusb_rows = []
+                if self._flipper_buttons:
+                    self._flipper_buttons = {}
         if show_status and status:
             self._draw_status_bar(draw, self._status_display_text(status, counts))
         self._draw_page_indicator(draw, page)
@@ -3088,6 +3628,9 @@ class LokiUI:
                 f"{dragon.get('stage')} L{dragon.get('level', 1)} {mood}",
                 (200, 215, 240),
             ))
+        flipper = flipper_snapshot(shared)
+        flipper_text = f"{flipper['line']} · {flipper['event_line']}".strip(" ·")
+        tiles.append(("FLIPPER", flipper_text, TAG_COLORS.get(flipper["tag"], (200, 220, 240))))
         pet = self._format_pet(shared.get("pet"))
         if pet:
             tiles.append(("PET", pet, (220, 210, 255)))
@@ -4007,6 +4550,10 @@ class LokiUI:
                 "control_action": dict(self.last_control_action) if isinstance(self.last_control_action, dict) else None,
                 "tiles": [dict(tile) for tile in self._tiles],
                 "badusb": self._badusb_overlay_state(shared, time.monotonic()),
+                "flipper": self._flipper_overlay_state(shared, time.monotonic()),
+                "last_flipper_action": dict(self.last_flipper_action)
+                if isinstance(self.last_flipper_action, dict)
+                else None,
                 "pet_action": dict(self.last_pet_action) if isinstance(self.last_pet_action, dict) else None,
                 "start_page": self.start_page_name,
                 "touch_swipe": self.touch_swipe,
@@ -4036,6 +4583,8 @@ class LokiUI:
 __all__ = [
     "BLACK",
     "DEFAULT_PAGES",
+    "FLIPPER_ACTIONS",
+    "FLIPPER_LABELS",
     "PAGE_NAMES",
     "SCENE_BUTTONS",
     "LokiUI",
@@ -4046,6 +4595,7 @@ __all__ = [
     "capture_counts",
     "classify_engine",
     "count_text",
+    "flipper_snapshot",
     "fonts",
     "host_ip_text",
     "local_ips",

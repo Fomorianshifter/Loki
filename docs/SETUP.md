@@ -2,8 +2,9 @@
 
 This is the in-depth install guide for Loki: the dragon companion for a
 Raspberry Pi with a 3.5" ILI9486 480×320 TFT display that also runs a
-Pwnagotchi-style Wi-Fi capture stack, a BadUSB Ducky Script runner and an AI
-"brain" you can watch on the screen and in the web dashboard.
+Pwnagotchi-style Wi-Fi capture stack, a BadUSB Ducky Script runner, a Flipper
+Zero companion and an AI "brain" you can watch on the screen and in the web
+dashboard.
 
 Everything optional is installed by one command from the repo root:
 
@@ -18,6 +19,42 @@ gracefully everywhere else (no apt, no systemd, Windows/Mac preview).
 > **White TFT after install?** Run ``sudo bash scripts/loki-recover.sh`` and
 > then ``LOKI_SAFE_MODE=1 sudo systemctl restart loki``. See
 > [White screen after install](#11-white-screen-after-install).
+
+> **Game first.** A fresh clone is Loki the game (themes, dragon, companions)
+> plus the passive Krawl honeypot — no capture tools. `./loki-setup --game-only`
+> installs just what the game screen needs (`dirs`, `venv`, `config`, `service`,
+> `verify` — no base-apt, engine, BadUSB or Krawl downloads; its unit comments
+> out boot-time engine provisioning). `./loki-setup tools` adds the capture
+> engines later (`engines` + `verify`), and `./loki-setup krawl` the optional
+> Krawl honeypot deploy. `./loki-setup --list` prints the nine steps and the
+> `tools` command.
+>
+> **Liability.** The tools are installed by you, on your own machine. Use them
+> only on networks and devices you own or have written permission to test. The
+> author is not responsible for anything that happens after install. See
+> [LICENSE](../LICENSE), [NOTICE.md](../NOTICE.md), [docs/LEGAL.md](LEGAL.md),
+> [docs/CASELAW.md](CASELAW.md) and [docs/KRAWL.md](KRAWL.md).
+
+---
+
+## Contents
+
+1. [Before you start](#1-before-you-start)
+2. [Quick start on the Pi](#2-quick-start-on-the-pi)
+3. [What the command does — the nine steps](#3-what-the-command-does--the-nine-steps)
+4. [Flags and environment variables](#4-flags-and-environment-variables)
+5. [The capture engines (16)](#5-the-capture-engines-16)
+6. [config.toml: validated, atomic copy](#6-configtoml-validated-atomic-copy)
+7. [BadUSB: gadget mode + payloads](#7-badusb-gadget-mode--payloads)
+8. [Krawl honeypot (optional)](#8-krawl-honeypot-optional)
+9. [After install: service, updates, logs](#9-after-install-service-updates-logs)
+10. [Verify the install](#10-verify-the-install)
+11. [White screen after install](#11-white-screen-after-install)
+12. [Without hardware (Windows / Mac / Linux preview)](#12-without-hardware-windows--mac--linux-preview)
+13. [Doing it by hand](#13-doing-it-by-hand-what-loki-setup-automates)
+14. [Where things live](#14-where-things-live)
+15. [FAQ](#15-faq)
+16. [Flipper Zero companion](#16-flipper-zero-companion)
 
 ---
 
@@ -53,6 +90,11 @@ cd /opt/loki
 
 No `chmod` needed if you run it as ``bash loki-setup``; the file is committed
 executable, so ``./loki-setup`` works after a git clone.
+
+Game-only first? `./loki-setup --game-only`, then `./loki-setup tools` when you
+want the capture engines, `./loki-setup krawl` for the Krawl deployment, and
+`./loki-setup badusb` for the BadUSB gadget. See the note at the top of this
+guide.
 
 Cloned somewhere else (``~/Loki``, ``/srv/loki`` …)? Run ``./loki-setup`` from
 that checkout anyway — the service unit is rewritten to your path, and
@@ -98,6 +140,11 @@ or skipped (``--skip dirs``).
 | 8 | ``service`` | Renders ``loki.service`` with this checkout's path (substitutes ``/opt/loki``), installs it to ``/etc/systemd/system/loki.service``, `systemctl daemon-reload``, ``enable``, ``restart``, and links ``loki-setup`` into ``/usr/local/bin`` | yes |
 | 9 | ``verify`` | Runs ``tools/engine_ids.py --check``, ``tools/preflight.py`` and ``tools/selfcheck.py -q`` and reports what failed | no |
 
+Two shortcuts sit on top of the nine steps: `./loki-setup --game-only` runs
+only `dirs`, `venv`, `config`, `service` and `verify` (the game screen, with no
+capture tools), and `./loki-setup tools` runs `engines` then `verify` (install
+the capture engines on demand later).
+
 Step 5 can take a while on a fresh Pi (apt update, Kismet's own apt repo on
 Debian 13, wifite2 + airgeddon clones, the Rapid7 Metasploit installer which
 is ~390 MiB on arm64, and source-build fallbacks if apt had no candidate).
@@ -115,6 +162,7 @@ pulled engine addition is installed/verified on the next restart even without
 | Flag | Meaning |
 |---|---|
 | ``--list`` | Print the steps and exit |
+| ``--game-only`` | Game screen first: run only ``dirs``, ``venv``, ``config``, ``service`` and ``verify`` (no base-apt, engines, BadUSB or Krawl; the unit skips boot-time engine provisioning). Cannot be combined with ``--with-krawl`` / ``--all`` |
 | ``--dry-run``, `-n` | Print every command and file write; execute nothing, write nothing |
 | ``--skip STEP[,STEP]`` | Leave steps out (repeatable) |
 | ``--all`` | Include optional steps (Krawl) |
@@ -133,7 +181,7 @@ pulled engine addition is installed/verified on the next restart even without
 | ``--bin-dir DIR`` | Where the ``loki-setup`` link goes (default ``/usr/local/bin``) |
 | ``--repo DIR`` | Loki checkout to set up (default: the checkout holding ``tools/loki_setup.py``) |
 | ``--version`` / ``--help`` | Version / full help (includes the white-TFT recovery line) |
-| ``STEP …`` | Positional step ids to run only those steps (``./loki-setup config engines``) |
+| ``STEP …`` | Positional step ids to run only those steps (``./loki-setup config engines``), or the command ``tools`` (``engines`` + ``verify``, install the capture engines on demand) |
 
 ### Environment
 
@@ -148,17 +196,25 @@ pulled engine addition is installed/verified on the next restart even without
 | ``LOKI_SETUP_PYTHON`` / ``LOKI_PYTHON`` | Interpreter used to create the venv / to run the launcher |
 | ``LOKI_MSF_TIMEOUT``, ``LOKI_MSF_INSTALL=0`` | Passed straight to the engine installers (Metasploit budget / kill switch) |
 
-## 5. The capture engines (15)
+## 5. The capture engines (16)
 
-The engine roster is `ENGINES` in ``plugins/capture_engines.py`` (15 engines: 8
-daemons, 3 periodic, 4 helpers); its generated mirror ``tools/engine_ids.txt``
+The engine roster is `ENGINES` in ``plugins/capture_engines.py`` (16 engines: 8
+daemons, 4 periodic, 4 helpers); its generated mirror ``tools/engine_ids.txt``
 is what the installers, ``preflight.py`` and the web fix catalog read. ``python3 tools/engine_ids.py --list`` prints the
 authoritative list and ``python3 tools/engine_ids.py --check`` proves the
 manifest still agrees with the plugin.
 
+**hcxdumptool is removed** from the roster — it is not installed and not
+supervised any more; the 16 engines in the table are the full set. **The
+mimikatz clone under ``/opt/loki/mimikatz`` now launches automatically on
+boot**: the supervisor discovers the gentilkiwi/mimikatz clone in the checkout
+(or any directory under ``/opt/loki``), runs its ``x64/mimikatz.exe`` through
+``wine64``/``wine`` when present and shows it as the ``mimikatz clone`` row in
+the tools list — no manual launch step.
+
 | Engine | Binary | Mode | Where it comes from |
 |---|---|---|---|
-| ``bettercap`` | `bettercap` | daemon | apt, else ``go install`` / GitHub release zip |
+| ``bettercap`` | `bettercap` | daemon | apt, else ``go install`` / GitHub release zip; loads caplets from the bundled ``caplets/`` folder (CAPSPATH; guide ``caplets/LOKI.md``) |
 | ``kismet`` | `kismet` | daemon | apt, else Kismet's own apt repo on Debian 13, else source build |
 | ``wifite2`` | ``wifite`` + ``wifite2`` | daemon | apt ``wifite`` (the wifite2 line on Debian 13), else ``kimocoder/wifite2`` git clone in ``/opt`` with a launcher wrapper in ``/usr/local/bin/wifite2``, else pip |
 | ``airgeddon`` | ``airgeddon`` / ``airgeddon.sh`` | daemon | git clone in ``/opt`` linked to ``/usr/local/bin`` |
@@ -173,6 +229,7 @@ manifest still agrees with the plugin.
 | ``onlinehashcrack`` | — (built-in helper) | helper | cloud-optional: set your e-mail in ``config.toml`` |
 | ``webgpsmap`` | — (built-in helper) | helper | local map helper |
 | ``wigle`` | — (built-in helper) | helper | cloud-optional: set your Wigle key in ``config.toml`` |
+| ``h4x_tools`` | ``h4x-tools`` / ``h4xtools.py`` | periodic | git clone of vil/H4X-Tools in ``/opt/loki/h4x-tools`` (or the checkout's ``h4x-tools/``) + ``.venv`` and ``requirements.txt``; the installer clones it and writes the ``h4x-tools`` wrapper — see [docs/H4X_TOOLS.md](H4X_TOOLS.md) |
 
 Until a binary exists its slot runs a Python stand-in, so Loki (and the AI
 brain reward) still works — a missing tool never blocks boot. Engines whose
@@ -279,7 +336,8 @@ otherwise a native Python 3.13 virtualenv and the ``loki-krawl.service`` unit,
 on port 5000 next to Loki, and writes the dashboard secret into your
 ``config.toml``. Overrides: ``KRAWL_METHOD``, ``KRAWL_INSTALL_DIR``,
 ``KRAWL_DASHBOARD_PASSWORD``. Without Krawl the KRAWL page shows its offline
-status and the rest of Loki works normally.
+status and the rest of Loki works normally. Full guide:
+[docs/KRAWL.md](KRAWL.md).
 
 ## 9. After install: service, updates, logs
 
@@ -314,6 +372,7 @@ python3 tools/preflight.py              # one line per engine + radio checks (wr
 python3 tools/selfcheck.py              # read-only: engines, UI knobs, simulated AI-brain reward tick
 python3 tools/selfcheck.py -q           # one summary line
 python3 tools/selfcheck.py --json       # full JSON report
+python3 tools/check_flipper.py          # Flipper Zero stack: FAP, build script, plugin, mock, tile, UI, web, brain, replay, docs
 ```
 
 ``preflight.py`` exit code stays 0 even with engines missing (``--strict``
@@ -321,6 +380,10 @@ turns missing/unconfigured engines into exit 1). ``selfcheck.py`` exits 1 on a
 hard problem: broken config.toml, ``rotate_seconds != 0``, missing/unwritable
 handshakes dir, or plugins that cannot be imported. ``verify`` (step 9 of
 `loki-setup``) runs all three.
+
+For the Flipper Zero stack run ``python3 tools/check_flipper.py`` (exit 0 when
+every area passes, 1 when a check fails, 2 on a usage error; flags ``--json``,
+``-q``, ``--only AREA``, ``--list-checks``, ``--root PATH``).
 
 On the device: the scene page (theme + dragon) is the boot screen; the bottom
 strip shows ``◀ 1/4 scene ▶`` and arrows/swipes move between **scene → brain →
@@ -432,3 +495,141 @@ in the repo you just cloned (``./loki-setup``, launcher for
 
 **How do I see the screen without touching the Pi?** The dashboard mirrors the
 device pages (Scene / Brain / Tools / Krawl) at ``http://<pi-ip>:8082/``.
+
+## 16. Flipper Zero companion
+
+Loki can drive a **Flipper Zero** through the **Loki Companion FAP** on the
+Flipper and the **Flipper bridge plugin** (`plugins/flipper.py`, on by default
+— `loki-setup` has no extra step for it). The full guide is
+[`docs/FLIPPER.md`](FLIPPER.md); the asset list is
+[`docs/flipper-inventory.md`](flipper-inventory.md) and the line protocol is
+[`flipper/loki_companion/PROTOCOL.md`](../flipper/loki_companion/PROTOCOL.md).
+
+### 16.1 Build and install the Flipper app (once)
+
+```bash
+python3 -m pip install --user ufbt
+ufbt update --channel=release    # SDK for official firmware (the app targets 1.5.1 / API 88.2)
+bash tools/build_fap.sh          # ufbt build in flipper/loki_companion/ -> dist/loki_companion.fap
+bash tools/build_fap.sh --check  # host syntax check + protocol self-test (no SDK needed)
+```
+
+Copy `loki_companion.fap` to `apps/Tools/` on the Flipper's SD card (qFlipper:
+File manager → SD Card → apps/Tools, or copy it by hand — any folder under
+`apps/` works, e.g. `apps/Loki/`), **restart the Flipper** (Back / power-cycle)
+and open **Apps → Tools → Loki Companion** (the launcher category comes from
+`fap_category="Tools"` in the FAP manifest). `ufbt launch` from
+`flipper/loki_companion/` also builds, uploads and starts the app on a connected
+Flipper. The app targets firmware 1.5.1 (API 88.2): run `ufbt update
+--channel=release` (or your firmware's channel) before building.
+
+1. Plug a USB-C **data** cable from the Flipper into a USB port on the Pi. The
+   app exposes a USB CDC serial port at 115200 8N1 (`/dev/ttyACM0` on the Pi,
+   `COM*` on Windows; `ls /dev/ttyACM*`).
+2. Give your user serial access (once): `sudo usermod -aG dialout "$USER"`,
+   then log out/in (or reboot).
+3. Optional wireless: `pip install bleak`, then set `transport = "ble"` and
+   `ble_address = "AA:BB:CC:DD:EE:FF"` under `[plugins.flipper]`.
+
+### 16.2 Configure and verify
+
+`[plugins.flipper]` is enabled by default; add the table to `config.toml` only
+to change a key:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `true` | load the bridge plugin (`false` → tile says "disabled in config") |
+| `port` | `"auto"` | serial port; `"auto"` scans `/dev/ttyACM*`, `/dev/ttyUSB*`, `COM*` |
+| `baud` | `115200` | serial baud rate (the FAP speaks 115200 8N1) |
+| `transport` | `"auto"` | `auto` / `usb` / `ble` / `mock` (`auto` = serial first, then BLE if `ble_address` is set) |
+| `poll_interval` | `0.25` | seconds between serial reads |
+| `reconnect_seconds` | `5.0` | first retry delay; doubles up to 8× (max 300 s) |
+| `event_limit` | `64` | newest events kept in `shared_state["flipper_events"]` |
+| `mock` | `false` | use the in-process mock Flipper (no hardware) |
+| `ble_address` | `""` | optional BLE UART address (needs `bleak`) |
+| `max_queue` | `64` | bound on `flipper_queue` (commands queued while offline) |
+
+```bash
+sudo systemctl restart loki.service
+curl -s http://127.0.0.1:8082/api/flipper | python3 -m json.tool | head -30
+curl -s -X POST -H 'Content-Type: application/json' -d '{"action": "scan"}' \
+     http://127.0.0.1:8082/api/flipper/action
+python3 tools/check_flipper.py            # static contract check of the whole stack
+python3 tools/flipper_mock.py --demo      # protocol conversation without hardware
+```
+
+On the **tools** page tap the **FLIPPER** tile to open its overlay (SCAN,
+SUBGHZ, NFC, IR, RFID, FEED, PLAY, SYNC, X); the dashboard **Tools** pane has
+the same Flipper card. Every button also exists on the web API:
+`GET /api/flipper` (snapshot, events, queue, actions) and
+`POST /api/flipper/action` (`{"action": "scan"}` or form `action=scan`; more
+ids: `status`, `ping`).
+
+### 16.3 Brain keys the Flipper adds
+
+Under `[plugins.ai_brain]` (all optional; defaults shown):
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| `reward_flipper_event` | `2.0` | paid once per new Flipper event id (persisted `seen_flipper`) |
+| `reward_flipper_new_type` | `0.5` | paid once per Flipper event type seen for the first time |
+| `reward_curiosity` | `0.02` | × new event kinds × curiosity level (level starts 1.0) |
+| `curiosity_decay` | `0.9` | curiosity level is multiplied by this every scored tick |
+| `penalty_idle_with_targets` | `0.05` | extra idle penalty while an AP, client or Flipper event is pending |
+| `flipper_seen_limit` | `512` | remembered Flipper event ids (dedupe survives restarts) |
+| `mask_idle_when_targets` | `true` | remove `idle` from the policy while targets are pending |
+| `mask_cooldown_when_degraded` | `true` | remove `cooldown` while engines are degraded / erroring |
+
+The reward breakdown gains the terms `flipper` and `curiosity`, the observation
+gains `flipper_connected`, `flipper_battery`, `flipper_events`,
+`delta_flipper_events`, `flipper_new_types`, `flipper_event_rate`,
+`targets_present`, `engine_health` and `curiosity`, and the state file moves to
+v4 (`seen_flipper`, `seen_kinds`, `curiosity_level`).
+
+Other new `[plugins.ai_brain]` keys in the same release:
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| `reward_mimikatz_cred` | `1.5` | per new mimikatz/pypykatz credential (once ever, `seen_mimikatz`; `mimikatz_seen_limit` = 512) |
+| `reward_krawl_hit` | `0.2` | per new Krawl honeypot hit |
+| `reward_krawl_cred` | `0.5` | per new Krawl captured credential |
+| `reward_tools_ready` | `0.75` | once when the running engine count reaches `tools_ready_threshold` (3) |
+| `adaptive_lr` | `true` | anneal the learning rate every update (`lr_decay` = 0.999, floor `lr_min_scale` = 0.25) |
+| `reward_norm` | `true` | train on reward / max(`reward_norm_floor` = 0.05, EMA × `reward_norm_alpha` = 0.01) |
+| `entropy_decay` | `0.9999` | entropy-bonus scale fades per update, floor `entropy_min` = 0.002 |
+
+The reward breakdown's `terms` include `mimikatz`, `krawl` and `tools_ready`
+(alongside `flipper` and `curiosity`); the state exposes `lr_scale`. These
+faster-learning keys change only the A2C update — the published reward and
+breakdown stay the same.
+
+### 16.4 Experience replay and best-brain checkpoints
+
+`plugins/experience_replay.py` (all optional keys under
+`[plugins.companion_brain]`):
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| `replay_enabled` | `true` | record transitions, sample batches, checkpoint |
+| `replay_path` | `~/.local/share/loki/experience_replay.jsonl` | bounded JSONL transition log |
+| `replay_capacity` | `500` | records kept (oldest evicted first) |
+| `replay_batch_size` (alias `replay_batch`) | `4` | transitions per offline mini-batch |
+| `replay_interval` | `30.0` | seconds between batches (0 = record only) |
+| `replay_idle_seconds` | `0.0` | > 0: only replay while idle that long |
+| `replay_alpha` | `1.0` | sampling weight = priority ** alpha |
+| `replay_rare_boost` | `3.0` | boost for `cracks` / `flipper` / high-reward rows |
+| `replay_reward_weight` | `1.0` | reward contribution to priority |
+| `replay_rare_reward_threshold` | `1.0` | reward ≥ this counts as rare |
+| `rollout_window` | `20` | ticks in the rolling-reward window |
+| `restore_drop_pct` | `0.35` | restore best when the rolling reward drops this far (> 1 = percent) |
+| `checkpoint_path` | `<state>.best.json` | best-brain checkpoint file |
+| `checkpoint_prev_path` | `<state>.best.prev.json` | rotated previous best (the only copy is never overwritten) |
+
+Code defaults are shown; the shipped `config.example.toml` sets
+`replay_capacity = 5000`, `replay_batch = 16`, `rollout_window = 50` and
+`restore_drop_pct = 0.35`.
+
+See [docs/FLIPPER.md](FLIPPER.md#7-how-flipper-events-train-the-brain) for the
+full walkthrough and troubleshooting (port busy, permission denied, FAP not
+listed, protocol/firmware mismatch, no events, mock mode).
+

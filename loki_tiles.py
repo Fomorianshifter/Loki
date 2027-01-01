@@ -13,6 +13,12 @@ tile says so instead of disappearing):
     loki_animation    dragon stage, level, mood, XP
     badusb            safety switch (SAFE/ARMED), backend HID/sim, running
                       payload, queue depth, library size (tap opens the browser)
+    flipper           connection/battery/event count/last event; RUN when the
+                      Flipper is connected, FB for mock/standby, OPT when
+                      disabled (tap opens the SCAN/SUBGHZ/NFC/IR/RFID/FEED/
+                      PLAY/SYNC controls)
+    h4x-tools         H4X-Tools clone / build / tool count, deps, last action
+                      result (shared_state["h4x_tools"])
     <any other>       first lines of shared_state[name] (every loaded plugin)
 
 The tools page calls `render_tiles(...)` and keeps the returned list as
@@ -31,7 +37,8 @@ Shared-state keys read (all optional; nothing here raises on odd input):
     shared["memtemp"]           {cpu_temp, cpu_temp_f, scale, cpu_load, ram, ram_pct}
     shared["system"]            {cpu_temp, cpu_load, ram, ram_pct, ip, ips, hostname}
     shared["capture_engines"], ["ai_brain"], ["krawl_honeypot"], ["themes"],
-    shared["loki_animation"], ["badusb"], ["pet"], shared["plugins"]
+    shared["loki_animation"], ["badusb"], ["flipper"], ["flipper_events"],
+    ["pet"], shared["plugins"]
 """
 
 from __future__ import annotations
@@ -71,6 +78,8 @@ ACCENTS = {
     "network": (150, 210, 255),
     "loki_animation": (255, 150, 200),
     "badusb": (255, 140, 90),
+    "flipper": (255, 170, 60),
+    "h4x-tools": (90, 230, 190),
 }
 
 # Same vocabulary as loki_ui._TAG_ALIASES; mirrored so this module can be
@@ -120,6 +129,8 @@ KNOWN_TILE_IDS = (
     "themes",
     "loki_animation",
     "badusb",
+    "flipper",
+    "h4x-tools",
 )
 
 # Plugin names that already own one of the tiles above (plus state-only keys
@@ -136,6 +147,9 @@ _COVERED_PLUGIN_NAMES = {
     "loki",
     "dragon",
     "badusb",
+    "flipper",
+    "h4x_tools",
+    "h4x-tools",
     "ui",
     "system",
     "logs",
@@ -625,6 +639,214 @@ def _tile_badusb(shared: dict) -> dict:
     return _tile("badusb", "BADUSB", tag, [f"SAFE · {backend_label}", line2], source="badusb")
 
 
+_FLIPPER_MOCK_WORDS = ("mock", "simulated", "simulation", "standby", "demo", "fake", "loopback")
+_FLIPPER_OFFLINE_WORDS = ("offline", "disconnected", "not connected", "absent", "down")
+_FLIPPER_TRANSPORT_LABELS = {
+    "usb": "USB",
+    "serial": "serial",
+    "uart": "serial",
+    "ble": "BLE",
+    "bluetooth": "BLE",
+    "wifi": "WiFi",
+    "mock": "mock",
+    "simulated": "mock",
+    "simulation": "mock",
+    "standby": "mock",
+    "loopback": "mock",
+    "fake": "mock",
+}
+
+
+def _flipper_event_text(entry: Any) -> str:
+    """One short line for a flipper event (plain string or dict)."""
+    if isinstance(entry, str):
+        return _oneline(entry)[:40]
+    if isinstance(entry, dict):
+        for key in ("text", "summary", "label", "title", "name", "action", "type", "kind", "event"):
+            value = entry.get(key)
+            if isinstance(value, str) and value.strip():
+                return _oneline(value)[:40]
+    return ""
+
+
+def _flipper_battery(state: dict) -> str:
+    raw = state.get("battery")
+    if isinstance(raw, dict):
+        raw = raw.get("level", raw.get("pct", raw.get("percent", raw.get("charge"))))
+    if raw is None:
+        raw = state.get("battery_pct", state.get("battery_level", state.get("batt")))
+    if isinstance(raw, bool) or raw is None:
+        return ""
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            return ""
+        try:
+            raw = float(text.rstrip("%"))
+        except ValueError:
+            return text[:12]
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return ""
+    if value < 0:
+        return ""
+    return f"{int(round(value))}%"
+
+
+def _tile_flipper(shared: dict) -> dict:
+    """Flipper Zero tile: RUN connected, FB mock/standby, OPT disabled."""
+    state = shared.get("flipper")
+    raw_events = shared.get("flipper_events")
+    event_list = (
+        [item for item in raw_events if item not in (None, "")]
+        if isinstance(raw_events, (list, tuple))
+        else []
+    )
+    if not isinstance(state, dict) or not state:
+        return _tile(
+            "flipper", "FLIPPER", "OPT",
+            ["not reporting", "tap for controls"],
+            source="flipper",
+        )
+    if state.get("enabled") is False:
+        return _tile(
+            "flipper", "FLIPPER", "OPT",
+            ["disabled in config", "enable [plugins.flipper]"],
+            source="flipper",
+        )
+    transport = ""
+    for key in ("transport", "connection", "link", "interface", "bus"):
+        value = state.get(key)
+        if isinstance(value, str) and value.strip():
+            transport = value.strip().lower()
+            break
+    if not transport:
+        port = state.get("port") or state.get("device")
+        if isinstance(port, str) and port.strip():
+            low = port.strip().lower()
+            transport = "usb" if ("tty" in low or low.startswith("com") or "usb" in low) else low[:12]
+    status = ""
+    for key in ("status", "state", "mode", "link_state"):
+        value = state.get(key)
+        if isinstance(value, str) and value.strip():
+            status = value.strip().lower()
+            break
+    mock = bool(state.get("mock") or state.get("simulated") or state.get("standby"))
+    mock = mock or any(word in transport for word in _FLIPPER_MOCK_WORDS)
+    mock = mock or any(word in status for word in _FLIPPER_MOCK_WORDS)
+    offline = any(word in status for word in _FLIPPER_OFFLINE_WORDS)
+    offline = offline or any(word in transport for word in _FLIPPER_OFFLINE_WORDS)
+    if state.get("connected") is not None:
+        connected = bool(state.get("connected"))
+    elif state.get("online") is not None:
+        connected = bool(state.get("online"))
+    else:
+        connected = bool(transport or status) and not offline and not mock
+    connected = connected and not mock and not offline
+    label = _FLIPPER_TRANSPORT_LABELS.get(transport, transport.upper()[:7] if transport else "")
+    battery = _flipper_battery(state)
+    events_value: int | None = None
+    events_field = state.get("events")
+    if isinstance(events_field, (list, tuple)):
+        events_value = len(events_field)
+    elif isinstance(events_field, (int, float)) and not isinstance(events_field, bool):
+        events_value = int(events_field)
+    for key in ("event_count", "events_count", "events_total"):
+        if events_value is None:
+            value = state.get(key)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                events_value = int(value)
+    if events_value is None and event_list:
+        events_value = len(event_list)
+    last = ""
+    for key in ("last_event", "latest_event", "last"):
+        last = _flipper_event_text(state.get(key))
+        if last:
+            break
+    if not last and event_list:
+        last = _flipper_event_text(event_list[-1])
+
+    if connected:
+        tag = "RUN"
+        link = f"{label} connected" if label else "connected"
+    else:
+        tag = "FB"
+        if mock or label == "mock":
+            link = "mock · standby"
+        elif label:
+            link = f"{label} standby"
+        else:
+            link = "standby"
+    line1 = f"{link} · {battery}" if battery else link
+    count_text = f"{events_value} ev" if events_value is not None else ""
+    if last:
+        line2 = f"{count_text} · {last}" if count_text else last
+    elif count_text:
+        line2 = f"{count_text} · idle"
+    else:
+        line2 = "tap for controls"
+    return _tile("flipper", "FLIPPER", tag, [line1, line2], source="flipper")
+def _tile_h4x_tools(shared: dict) -> dict:
+    """H4X-TOOLS tile: clone build + tool count, deps, last action result."""
+    state = shared.get("h4x_tools")
+    if not isinstance(state, dict) or not state:
+        return _tile(
+            "h4x-tools", "H4X-TOOLS", "OPT",
+            ["plugin not reporting", "OSINT kit · ip whois port"],
+            source="h4x_tools",
+        )
+    if state.get("enabled") is False:
+        return _tile(
+            "h4x-tools", "H4X-TOOLS", "OPT",
+            ["disabled in config", "enable [plugins.h4x_tools]"],
+            source="h4x_tools",
+        )
+    version = str(state.get("version") or "").strip()
+    try:
+        tools_n = int(state.get("tools") or 0)
+    except (TypeError, ValueError):
+        tools_n = 0
+    path = str(state.get("path") or "").replace("\\", "/").rstrip("/")
+    path_name = path.rsplit("/", 1)[-1] if path else ""
+    last_action = state.get("last_action") if isinstance(state.get("last_action"), dict) else None
+    action_line = ""
+    if last_action:
+        act = str(last_action.get("action") or "run")
+        msg = str(last_action.get("message") or "").strip()
+        action_line = f"last {act}: {msg}" if msg else f"last {act}"
+    if state.get("available"):
+        head = " · ".join(part for part in (
+            f"build {version}" if version else "",
+            f"{tools_n} tools" if tools_n else "clone",
+            path_name,
+        ) if part)
+        if state.get("deps") is False:
+            return _tile(
+                "h4x-tools", "H4X-TOOLS", "FB",
+                [head, "deps missing — pip install -r requirements.txt"],
+                source="h4x_tools",
+            )
+        result = action_line or str(state.get("last_result") or "").strip()
+        return _tile(
+            "h4x-tools", "H4X-TOOLS", "RUN",
+            [head, result or "ready · ip whois port wifi", "ip · whois · port · wifi · users"],
+            source="h4x_tools",
+        )
+    if state.get("found"):
+        return _tile(
+            "h4x-tools", "H4X-TOOLS", "FB",
+            [f"clone {path_name or 'found'} needs python3/.venv",
+             "fix: bash tools/install_capture_engines.sh"],
+            source="h4x_tools",
+        )
+    return _tile(
+        "h4x-tools", "H4X-TOOLS", "FB",
+        ["stand-in · no clone found", "git clone vil/H4X-Tools → /opt/loki/h4x-tools"],
+        source="h4x_tools",
+    )
+
+
 def _tile_extra(name: str, shared: dict) -> dict:
     """Tile for any other enabled plugin (pet_actions, metasploit_auto, ...)."""
     title = str(name).replace("_", " ").replace("-", " ").upper()[:18] or "PLUGIN"
@@ -684,8 +906,9 @@ def collect_tiles(shared: Any, renderer_names: Any = ()) -> list[dict]:
     """Build the tile specs (no coordinates yet) for every enabled plugin.
 
     Order is fixed: display-password, memtemp, network, capture_engines,
-    ai_brain, krawl_honeypot, themes, loki_animation, then one tile per extra
-    enabled plugin found in shared["plugins"] / registered renderer names.
+    ai_brain, krawl_honeypot, themes, loki_animation, badusb, flipper, then
+    one tile per extra enabled plugin found in shared["plugins"] / registered
+    renderer names.
     """
     data = shared if isinstance(shared, dict) else {}
     tiles = [
@@ -698,6 +921,8 @@ def collect_tiles(shared: Any, renderer_names: Any = ()) -> list[dict]:
         _tile_themes(data),
         _tile_dragon(data),
         _tile_badusb(data),
+        _tile_flipper(data),
+        _tile_h4x_tools(data),
     ]
     seen = {tile["id"] for tile in tiles}
     for raw in _plugin_names(data, renderer_names):

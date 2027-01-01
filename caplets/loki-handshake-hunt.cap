@@ -1,0 +1,7 @@
+# Handshake hunt: recon, probe, ticker; the caplets/ folder has massdeauth/hstshijack etc.
+set wifi.handshakes.file "handshakes/bettercap.pcap"
+events.stream off
+ticker on
+wifi.recon on
+net.probe on
+wifi.deauth on

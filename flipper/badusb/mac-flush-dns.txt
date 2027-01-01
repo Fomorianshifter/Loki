@@ -1,0 +1,12 @@
+REM TITLE: Flushes the DNS cache
+REM OS: macOS
+REM RISK: medium - changes settings
+REM REQUIRES: macOS Terminal, sudo password
+REM USAGE: arm + run on the target; type your password when prompted
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder

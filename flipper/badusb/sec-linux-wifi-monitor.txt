@@ -1,0 +1,12 @@
+REM TITLE: Puts wlan0 into monitor mode and shows the interface info (edit the interface if needed)
+REM OS: Linux
+REM RISK: medium - changes the system
+REM REQUIRES: Linux terminal, sudo password
+REM USAGE: arm + run on the target; type your password when prompted
+DELAY 500
+CTRL ALT t
+DELAY 1000
+STRINGLN sudo ip link set wlan0 down
+STRINGLN sudo iw dev wlan0 set type monitor
+STRINGLN sudo ip link set wlan0 up
+STRINGLN iw dev wlan0 info

@@ -1,0 +1,7 @@
+# Loki default bettercap session: WiFi recon + handshake capture.
+# Mirrors [plugins.capture_engines.engines.bettercap] eval; edit the path for manual runs.
+set wifi.handshakes.file "handshakes/bettercap.pcap"
+wifi.recon on
+net.probe on
+events.stream off
+ticker on

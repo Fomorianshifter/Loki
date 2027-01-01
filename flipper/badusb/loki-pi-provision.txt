@@ -1,0 +1,9 @@
+REM TITLE: Runs tools/provision_engines.sh to install missing capture engines
+REM OS: Loki Pi (Raspberry Pi OS)
+REM RISK: medium - installs or repairs engines
+REM REQUIRES: terminal on the Loki Pi, sudo password
+REM USAGE: run in a terminal on the Loki Pi
+DELAY 500
+CTRL ALT t
+DELAY 1000
+STRINGLN cd /opt/loki && sudo bash tools/provision_engines.sh

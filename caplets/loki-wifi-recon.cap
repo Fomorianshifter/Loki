@@ -1,0 +1,7 @@
+# Passive WiFi recon + network probing (no attacks).
+set wifi.handshakes.file "handshakes/bettercap.pcap"
+events.stream off
+ticker on
+wifi.recon on
+net.recon on
+net.probe on

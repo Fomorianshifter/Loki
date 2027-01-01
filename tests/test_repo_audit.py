@@ -290,6 +290,9 @@ class StateFileTests(unittest.TestCase):
             "dump.pcap.gz",
             "one_state.json",
             "seen_cracks.json",
+            "vault/loot.json",
+            "vault/creds/cafe.txt",
+            "state/vault/session.key",
         ]
         for rel in samples:
             with self.subTest(rel=rel):
@@ -314,6 +317,8 @@ class StateFileTests(unittest.TestCase):
             "tests/test_x.py",
             "screenshots/tools.png",
             "loki_scene_both.png",
+            "docs/vault.md",
+            "plugins/vault.py",
         ]
         with tempfile.TemporaryDirectory() as tmp:
             _base_tree(tmp)

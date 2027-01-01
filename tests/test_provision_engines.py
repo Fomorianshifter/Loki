@@ -1,6 +1,6 @@
 """Parity and behaviour tests for the capture-engine provisioning stack.
 
-plugins/capture_engines.py ENGINES is the source of truth (15 engines).
+plugins/capture_engines.py ENGINES is the source of truth (16 engines).
 tools/engine_ids.txt is generated from it and read by tools/preflight.py,
 tools/install_capture_engines.sh, tools/provision_engines.sh and (through the
 live plugin import) web_ui.py's fix catalog. Every consumer is compared
@@ -29,7 +29,7 @@ ENGINE_IDS_PY = TOOLS / "engine_ids.py"
 MANIFEST = TOOLS / "engine_ids.txt"
 INSTALL_SCRIPT = TOOLS / "install_capture_engines.sh"
 PROVISION_SCRIPT = TOOLS / "provision_engines.sh"
-EXPECTED_ENGINE_COUNT = 15
+EXPECTED_ENGINE_COUNT = 16
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -62,7 +62,7 @@ class EngineManifestParityTests(unittest.TestCase):
     def test_capture_engines_has_exactly_15_unique_engines(self):
         self.assertEqual(len(PLUGIN_ENGINES), EXPECTED_ENGINE_COUNT)
         self.assertEqual(len(set(PLUGIN_IDS)), EXPECTED_ENGINE_COUNT)
-        self.assertEqual(len(PLUGIN_IDS), 15)
+        self.assertEqual(len(PLUGIN_IDS), 16)
 
     def test_manifest_file_matches_capture_engines_table(self):
         rows = engine_ids.parse_manifest(MANIFEST.read_text(encoding="utf-8"))
@@ -80,7 +80,7 @@ class EngineManifestParityTests(unittest.TestCase):
             capture_output=True, text=True, timeout=60,
         )
         self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
-        self.assertIn("15 engines in sync", check.stdout)
+        self.assertIn("16 engines in sync", check.stdout)
         listing = subprocess.run(
             [sys.executable, str(ENGINE_IDS_PY), "--list"],
             capture_output=True, text=True, timeout=60,
@@ -91,7 +91,7 @@ class EngineManifestParityTests(unittest.TestCase):
             [sys.executable, str(ENGINE_IDS_PY), "--count"],
             capture_output=True, text=True, timeout=60,
         )
-        self.assertEqual(count.stdout.strip(), "15")
+        self.assertEqual(count.stdout.strip(), "16")
         tsv = subprocess.run(
             [sys.executable, str(ENGINE_IDS_PY), "--tsv"],
             capture_output=True, text=True, timeout=60,
@@ -165,11 +165,11 @@ class EngineManifestParityTests(unittest.TestCase):
         )
         self.assertEqual(report.returncode, 0, report.stderr)
         data = json.loads(report.stdout)
-        self.assertEqual(data["summary"]["engines"], 15)
+        self.assertEqual(data["summary"]["engines"], 16)
         self.assertEqual(data["engine_names"], PLUGIN_IDS)
         self.assertEqual(data["engine_ids"], PLUGIN_IDS)
         self.assertEqual(data["engine_drift"], [])
-        self.assertEqual(len(data["engines"]), 15)
+        self.assertEqual(len(data["engines"]), 16)
 
     def test_python_sources_compile(self):
         import py_compile
@@ -256,7 +256,7 @@ class ShellScriptParityTests(unittest.TestCase):
         self.assertEqual(provision.stdout.splitlines(), PLUGIN_IDS)
         self.assertEqual(preflight_ids.stdout.splitlines(), PLUGIN_IDS)
         self.assertEqual(web_ui._engine_ids(), PLUGIN_IDS)
-        self.assertEqual(len(PLUGIN_IDS), 15)
+        self.assertEqual(len(PLUGIN_IDS), 16)
 
     def test_scripts_carry_the_same_rapid7_guards(self):
         for script in (INSTALL_SCRIPT, PROVISION_SCRIPT):
@@ -546,6 +546,7 @@ CORE_UTILITIES = (
 ALL_ENGINE_BINS = (
     "bettercap", "kismet", "wifite", "airgeddon",
     "airodump-ng", "msfconsole", "mimikatz", "gpspipe", "hcxpcapngtool", "hashcat",
+    "h4x-tools",
 )
 ALL_EXTRA_BINS = ("gpsd", "iw", "aircrack-ng", "airmon-ng", "reaver", "pixiewps")
 
@@ -761,7 +762,7 @@ class ProvisioningHarnessTests(unittest.TestCase):
             if os.name == "nt":
                 # Windows Python's shutil.which (preflight) resolves PATHEXT.
                 _write_stub(self.stubbin, name + ".cmd", "@echo off\r\nexit /b 0\r\n")
-        # Hardware-only engine: present so preflight can report 15/15 ready.
+        # Hardware-only engine: present so preflight can report 16/16 ready.
         _write_stub(self.stubbin, "marauder", "#!/bin/sh\nexit 0\n")
         if os.name == "nt":
             _write_stub(self.stubbin, "marauder.cmd", "@echo off\r\nexit /b 0\r\n")
@@ -838,7 +839,7 @@ class ProvisioningHarnessTests(unittest.TestCase):
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
         report = self.install_report()
         self.assertEqual(report["engines"], PLUGIN_IDS)
-        self.assertEqual(len(report["engines"]), 15)
+        self.assertEqual(len(report["engines"]), 16)
         self.assertIn("bettercap", report["installed"])
         self.assertIn("msfconsole", report["installed"])
         self.assertIn("gpspipe", report["installed"])
@@ -881,7 +882,7 @@ class ProvisioningHarnessTests(unittest.TestCase):
             _write_stub(self.stubbin, "pypykatz.cmd", "@echo off\r\nexit /b 0\r\n")
         prov = self.run_provision("--no-git", "--no-pip", "--quiet")
         self.assertEqual(prov.returncode, 0, prov.stdout + prov.stderr)
-        self.assertIn("preflight: 15/15 engines ready", prov.stdout)
+        self.assertIn("preflight: 16/16 engines ready", prov.stdout)
         pre = self.preflight_report()
         by_name = {entry["name"]: entry for entry in pre["engines"]}
         self.assertEqual(by_name["mimikatz"]["status"], "ok")
@@ -935,11 +936,190 @@ class ProvisioningHarnessTests(unittest.TestCase):
         prov = self.run_provision("--no-git", "--no-pip", "--quiet", env_extra=env)
         self.assertEqual(prov.returncode, 0, prov.stdout + prov.stderr)
         self.assertTrue((self.bin_dir / "mimikatz").exists(), prov.stdout)
-        self.assertIn("preflight: 15/15 engines ready", prov.stdout)
+        self.assertIn("preflight: 16/16 engines ready", prov.stdout)
         pre = self.preflight_report()
         entry = {e["name"]: e for e in pre["engines"]}["mimikatz"]
         self.assertEqual(entry["status"], "ok")
         self.assertNotIn("mimikatz", pre["missing"])
+
+    def _git_clone_stub(self):
+        # git stub that really "clones" gentilkiwi/mimikatz (source only) into
+        # $LOKI_TEST_GIT_CLONE_DIR so the auto-clone + tool line can be checked
+        # without touching the checkout.
+        _write_stub(
+            self.stubbin, "git",
+            "#!/bin/sh\n"
+            "echo \"git $*\" >> \"$LOKI_TEST_LOG\"\n"
+            "case \"$*\" in\n"
+            "  *gentilkiwi/mimikatz*)\n"
+            "    mkdir -p \"$LOKI_TEST_GIT_CLONE_DIR/mimikatz\" 2>/dev/null || exit 1\n"
+            "    : > \"$LOKI_TEST_GIT_CLONE_DIR/mimikatz.sln\"\n"
+            "    : > \"$LOKI_TEST_GIT_CLONE_DIR/mimikatz/mimikatz.c\"\n"
+            "    ;;\n"
+            "esac\n"
+            "exit 0\n",
+        )
+
+    def test_mimikatz_clone_wrapper_body_and_tool_line_are_printed(self):
+        self.add_tools(names=[n for n in ALL_ENGINE_BINS if n != "mimikatz"])
+        clone = self._mimikatz_clone()
+        self._wine_stub()
+        env = {"LOKI_MIMIKATZ_CLONE": str(clone)}
+        res = self.run_install("--auto", env_extra=env)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        wrapper = self.bin_dir / "mimikatz"
+        body = wrapper.read_text(encoding="utf-8")
+        lines = body.splitlines()
+        self.assertEqual(lines[0], "#!/bin/sh")
+        self.assertTrue(lines[1].startswith('exec "'), body)
+        self.assertIn("wine64", lines[1])
+        self.assertIn("x64/mimikatz.exe", lines[1])
+        self.assertTrue(lines[1].endswith('"$@"'), body)
+        twin = self.bin_dir / "mimikatz-clone"
+        self.assertTrue(twin.exists())
+        self.assertEqual(twin.read_text(encoding="utf-8"), body)
+        # the tool line names the clone, the exe, wine and where the wrapper went
+        self.assertIn(
+            "  [mimikatz] mimikatz clone " + str(clone) + " · x64/mimikatz.exe · wine -> ",
+            res.stdout,
+        )
+        self.assertIn("[ok]       mimikatz ->", res.stdout)
+
+    def test_provision_prints_the_mimikatz_tool_line_and_writes_the_wrapper(self):
+        self.add_tools(names=[n for n in ALL_ENGINE_BINS if n != "mimikatz"])
+        clone = self._mimikatz_clone()
+        self._wine_stub()
+        env = {"LOKI_MIMIKATZ_CLONE": str(clone)}
+        prov = self.run_provision("--no-git", "--no-pip", env_extra=env)
+        self.assertEqual(prov.returncode, 0, prov.stdout + prov.stderr)
+        self.assertIn(
+            "[loki provision] mimikatz: mimikatz clone " + str(clone)
+            + " · x64/mimikatz.exe · wine -> ",
+            prov.stdout,
+        )
+        body = (self.bin_dir / "mimikatz").read_text(encoding="utf-8")
+        self.assertIn('exec "', body)
+        self.assertIn("x64/mimikatz.exe", body)
+
+    def test_install_clones_mimikatz_into_the_target_then_wraps_it(self):
+        self.add_tools(names=[n for n in ALL_ENGINE_BINS if n != "mimikatz"])
+        self._git_clone_stub()
+        root = self.root / "loki"
+        target = root / "mimikatz"
+        env = {
+            "LOKI_MIMIKATZ_CLONE": str(root),
+            "LOKI_MIMIKATZ_TARGET": str(target),
+            "LOKI_TEST_GIT_CLONE_DIR": str(target),
+        }
+        res = self.run_install(env_extra=env)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertTrue((target / "mimikatz.sln").exists())
+        self.assertTrue(
+            any(line.startswith("git clone") and "gentilkiwi/mimikatz" in line
+                and str(target) in line for line in self.log_lines()),
+            self.log_lines(),
+        )
+        # source only so far: no wrapper, tool line says what is missing
+        shown = str(root) + "/mimikatz"  # discovered as <clone root>/mimikatz
+        self.assertFalse((self.bin_dir / "mimikatz").exists())
+        self.assertIn("mimikatz clone " + shown + " · source only", res.stdout)
+        self.assertIn("add x64/mimikatz.exe", res.stdout)
+        # drop the release exe + wine: the next run writes the wrapper + tool line
+        (target / "x64").mkdir(parents=True, exist_ok=True)
+        (target / "x64" / "mimikatz.exe").write_bytes(b"MZ")
+        self._wine_stub()
+        again = self.run_install(env_extra=env)
+        self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+        self.assertTrue((self.bin_dir / "mimikatz").exists(), again.stdout)
+        self.assertIn("mimikatz clone " + shown + " · x64/mimikatz.exe · wine -> ",
+                      again.stdout)
+        self.assertIn("mimikatz", self.install_report()["installed"])
+        # --auto (boot self-heal) reuses the wrapper but never re-clones
+        auto = self.run_install("--auto", env_extra=env)
+        self.assertEqual(auto.returncode, 0, auto.stdout + auto.stderr)
+        self.assertIn("mimikatz", self.install_report()["installed"])
+
+    def test_provision_clones_mimikatz_into_the_target_and_prints_the_tool_line(self):
+        self.add_tools(names=[n for n in ALL_ENGINE_BINS if n != "mimikatz"])
+        self._git_clone_stub()
+        root = self.root / "loki"
+        target = root / "mimikatz"
+        env = {
+            "LOKI_MIMIKATZ_CLONE": str(root),
+            "LOKI_MIMIKATZ_TARGET": str(target),
+            "LOKI_TEST_GIT_CLONE_DIR": str(target),
+        }
+        prov = self.run_provision("--no-pip", env_extra=env)
+        self.assertEqual(prov.returncode, 0, prov.stdout + prov.stderr)
+        self.assertTrue((target / "mimikatz.sln").exists())
+        self.assertTrue(
+            any("gentilkiwi/mimikatz" in line for line in self.log_lines()), self.log_lines()
+        )
+        shown = str(root) + "/mimikatz"  # discovered as <clone root>/mimikatz
+        self.assertIn("mimikatz clone " + shown + " · source only", prov.stdout)
+        self.assertFalse((self.bin_dir / "mimikatz").exists())
+        (target / "x64").mkdir(parents=True, exist_ok=True)
+        (target / "x64" / "mimikatz.exe").write_bytes(b"MZ")
+        self._wine_stub()
+        again = self.run_provision("--force", "--no-git", "--no-pip", env_extra=env)
+        self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+        self.assertTrue((self.bin_dir / "mimikatz").exists(), again.stdout)
+        self.assertIn("mimikatz clone " + shown + " · x64/mimikatz.exe · wine -> ",
+                      again.stdout)
+        self.assertIn("preflight: 16/16 engines ready", again.stdout)
+
+    def _git_clone_exclude_stub(self):
+        # git stub: clones gentilkiwi/mimikatz (source only) and answers the
+        # rev-parse probes mimikatz_git_exclude makes for the checkout top.
+        _write_stub(
+            self.stubbin, "git",
+            "#!/bin/sh\n"
+            "echo \"git $*\" >> \"$LOKI_TEST_LOG\"\n"
+            "case \"$*\" in\n"
+            "  *gentilkiwi/mimikatz*)\n"
+            "    mkdir -p \"$LOKI_TEST_GIT_CLONE_DIR/mimikatz\" 2>/dev/null || exit 1\n"
+            "    : > \"$LOKI_TEST_GIT_CLONE_DIR/mimikatz.sln\"\n"
+            "    : > \"$LOKI_TEST_GIT_CLONE_DIR/mimikatz/mimikatz.c\"\n"
+            "    ;;\n"
+            "  *--show-toplevel*) echo \"$LOKI_TEST_GIT_TOP\" ;;\n"
+            "  *--absolute-git-dir*) echo \"$LOKI_TEST_GIT_TOP/.git\" ;;\n"
+            "esac\n"
+            "exit 0\n",
+        )
+
+    def _git_exclude_env(self, name):
+        top = self.root / name
+        (top / ".git" / "info").mkdir(parents=True)
+        exclude = top / ".git" / "info" / "exclude"
+        exclude.write_text("# local excludes\n", encoding="utf-8")
+        posix_top = subprocess.run(
+            [BASH, "-c", 'cd "$1" && pwd', "x", str(top)],
+            capture_output=True, text=True, timeout=30,
+        ).stdout.strip()
+        self.assertTrue(posix_top, "bash could not resolve the temp checkout path")
+        target = top / "mimikatz"
+        env = {
+            "LOKI_MIMIKATZ_CLONE": str(top),
+            "LOKI_MIMIKATZ_TARGET": str(target),
+            "LOKI_TEST_GIT_CLONE_DIR": str(target),
+            "LOKI_TEST_GIT_TOP": posix_top,
+        }
+        return env, exclude
+
+    def test_auto_cloned_mimikatz_is_registered_in_the_checkouts_git_exclude(self):
+        self.add_tools(names=[n for n in ALL_ENGINE_BINS if n != "mimikatz"])
+        self._git_clone_exclude_stub()
+        env, exclude = self._git_exclude_env("loki")
+        res = self.run_install(env_extra=env)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        lines = exclude.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(lines.count("/mimikatz/"), 1, lines)
+        self.assertIn("# local excludes", lines)  # existing excludes are kept
+        # provision registers its own auto-clone the same way
+        env2, exclude2 = self._git_exclude_env("lokip")
+        prov = self.run_provision("--no-pip", env_extra=env2)
+        self.assertEqual(prov.returncode, 0, prov.stdout + prov.stderr)
+        self.assertIn("/mimikatz/", exclude2.read_text(encoding="utf-8").splitlines())
 
     def test_mimikatz_clone_without_wine_or_exe_stays_a_fallback(self):
         self.add_tools(names=[n for n in ALL_ENGINE_BINS if n != "mimikatz"])
@@ -1020,7 +1200,7 @@ class ProvisioningHarnessTests(unittest.TestCase):
             any("metasploit-framework" in line.split() for line in apt_installs), apt_installs
         )
         report = self.preflight_report()
-        self.assertEqual(report["summary"]["engines"], 15)
+        self.assertEqual(report["summary"]["engines"], 16)
         by_name = {entry["name"]: entry for entry in report["engines"]}
         self.assertEqual(set(by_name), set(PLUGIN_IDS))
         self.assertEqual(by_name["metasploit"]["status"], "missing")
@@ -1035,7 +1215,7 @@ class ProvisioningHarnessTests(unittest.TestCase):
         report = self.preflight_report()
         by_name = {entry["name"]: entry for entry in report["engines"]}
         self.assertEqual(by_name["metasploit"]["status"], "ok")
-        self.assertEqual(report["summary"]["ok"], 15)
+        self.assertEqual(report["summary"]["ok"], 16)
         self.assertEqual(sum(1 for line in self.log_lines() if line.startswith("curl ")), 1)
         forced = self.run_provision("--force", "--no-git", "--no-pip", "--quiet")
         self.assertEqual(forced.returncode, 0, forced.stdout + forced.stderr)
@@ -1059,13 +1239,13 @@ class ProvisioningHarnessTests(unittest.TestCase):
         report = self.preflight_report()
         by_name = {entry["name"]: entry for entry in report["engines"]}
         self.assertEqual(by_name["metasploit"]["status"], "ok")
-        self.assertEqual(report["summary"]["ok"], 15)
+        self.assertEqual(report["summary"]["ok"], 16)
 
     def test_provision_stamp_records_manifest_ids_and_rerun_is_noop(self):
         self.add_tools()
         res = self.run_provision("--no-git", "--no-pip", "--quiet")
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertTrue(res.stdout.strip().startswith("preflight: 15/15 engines ready"), res.stdout)
+        self.assertTrue(res.stdout.strip().startswith("preflight: 16/16 engines ready"), res.stdout)
         stamp = (self.state_dir / "provision.stamp").read_text(encoding="utf-8")
         self.assertIn("engines: " + " ".join(PLUGIN_IDS), stamp)
         before = len(self.log_lines())

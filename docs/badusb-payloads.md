@@ -14,6 +14,8 @@ python3 tools/badusb_catalog.py --write    # rebuild this file
 python3 tools/badusb_catalog.py --check    # exit 1 if this file or a payload is out of date
 ```
 
+**Flipper Zero copy:** `python3 tools/flipper_badusb.py --write` converts every payload to `flipper/badusb/<name>.txt` (Flipper BadUSB dialect) and packs `flipper/loki_badusb.zip` with a `badusb/` folder for the SD card; `--check` verifies it. See `docs/FLIPPER.md` section 3.4.
+
 ## Payload header
 
 Every payload starts with the same five REM lines and nothing else before the DuckyScript:

@@ -400,7 +400,7 @@ class EngineProbeTests(unittest.TestCase):
                 procs=fake_procs("bettercap"),
             )
             rows = by_name(report)
-            self.assertEqual(len(rows), 15)
+            self.assertEqual(len(rows), 16)
 
             bettercap = rows["bettercap"]
             self.assertTrue(bettercap["on_path"])
@@ -1005,20 +1005,20 @@ class RewardTests(unittest.TestCase):
                 hardware_present=lambda port: True,
             )
             summary = report["engines_summary"]
-            self.assertEqual(summary["counted_running"], 15)
-            self.assertEqual(summary["daemon_up"], 11)  # every binary-backed engine
+            self.assertEqual(summary["counted_running"], 16)
+            self.assertEqual(summary["daemon_up"], 12)  # every binary-backed engine
             reward = report["reward"]
             self.assertEqual(reward["scenario"]["new_engines"], 0)
             terms = terms_by_name(report)
             self.assertEqual(terms.get("engine_up", 0.0), 0.0)
             self.assertAlmostEqual(reward["tick_total"], reward["total"])
             if reward["breakdown_source"] == "builtin" and reward["breakdown_matches"]:
-                self.assertAlmostEqual(terms["running_drip"], selfcheck.W_RUNNING_DRIP * 15)
+                self.assertAlmostEqual(terms["running_drip"], selfcheck.W_RUNNING_DRIP * 16)
                 self.assertAlmostEqual(
-                    reward["scenario"]["steady_total"], selfcheck.W_RUNNING_DRIP * 15
+                    reward["scenario"]["steady_total"], selfcheck.W_RUNNING_DRIP * 16
                 )
                 self.assertAlmostEqual(
-                    reward["total"], selfcheck.W_NEW_CRACK + selfcheck.W_RUNNING_DRIP * 15
+                    reward["total"], selfcheck.W_NEW_CRACK + selfcheck.W_RUNNING_DRIP * 16
                 )
 
     def test_zero_running_is_diagnosable_from_terms_and_hint(self):
@@ -1406,6 +1406,308 @@ class OutputTests(unittest.TestCase):
             self.assertEqual(list((run_dir / "handshakes").iterdir()), [])
             self.assertEqual(list(private_tmp.iterdir()), [])
             self.assertEqual(report["hard_failures"], [])
+
+
+
+class FlipperTermTests(unittest.TestCase):
+    """selfcheck explains the Flipper, curiosity, mimikatz, krawl and tools terms."""
+
+    def test_plugin_term_details_explain_flipper_curiosity_and_idle_targets(self):
+        cur = {
+            "new_flipper_ids": ["ev-1", "ev-2"],
+            "new_flipper_types": ["subghz"],
+            "new_event_kinds": ["subghz", "ap"],
+            "curiosity_level": 0.81,
+            "targets_present": True,
+        }
+        why = selfcheck.plugin_term_details({}, cur, "idle", ("idle", "cooldown"))
+        self.assertIn("+2 x 2 new Flipper event id(s)", why["flipper"])
+        self.assertIn("+0.5 x 1 new type(s)", why["flipper"])
+        self.assertIn("+0.02 x 2 new Flipper/AP event kind(s)", why["curiosity"])
+        self.assertIn("0.81 decay level", why["curiosity"])
+        self.assertIn("-0.05 idle with targets present", why["passive"])
+        # Without targets the idle penalty stays the plain passive one.
+        quiet = selfcheck.plugin_term_details(
+            {}, {"targets_present": False, "curiosity_level": 1.0},
+            "idle", ("idle", "cooldown"),
+        )
+        self.assertNotIn("idle with targets present", quiet["passive"])
+        self.assertIn("-0.15 for passive action 'idle'", quiet["passive"])
+        # Zeros still read as explanations, never as the generic fallback.
+        zero = selfcheck.plugin_term_details({}, {}, "scan", ("idle", "cooldown"))
+        self.assertIn("no new Flipper event this tick", zero["flipper"])
+        self.assertIn("+2 each id", zero["flipper"])
+        self.assertIn("no new Flipper/AP event kind this tick", zero["curiosity"])
+        self.assertIn("1.00", zero["curiosity"])
+        for name in ("flipper", "curiosity", "passive", "mimikatz", "krawl", "tools_ready"):
+            self.assertTrue(zero[name])
+            self.assertNotEqual(zero[name], "from the brain's own breakdown")
+        # Weights follow the brain instance (config-driven reward_* values).
+        custom = selfcheck.plugin_term_details(
+            {}, cur, "idle", ("idle",), weights={
+                "reward_flipper_event": 9.0,
+                "reward_flipper_new_type": 2.0,
+                "reward_curiosity": 0.5,
+                "penalty_idle_with_targets": 0.4,
+            },
+        )
+        self.assertIn("+9 x 2 new Flipper event id(s)", custom["flipper"])
+        self.assertIn("+2 x 1 new type(s)", custom["flipper"])
+        self.assertIn("+0.5 x 2 new Flipper/AP event kind(s)", custom["curiosity"])
+        self.assertIn("-0.4 idle with targets present", custom["passive"])
+
+    def test_metric_dicts_without_lists_fall_back_to_counts(self):
+        why = selfcheck.plugin_term_details(
+            {},
+            {"delta_flipper_events": 3, "flipper_new_types": 2,
+             "new_event_kinds": 1, "curiosity": 0.5,
+             "delta_mimikatz_creds": 2},
+            "scan", ("idle",),
+        )
+        self.assertIn("+2 x 3 new Flipper event id(s)", why["flipper"])
+        self.assertIn("+0.5 x 2 new type(s)", why["flipper"])
+        self.assertIn("+0.02 x 1 new Flipper/AP event kind(s)", why["curiosity"])
+        self.assertIn("0.50 decay level", why["curiosity"])
+        self.assertIn("+1.5 x 2 new mimikatz credential(s)", why["mimikatz"])
+
+    def test_plugin_term_details_explain_mimikatz_krawl_and_tools_ready(self):
+        prev = {"tools_ready": False}
+        cur = {
+            "new_mimikatz_ids": ["CORP\\admin|hunter2", "loki|secret"],
+            "delta_krawl_hits": 2,
+            "delta_krawl_creds": 1,
+            "tools_ready": True,
+        }
+        why = selfcheck.plugin_term_details(prev, cur, "scan", ("idle",))
+        self.assertIn("+1.5 x 2 new mimikatz credential(s)", why["mimikatz"])
+        self.assertIn("+0.2 x 2 Krawl hit(s)", why["krawl"])
+        self.assertIn("+0.5 x 1 Krawl credential(s)", why["krawl"])
+        self.assertIn("+0.75 engines newly reached 3+ running", why["tools_ready"])
+        zero = selfcheck.plugin_term_details({}, {}, "scan", ("idle",))
+        self.assertIn("no new mimikatz credential this tick (+1.5 each)", zero["mimikatz"])
+        self.assertIn("+0.2 x 0 Krawl hit(s)", zero["krawl"])
+        self.assertIn("+0.5 x 0 Krawl credential(s)", zero["krawl"])
+        self.assertIn("engines below 3 running (0)", zero["tools_ready"])
+        ready = selfcheck.plugin_term_details(
+            {"tools_ready": True}, {"tools_ready": True}, "scan", ("idle",)
+        )
+        self.assertIn("engines already at/above 3 running before this tick", ready["tools_ready"])
+        custom = selfcheck.plugin_term_details(
+            prev, cur, "scan", ("idle",), weights={
+                "reward_mimikatz_cred": 3.0, "reward_krawl_hit": 1.0,
+                "reward_krawl_cred": 2.0, "reward_tools_ready": 1.5,
+                "tools_ready_threshold": 5,
+            },
+        )
+        self.assertIn("+3 x 2 new mimikatz credential(s)", custom["mimikatz"])
+        self.assertIn("+1 x 2 Krawl hit(s)", custom["krawl"])
+        self.assertIn("+2 x 1 Krawl credential(s)", custom["krawl"])
+        self.assertIn("+1.5 engines newly reached 5+ running", custom["tools_ready"])
+
+    def test_simulated_reward_tick_renders_new_terms_with_whys(self):
+        with tempfile.TemporaryDirectory() as td:
+            cfg, _ = make_tree(td)
+            report = run_collect(cfg)
+            reward = report["reward"]
+            self.assertEqual(reward["breakdown_source"], "plugin")
+            terms = terms_by_name(report)
+            for name in ("flipper", "curiosity", "mimikatz", "krawl", "tools_ready"):
+                self.assertIn(name, terms)
+                self.assertEqual(terms[name], 0.0, name)
+            details = {term["name"]: term["detail"] for term in reward["terms"]}
+            self.assertIn("no new Flipper event this tick", details["flipper"])
+            self.assertIn("no new Flipper/AP event kind this tick", details["curiosity"])
+            self.assertIn("no new mimikatz credential this tick", details["mimikatz"])
+            self.assertIn("Krawl hit(s)", details["krawl"])
+            self.assertIn("engines already at/above 3 running", details["tools_ready"])
+            for term in reward["terms"]:
+                self.assertTrue(term["detail"])
+                self.assertNotEqual(term["detail"], "from the brain's own breakdown", term["name"])
+            # The text report has one line per term, including the new ones.
+            text = selfcheck.format_report(report)
+            self.assertRegex(text, r"(?m)^\s+flipper\s+\+0\.000\s+no new Flipper event this tick")
+            self.assertRegex(text, r"(?m)^\s+curiosity\s+\+0\.000\s+no new Flipper/AP event kind this tick")
+            self.assertRegex(text, r"(?m)^\s+mimikatz\s+\+0\.000\s+no new mimikatz credential this tick")
+            self.assertRegex(text, r"(?m)^\s+krawl\s+\+0\.000\s+\+0\.2 x 0 Krawl hit")
+            self.assertRegex(text, r"(?m)^\s+tools_ready\s+\+0\.000\s+engines already at/above 3 running")
+            self.assertAlmostEqual(reward["residual"], 0.0)
+            self.assertTrue(reward["breakdown_matches"])
+
+    def test_simulated_tick_crossing_the_threshold_pays_tools_ready(self):
+        import plugins.ai_brain as ai_brain_module
+
+        with tempfile.TemporaryDirectory() as td:
+            cfg, _ = make_tree(td)
+            # running 2 -> 3: +3.0 new crack + 0.5 engine_up + 0.15 drip
+            # + 0.75 tools_ready (newly reaching the 3-running threshold).
+            reward = selfcheck.simulate_reward_tick(
+                ai_brain_module, None, 2, [], new_engines=1, action="scan",
+                state_dir=td,
+            )
+            self.assertTrue(reward["available"], reward)
+            terms = {t["name"]: t["value"] for t in reward["terms"]}
+            self.assertAlmostEqual(terms["cracks"], 3.0)
+            self.assertAlmostEqual(terms["tools_ready"], 0.75)
+            self.assertAlmostEqual(terms["engines_up"], 0.5)
+            self.assertAlmostEqual(terms["engines_running"], 0.15)
+            self.assertAlmostEqual(reward["total"], 4.40, places=6)
+            self.assertAlmostEqual(reward["residual"], 0.0)
+            self.assertTrue(reward["breakdown_matches"])
+            details = {t["name"]: t["detail"] for t in reward["terms"]}
+            self.assertIn("engines newly reached 3+ running", details["tools_ready"])
+            # Already ready before the tick (4 -> 5): no tools_ready bonus.
+            steady = selfcheck.simulate_reward_tick(
+                ai_brain_module, None, 4, [], new_engines=1, action="scan",
+                state_dir=str(Path(td) / "second"),
+            )
+            steady_terms = {t["name"]: t["value"] for t in steady["terms"]}
+            self.assertEqual(steady_terms["tools_ready"], 0.0)
+            self.assertAlmostEqual(steady["total"], 3.75, places=6)
+
+    def test_real_brain_flipper_metrics_drive_the_term_details(self):
+        with tempfile.TemporaryDirectory() as td:
+            from plugins.ai_brain import A2CBrainPlugin
+
+            plugin = A2CBrainPlugin({
+                "enabled": True, "learning": False, "decision_interval": 0,
+                "state_path": str(Path(td) / "a2c_state.json"),
+                "metasploit_auto": {"enabled": False},
+                "companion_brain": {"enabled": False},
+            })
+            plugin.on_start(None)
+            _, m_prev = plugin._build_observation({
+                "capture_engines": {"summary": {"running": 1, "error": 0, "failed": 0,
+                                                "total": 10}, "cracks": []},
+                "krawl_honeypot": {"hits": 2, "creds": 1},
+            })
+            plugin._last_metrics = m_prev  # as on_tick does between two ticks
+            _, m_cur = plugin._build_observation({
+                "capture_engines": {
+                    "summary": {"running": 4, "error": 0, "failed": 0, "total": 10},
+                    "cracks": [{"ssid": "CORP\\admin", "passwd": "hunter2",
+                                "key": "CORP\\admin|hunter2",
+                                "potfile_source": "mimikatz"}],
+                },
+                "flipper": {"connected": True, "battery": 73},
+                "flipper_events": [{"id": "x1", "type": "subghz"}],
+                "krawl_honeypot": {"hits": 5, "creds": 2},
+            })
+            terms = plugin._reward_terms(m_prev, m_cur, "scan")
+            self.assertAlmostEqual(terms["flipper"], 2.5)
+            self.assertAlmostEqual(terms["curiosity"], 0.02)
+            self.assertAlmostEqual(terms["mimikatz"], 1.5)
+            self.assertAlmostEqual(terms["krawl"], 0.2 * 3 + 0.5 * 1)
+            self.assertAlmostEqual(terms["tools_ready"], 0.75)
+            why = selfcheck.plugin_term_details(
+                m_prev, m_cur, "scan", ("idle", "cooldown"),
+                weights=selfcheck._brain_weights(plugin),
+            )
+            self.assertIn("+2 x 1 new Flipper event id(s)", why["flipper"])
+            self.assertIn("+0.5 x 1 new type(s)", why["flipper"])
+            self.assertIn("+0.02 x 1 new Flipper/AP event kind(s)", why["curiosity"])
+            self.assertIn("+1.5 x 1 new mimikatz credential(s)", why["mimikatz"])
+            self.assertIn("+0.2 x 3 Krawl hit(s)", why["krawl"])
+            self.assertIn("+0.5 x 1 Krawl credential(s)", why["krawl"])
+            self.assertIn("+0.75 engines newly reached 3+ running", why["tools_ready"])
+            _, m_ap = plugin._build_observation({"bettercap": {
+                "ap_count": 4, "client_count": 2, "error_count": 0,
+                "last_http_status": 200,
+            }})
+            ap_why = selfcheck.plugin_term_details(
+                m_prev, m_ap, "scan", ("idle", "cooldown"),
+                weights=selfcheck._brain_weights(plugin),
+            )
+            self.assertNotIn("no new Flipper/AP event kind this tick", ap_why["curiosity"])
+            self.assertIn("2 new Flipper/AP event kind(s)", ap_why["curiosity"])
+
+    def test_flipper_config_table_and_weight_overrides_reach_selfcheck(self):
+        with tempfile.TemporaryDirectory() as td:
+            cfg, _ = make_tree(td, extra=(
+                "[plugins.flipper]\n"
+                "enabled = true\n"
+                'port = "auto"\n'
+                "baud = 115200\n"
+                'transport = "auto"\n'
+                "poll_interval = 0.25\n"
+                "reconnect_seconds = 5.0\n"
+                "event_limit = 64\n"
+                "mock = false\n"
+            ))
+            text = cfg.read_text(encoding="utf-8")
+            text = text.replace(
+                "[plugins.ai_brain]\n",
+                "[plugins.ai_brain]\n"
+                "reward_flipper_event = 5.0\n"
+                "reward_mimikatz_cred = 4.0\n"
+                "penalty_idle_with_targets = 0.3\n"
+                "mask_idle_when_targets = true\n"
+                "mask_cooldown_when_degraded = true\n"
+                "flipper_seen_limit = 512\n"
+                "adaptive_lr = true\n",
+            )
+            cfg.write_text(text, encoding="utf-8")
+            report = run_collect(cfg)
+            self.assertEqual(report["hard_failures"], [])
+            reward = report["reward"]
+            self.assertEqual(reward["breakdown_source"], "plugin")
+            details = {term["name"]: term["detail"] for term in reward["terms"]}
+            self.assertIn("+5 each id", details["flipper"])
+            self.assertNotIn("from the brain's own breakdown", details["flipper"])
+            self.assertIn("+4 each", details["mimikatz"])
+            self.assertIn("+0.02 x decay level", details["curiosity"])
+            # An idle simulated tick with targets present names the extra penalty.
+            cur = {"targets_present": True, "curiosity_level": 1.0}
+            weights = {"penalty_idle_with_targets": 0.3}
+            why = selfcheck.plugin_term_details({}, cur, "idle", ("idle",), weights=weights)
+            self.assertIn("-0.3 idle with targets present", why["passive"])
+
+    def test_selfcheck_weight_defaults_match_the_brain(self):
+        for key, default in A2CBrainPlugin.DEFAULT_REWARD_WEIGHTS.items():
+            self.assertIn(key, selfcheck._PLUGIN_WEIGHT_DEFAULTS, key)
+            self.assertAlmostEqual(
+                float(selfcheck._PLUGIN_WEIGHT_DEFAULTS[key]), float(default), msg=key
+            )
+        weights = selfcheck._brain_weights(None)
+        self.assertAlmostEqual(weights["reward_flipper_event"], 2.0)
+        self.assertAlmostEqual(weights["reward_flipper_new_type"], 0.5)
+        self.assertAlmostEqual(weights["reward_curiosity"], 0.02)
+        self.assertAlmostEqual(weights["penalty_idle_with_targets"], 0.05)
+        self.assertAlmostEqual(weights["reward_mimikatz_cred"], 1.5)
+        self.assertAlmostEqual(weights["reward_krawl_hit"], 0.2)
+        self.assertAlmostEqual(weights["reward_krawl_cred"], 0.5)
+        self.assertAlmostEqual(weights["reward_tools_ready"], 0.75)
+        self.assertAlmostEqual(weights["tools_ready_threshold"], 3.0)
+        self.assertAlmostEqual(A2CBrainPlugin.DEFAULT_CURIOSITY_DECAY, 0.9)
+        self.assertEqual(A2CBrainPlugin.DEFAULT_FLIPPER_SEEN_LIMIT, 512)
+        self.assertEqual(A2CBrainPlugin.DEFAULT_MIMIKATZ_SEEN_LIMIT, 512)
+        self.assertEqual(A2CBrainPlugin.DEFAULT_TOOLS_READY_THRESHOLD, 3)
+
+    def test_selfcheck_accepts_the_flipper_and_fast_learning_config_tables(self):
+        with tempfile.TemporaryDirectory() as td:
+            cfg, _ = make_tree(td, extra=(
+                "[plugins.flipper]\n"
+                "enabled = true\n"
+                'port = "auto"\n'
+                "baud = 115200\n"
+                'transport = "auto"\n'
+                "poll_interval = 0.25\n"
+                "reconnect_seconds = 5.0\n"
+                "event_limit = 64\n"
+                "mock = false\n"
+            ))
+            text = cfg.read_text(encoding="utf-8").replace(
+                "[plugins.ai_brain]\n",
+                "[plugins.ai_brain]\n"
+                "adaptive_lr = true\nlr_decay = 0.999\nlr_min_scale = 0.25\n"
+                "reward_norm = true\nreward_norm_alpha = 0.01\nreward_norm_floor = 0.05\n"
+                "entropy_decay = 0.9999\nentropy_min = 0.002\n"
+                "tools_ready_threshold = 3\nmimikatz_seen_limit = 512\n",
+            )
+            cfg.write_text(text, encoding="utf-8")
+            report = run_collect(cfg)
+            self.assertEqual(report["hard_failures"], [])
+            self.assertEqual(report["exit_code"], 0)
+            self.assertTrue(report["reward"]["breakdown_matches"])
 
 
 if __name__ == "__main__":

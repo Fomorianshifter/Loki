@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import os
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -48,6 +49,18 @@ class MarauderCliTests(unittest.TestCase):
     def test_no_serial_port_exits_two_so_the_supervisor_falls_back(self):
         with mock.patch.object(marauder_cli, "list_serial_ports", return_value=[]):
             self.assertEqual(marauder_cli.main(["--port", "", "--command", "scanall"]), 2)
+
+    @unittest.skipUnless(os.name == "nt", "Windows COM-port fallback")
+    def test_list_prefers_esp32_vids_then_falls_back_to_every_com_port(self):
+        class _P:
+            def __init__(self, device, vid=None):
+                self.device = device
+                self.vid = vid
+
+        with mock.patch("serial.tools.list_ports.comports", return_value=[_P("COM3", 0x057E), _P("COM10", 0x303A)]):
+            self.assertEqual(marauder_cli.list_serial_ports(), ["COM10"])
+        with mock.patch("serial.tools.list_ports.comports", return_value=[_P("COM3", 0x057E)]):
+            self.assertEqual(marauder_cli.list_serial_ports(), ["COM3"])
 
     def test_port_sort_orders_com10_after_com3(self):
         self.assertEqual(

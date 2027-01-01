@@ -36,6 +36,7 @@ ENGINE_BINARIES = (
     "gpspipe",
     "hcxpcapngtool",
     "hashcat",
+    "h4x-tools",
 )
 EXTRA_BINARIES = ("gpsd", "iw", "aircrack-ng", "airmon-ng", "reaver", "pixiewps")
 ALL_BINARIES = ENGINE_BINARIES + EXTRA_BINARIES
@@ -55,6 +56,7 @@ ENGINE_NAMES = (
     "onlinehashcrack",
     "webgpsmap",
     "wigle",
+    "h4x_tools",
 )
 
 
@@ -177,7 +179,7 @@ class PreflightCliPresentTests(_TempDir):
         self.assertEqual(set(by_name), set(ENGINE_NAMES))
         for name in ENGINE_NAMES:
             self.assertEqual(by_name[name]["status"], "ok", f"{name}: {by_name[name]}")
-        self.assertEqual(data["summary"]["ok"], 15)
+        self.assertEqual(data["summary"]["ok"], 16)
         self.assertEqual(data["summary"]["missing"], 0)
         self.assertEqual(data["summary"]["unconfigured"], 0)
         self.assertEqual(data["summary"]["firmware"], 0)
@@ -210,7 +212,7 @@ class PreflightCliPresentTests(_TempDir):
         for name in ENGINE_NAMES:
             matches = [line for line in lines if line.split() and line.split()[0] == name]
             self.assertEqual(len(matches), 1, f"{name} should have exactly one table row")
-        self.assertTrue(any(line.startswith("preflight: 15/15 engines ready") for line in lines))
+        self.assertTrue(any(line.startswith("preflight: 16/16 engines ready") for line in lines))
         self.assertIn(f"report: {self.report}", res.stdout)
 
     def test_quiet_prints_only_the_summary_line(self):
@@ -220,7 +222,7 @@ class PreflightCliPresentTests(_TempDir):
         self.assertEqual(res.returncode, 0, res.stderr)
         lines = [line for line in res.stdout.splitlines() if line.strip()]
         self.assertEqual(len(lines), 1, res.stdout)
-        self.assertTrue(lines[0].startswith("preflight: 15/15 engines ready"))
+        self.assertTrue(lines[0].startswith("preflight: 16/16 engines ready"))
         self.assertNotIn("ENGINE", res.stdout)
 
 
@@ -238,7 +240,7 @@ class PreflightCliPartialTests(_TempDir):
         by_name = {entry["name"]: entry for entry in data["engines"]}
         for name in ("bettercap", "kismet", "hashcat", "gps", "onlinehashcrack", "webgpsmap", "wigle"):
             self.assertEqual(by_name[name]["status"], "ok", name)
-        for name in ("wifite2", "airgeddon", "airodump", "metasploit", "mimikatz", "hcxtools"):
+        for name in ("wifite2", "airgeddon", "airodump", "metasploit", "mimikatz", "hcxtools", "h4x_tools"):
             self.assertEqual(by_name[name]["status"], "missing", name)
             self.assertTrue(by_name[name]["fallback"], name)
             self.assertEqual(by_name[name]["detail"], by_name[name]["fallback"])
@@ -247,12 +249,12 @@ class PreflightCliPartialTests(_TempDir):
         self.assertEqual(by_name["wpa_sec"]["status"], "unconfigured")
         self.assertIn("api_key", by_name["wpa_sec"]["fallback"])
         self.assertEqual(data["summary"]["ok"], 7)
-        self.assertEqual(data["summary"]["missing"], 6)
+        self.assertEqual(data["summary"]["missing"], 7)
         self.assertEqual(data["summary"]["unconfigured"], 1)
         self.assertEqual(data["summary"]["firmware"], 1)
-        self.assertEqual(data["summary"]["engines"], 15)
+        self.assertEqual(data["summary"]["engines"], 16)
         self.assertFalse(data["ok"])
-        self.assertEqual(data["missing"], ["wifite2", "airgeddon", "airodump", "metasploit", "mimikatz", "hcxtools"])
+        self.assertEqual(data["missing"], ["wifite2", "airgeddon", "airodump", "metasploit", "mimikatz", "hcxtools", "h4x_tools"])
         self.assertEqual(data["unconfigured"], ["wpa_sec"])
         self.assertIsNone(data["tools"]["mimikatz"])
         self.assertIn("mimikatz", data["tools_missing"])
@@ -270,7 +272,7 @@ class PreflightCliPartialTests(_TempDir):
         self.assertEqual(res.returncode, 0, res.stderr)
         data = json.loads(res.stdout)
         by_name = {entry["name"]: entry for entry in data["engines"]}
-        for name in ("bettercap", "kismet", "wifite2", "airgeddon", "airodump", "metasploit", "mimikatz", "gps", "hcxtools", "hashcat"):
+        for name in ("bettercap", "kismet", "wifite2", "airgeddon", "airodump", "metasploit", "mimikatz", "gps", "hcxtools", "hashcat", "h4x_tools"):
             self.assertEqual(by_name[name]["status"], "missing", name)
             self.assertEqual(by_name[name]["path"], "")
             self.assertTrue(by_name[name]["fallback"], name)
@@ -280,7 +282,7 @@ class PreflightCliPartialTests(_TempDir):
         self.assertEqual(by_name["webgpsmap"]["status"], "ok")
         self.assertEqual(by_name["wigle"]["status"], "ok")
         self.assertEqual(data["summary"]["ok"], 2)
-        self.assertEqual(data["summary"]["missing"], 10)
+        self.assertEqual(data["summary"]["missing"], 11)
         self.assertEqual(data["summary"]["unconfigured"], 2)
         self.assertEqual(data["summary"]["firmware"], 1)
         self.assertFalse(data["ok"])
@@ -630,6 +632,7 @@ class ProvisionScriptTests(_TempDir):
             '  case "$last" in\n'
             '    *wifite2) printf "#!/bin/sh\\nexit 0\\n" > "$last/wifite.py" ;;\n'
             '    *airgeddon) printf "#!/bin/sh\\nexit 0\\n" > "$last/airgeddon.sh" ;;\n'
+            '    *h4x-tools) mkdir -p "$last/tools"; printf "print(1)\\n" > "$last/h4xtools.py"; printf "# base\\n" > "$last/tools/base.py" ;;\n'
             '  esac\n'
             '  chmod +x "$last"/Wifite.py "$last"/airgeddon.sh 2>/dev/null || true\n'
             'fi\n'
@@ -756,9 +759,9 @@ class ProvisionScriptTests(_TempDir):
         # preflight ran at the end of provisioning and wrote the JSON report.
         self.assertTrue(self.report.is_file())
         report = json.loads(self.report.read_text(encoding="utf-8"))
-        self.assertEqual(report["summary"]["engines"], 15)
+        self.assertEqual(report["summary"]["engines"], 16)
         self.assertEqual(report["summary"]["missing"], 0)
-        self.assertEqual(report["summary"]["ok"], 15)
+        self.assertEqual(report["summary"]["ok"], 16)
         self.assertTrue((self.state / "provision.stamp").is_file())
 
         # Second boot: stamp matches and every required tool is on PATH -> no

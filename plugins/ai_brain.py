@@ -4,7 +4,9 @@ A tiny linear actor-critic model with hand-crafted observations so it runs on
 the Pi with no external ML dependencies.  Each decision:
 
 1. observe Bettercap telemetry (falls back to the capture-engine summary when
-   Bettercap is absent) as 8 normalised features,
+   Bettercap is absent; Flipper Zero events from shared_state["flipper"] /
+   ["flipper_events"] and the capture-stack health feed the reward and the
+   observation block) as 8 normalised features,
 2. softmax over ACTIONS with temperature (argmax when `deterministic`),
 3. reward the previous action from the telemetry change — every weight comes
    from config, each term is exposed in `state["reward_breakdown"]`, and the
@@ -56,7 +58,30 @@ Configuration (`[plugins.ai_brain]` in config.toml) — all optional:
     reward_pet_fed           = 0.5   # per new shared_state["pet"]["fed"] increment
     reward_pet_plays         = 0.1   # per new shared_state["pet"]["plays"] increment
     reward_companion         = 0.3   # per new shared_state["companion"]["useful"] increment
+    reward_flipper_event     = 2.0   # per new unique Flipper event id (paid once ever)
+    reward_flipper_new_type  = 0.5   # per Flipper event type seen for the first time
+    reward_curiosity         = 0.02  # per new Flipper/AP event kind, times the decay level
+    curiosity_decay          = 0.9   # curiosity level *= this every scored tick
+    penalty_idle_with_targets = 0.05 # extra idle penalty while targets are pending
+    mask_idle_when_targets   = true  # idle masked while an AP/client/Flipper target is pending
+    mask_cooldown_when_degraded = true  # cooldown masked while engines are degraded
     seen_cracks_limit        = 1024  # remembered crack keys (dedupe survives restarts)
+    flipper_seen_limit       = 512   # remembered Flipper event ids (dedupe survives restarts)
+    reward_mimikatz_cred     = 1.5   # per new mimikatz/pypykatz credential (once ever)
+    reward_krawl_hit         = 0.2   # per new Krawl honeypot hit
+    reward_krawl_cred        = 0.5   # per new Krawl captured credential
+    reward_tools_ready       = 0.75  # once when engines newly reach tools_ready_threshold
+    mimikatz_seen_limit      = 512   # remembered mimikatz credential keys
+    tools_ready_threshold    = 3     # "tools up to speed" = this many engines running
+    # Faster learning (changes the A2C update only, never the published reward):
+    adaptive_lr              = true  # anneal the learning-rate scale every update
+    lr_decay                 = 0.999 # LR scale *= this per update (again on an advantage spike)
+    lr_min_scale             = 0.25  # the annealed LR scale never drops below this
+    reward_norm              = true  # train on reward / max(floor, EMA |reward|)
+    reward_norm_alpha        = 0.01  # EMA rate for the typical |reward|
+    reward_norm_floor        = 0.05  # smallest divisor for reward normalization
+    entropy_decay            = 0.9999  # entropy-bonus scale *= this per update
+    entropy_min              = 0.002   # the annealed entropy bonus never drops below
     # Every reward tick publishes shared_state["reward_signal"] = {total,
     # pre_clamp, terms, ts}; if plugins/companion_brain.py exists its
     # observe(shared, signal) / drain(state) hook is called (failures swallowed)
@@ -118,7 +143,7 @@ class A2CBrainPlugin(Plugin):
 
     ACTIONS = ["scan", "channel_hop", "focus_ap", "idle", "cooldown"]
     FEATURES = 8
-    STATE_VERSION = 3  # v3 adds persistent seen_cracks dedupe keys
+    STATE_VERSION = 4  # v4 adds seen_flipper/kinds/curiosity, seen_mimikatz + adaptive learning state
     HINTS = {
         "scan": "probe for new networks",
         "channel_hop": "sweep channels for traffic",
@@ -139,6 +164,11 @@ class A2CBrainPlugin(Plugin):
         "metasploit_actions",
         "pet",
         "companion",
+        "flipper",
+        "curiosity",
+        "mimikatz",
+        "krawl",
+        "tools_ready",
         "floor",
     )
     # Tuned defaults: the capture (reward_crack 3.0) is the 1.00 anchor and the
@@ -162,9 +192,27 @@ class A2CBrainPlugin(Plugin):
         "reward_pet_fed": 0.5,
         "reward_pet_plays": 0.1,
         "reward_companion": 0.3,
+        "reward_flipper_event": 2.0,
+        "reward_flipper_new_type": 0.5,
+        "reward_curiosity": 0.02,
+        "penalty_idle_with_targets": 0.05,
+        "reward_mimikatz_cred": 1.5,
+        "reward_krawl_hit": 0.2,
+        "reward_krawl_cred": 0.5,
+        "reward_tools_ready": 0.75,
     }
     DEFAULT_REPEAT_NO_RESULT = 5
     DEFAULT_SEEN_CRACKS_LIMIT = 1024
+    DEFAULT_FLIPPER_SEEN_LIMIT = 512
+    DEFAULT_CURIOSITY_DECAY = 0.9
+    DEFAULT_MIMIKATZ_SEEN_LIMIT = 512
+    DEFAULT_TOOLS_READY_THRESHOLD = 3
+    DEFAULT_LR_DECAY = 0.999
+    DEFAULT_LR_MIN_SCALE = 0.25
+    DEFAULT_REWARD_NORM_ALPHA = 0.01
+    DEFAULT_REWARD_NORM_FLOOR = 0.05
+    DEFAULT_ENTROPY_DECAY = 0.9999
+    DEFAULT_ENTROPY_MIN = 0.002
     DEFAULT_METASPLOIT_WEIGHTS = {"reward_success": 1.0, "reward_queued": 0.25}
     METASPLOIT_AUTO_MODULES = ("plugins.metasploit_auto", "metasploit_auto")
     COMPANION_BRAIN_MODULES = ("plugins.companion_brain", "companion_brain")
@@ -230,6 +278,38 @@ class A2CBrainPlugin(Plugin):
         self.seen_cracks_limit = max(
             1, _int("seen_cracks_limit", self.DEFAULT_SEEN_CRACKS_LIMIT)
         )
+        self.flipper_seen_limit = max(
+            1, _int("flipper_seen_limit", self.DEFAULT_FLIPPER_SEEN_LIMIT)
+        )
+        self.curiosity_decay = min(
+            max(_float("curiosity_decay", self.DEFAULT_CURIOSITY_DECAY), 0.0), 1.0
+        )
+        self.mask_idle_when_targets = _bool("mask_idle_when_targets", True)
+        self.mask_cooldown_when_degraded = _bool("mask_cooldown_when_degraded", True)
+        self.mimikatz_seen_limit = max(
+            1, _int("mimikatz_seen_limit", self.DEFAULT_MIMIKATZ_SEEN_LIMIT)
+        )
+        self.tools_ready_threshold = max(
+            1, _int("tools_ready_threshold", self.DEFAULT_TOOLS_READY_THRESHOLD)
+        )
+        self.adaptive_lr = _bool("adaptive_lr", True)
+        self.lr_decay = min(max(_float("lr_decay", self.DEFAULT_LR_DECAY), 0.0), 1.0)
+        self.lr_min_scale = min(
+            max(_float("lr_min_scale", self.DEFAULT_LR_MIN_SCALE), 0.01), 1.0
+        )
+        self.reward_norm = _bool("reward_norm", True)
+        self.reward_norm_alpha = min(
+            max(_float("reward_norm_alpha", self.DEFAULT_REWARD_NORM_ALPHA), 0.0001), 1.0
+        )
+        self.reward_norm_floor = _float(
+            "reward_norm_floor", self.DEFAULT_REWARD_NORM_FLOOR
+        )
+        if self.reward_norm_floor <= 0.0:
+            self.reward_norm_floor = self.DEFAULT_REWARD_NORM_FLOOR
+        self.entropy_decay = min(
+            max(_float("entropy_decay", self.DEFAULT_ENTROPY_DECAY), 0.0), 1.0
+        )
+        self.entropy_min = max(_float("entropy_min", self.DEFAULT_ENTROPY_MIN), 0.0)
         self.repeat_no_result = max(
             1, _int("repeat_no_result", self.DEFAULT_REPEAT_NO_RESULT)
         )
@@ -307,6 +387,24 @@ class A2CBrainPlugin(Plugin):
         self._seen_cracks = set()
         self._seen_crack_order = []
         self._seen_cracks_dirty = False
+        # Flipper event ids and event kinds already paid (persisted in the
+        # state file) plus the curiosity level that decays every scored tick.
+        self._seen_flipper = set()
+        self._seen_flipper_order = []
+        self._seen_kinds = set()
+        self._seen_kind_order = []
+        self._seen_flipper_dirty = False
+        self._curiosity_level = 1.0
+        self._last_obs_monotonic = None
+        # Mimikatz credential keys already paid (persisted in the state file).
+        self._seen_mimikatz = set()
+        self._seen_mimikatz_order = []
+        self._seen_mimikatz_dirty = False
+        self._mimikatz_potfile_cache = None
+        # Adaptive / annealed learning state (persisted so a restart resumes).
+        self._lr_scale = 1.0
+        self._reward_mean = 1.0
+        self._entropy_scale = 1.0
 
         self.state = {
             "enabled": self.enabled,
@@ -365,6 +463,7 @@ class A2CBrainPlugin(Plugin):
 
         obs, metrics = self._build_observation(shared_state)
         probs, value = self._policy_and_value(obs)
+        probs, action_mask, masked_actions = self._apply_action_mask(probs, metrics)
         action_idx = self._select_action(probs)
         action_name = self.ACTIONS[action_idx]
 
@@ -392,9 +491,13 @@ class A2CBrainPlugin(Plugin):
                     self._save_state()
         if breakdown is None:
             breakdown = self._baseline_breakdown(metrics)
-        if self._seen_cracks_dirty:
-            # Save as soon as a fresh crack key is remembered so a crash or
-            # restart can never pay the same crack twice.
+        if (
+            self._seen_cracks_dirty
+            or self._seen_flipper_dirty
+            or self._seen_mimikatz_dirty
+        ):
+            # Save as soon as a fresh crack key, Flipper event id or mimikatz
+            # credential is remembered so a crash or restart never pays it twice.
             self._save_state()
 
         self._prev_prev_action_name = self._prev_action_name
@@ -421,6 +524,11 @@ class A2CBrainPlugin(Plugin):
             "confidence": round(confidence, 4),
             "hint": self.HINTS.get(action_name, ""),
             "source": metrics.get("source", "none"),
+            "masked_actions": list(masked_actions),
+            "action_mask": action_mask,
+            "curiosity_level": round(self._curiosity_level, 4),
+            "lr_scale": round(self._lr_scale, 4),
+            "reward_mean": round(self._reward_mean, 4),
             "reward_breakdown": breakdown,
             "reward_terms": dict(breakdown["terms"]),
             "observation": {
@@ -439,6 +547,24 @@ class A2CBrainPlugin(Plugin):
                 "delta_pet_plays": metrics.get("delta_pet_plays", 0),
                 "companion_useful": metrics.get("companion_useful", 0),
                 "delta_companion_useful": metrics.get("delta_companion_useful", 0),
+                "flipper_connected": bool(metrics.get("flipper_connected", False)),
+                "flipper_battery": int(metrics.get("flipper_battery", 0)),
+                "flipper_events": int(metrics.get("flipper_events", 0)),
+                "delta_flipper_events": int(metrics.get("delta_flipper_events", 0)),
+                "flipper_new_types": int(metrics.get("flipper_new_types", 0)),
+                "flipper_event_rate": float(metrics.get("flipper_event_rate", 0.0)),
+                "targets_present": bool(metrics.get("targets_present", False)),
+                "engine_health": float(metrics.get("engine_health", 0.0)),
+                "curiosity": float(metrics.get("curiosity", 0.0)),
+                "mimikatz_creds": int(metrics.get("mimikatz_cred_count", 0)),
+                "delta_mimikatz_creds": int(metrics.get("delta_mimikatz_creds", 0)),
+                "krawl_hits": int(metrics.get("krawl_hits", 0)),
+                "krawl_creds": int(metrics.get("krawl_creds", 0)),
+                "delta_krawl_hits": int(metrics.get("delta_krawl_hits", 0)),
+                "delta_krawl_creds": int(metrics.get("delta_krawl_creds", 0)),
+                "tools_ready": bool(metrics.get("tools_ready", False)),
+                "lr_scale": round(self._lr_scale, 4),
+                "reward_mean": round(self._reward_mean, 4),
                 # Mirrored here because /api/status forwards the observation
                 # block verbatim, so the breakdown reaches the web API too.
                 "reward_breakdown": breakdown,
@@ -628,6 +754,301 @@ class A2CBrainPlugin(Plugin):
                 return companion
         return None
 
+    @staticmethod
+    def _num_or_none(value):
+        """Finite float from a number or numeric string, else None."""
+        if isinstance(value, bool) or value is None:
+            return None
+        if isinstance(value, str):
+            value = value.strip().rstrip("%").strip()
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return None
+        return number if math.isfinite(number) else None
+
+    def _clean_counters(self, raw):
+        """{kind: count} with kind lower-cased and counts non-negative ints."""
+        counters = {}
+        if not isinstance(raw, dict):
+            return counters
+        for key, value in raw.items():
+            kind = str(key).strip().lower()
+            number = self._num_or_none(value)
+            if not kind or number is None or number <= 0:
+                continue
+            counters[kind] = counters.get(kind, 0) + int(number)
+        return counters
+
+    @staticmethod
+    def _flipper_type_of(event):
+        for key in ("type", "kind", "event", "category", "name", "label", "class"):
+            value = event.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip().lower()
+        return ""
+
+    @classmethod
+    def _flipper_event_list(cls, raw):
+        """Normalise a flipper_events value into ordered [(event_id, type), ...]."""
+        events = []
+        if isinstance(raw, dict):
+            for key in ("events", "items", "recent", "recent_events", "history"):
+                value = raw.get(key)
+                if isinstance(value, (list, tuple)):
+                    raw = value
+                    break
+            else:
+                return []
+        if not isinstance(raw, (list, tuple)):
+            return []
+        for index, item in enumerate(raw):
+            if isinstance(item, dict):
+                event_id = ""
+                for key in ("id", "seq", "uid", "key", "event_id"):
+                    value = item.get(key)
+                    if isinstance(value, (str, int)) and not isinstance(value, bool):
+                        text = str(value).strip()
+                        if text:
+                            event_id = text
+                            break
+                kind = cls._flipper_type_of(item)
+                if not event_id:
+                    ts = item.get("ts", item.get("time", item.get("timestamp", "")))
+                    payload = item.get("value", item.get("data", item.get("text", "")))
+                    event_id = f"{kind or 'event'}|{ts}|{payload}|{index}"
+                events.append((event_id, kind))
+            elif isinstance(item, str) and item.strip():
+                text = item.strip()
+                kind = text
+                for sep in (":", "|"):
+                    if sep in kind:
+                        kind = kind.split(sep, 1)[0]
+                events.append((text, kind.strip().lower()))
+            elif isinstance(item, (int, float)) and not isinstance(item, bool):
+                events.append((str(int(item)), ""))
+        return events
+
+    def _flipper_source(self, shared_state):
+        """Read the optional Flipper bridge blocks tolerantly (never raises).
+
+        Understands shared_state["flipper"] (connected / battery / events /
+        counters / total_events / event_rate / pending), shared_state
+        ["flipper_events"] as an event list or a dict of events + counters +
+        total + rate, and a bare shared_state["flipper_counters"] mapping of
+        event type -> count.  A frame-dict value wins over the persistent root.
+        """
+        flipper = None
+        raw_events = None
+        counters = {}
+        total = None
+        rate = None
+        pending = 0
+        for source in (shared_state, self._shared_state):
+            if not isinstance(source, dict):
+                continue
+            block = source.get("flipper")
+            if isinstance(block, dict) and flipper is None:
+                flipper = block
+            if raw_events is None and source.get("flipper_events") is not None:
+                raw_events = source.get("flipper_events")
+            extra = source.get("flipper_counters")
+            if isinstance(extra, dict) and not counters:
+                counters = self._clean_counters(extra)
+        if isinstance(flipper, dict):
+            if raw_events is None:
+                for key in ("flipper_events", "events", "recent_events"):
+                    if flipper.get(key) is not None:
+                        raw_events = flipper.get(key)
+                        break
+            block_counters = flipper.get(
+                "counters", flipper.get("event_counts", flipper.get("event_types"))
+            )
+            if isinstance(block_counters, dict) and not counters:
+                counters = self._clean_counters(block_counters)
+            for key in ("total_events", "event_count", "events_count",
+                        "events_total", "total"):
+                if total is None:
+                    total = self._num_or_none(flipper.get(key))
+            if total is None:
+                total = self._num_or_none(flipper.get("events"))
+            rate = self._num_or_none(flipper.get("event_rate", flipper.get("rate")))
+            pending = max(
+                pending,
+                self._safe_int(flipper.get("pending_events", flipper.get("pending", 0))),
+            )
+        if isinstance(raw_events, dict):
+            inner_counters = raw_events.get("counters", raw_events.get("event_counts"))
+            if isinstance(inner_counters, dict) and not counters:
+                counters = self._clean_counters(inner_counters)
+            if total is None:
+                for key in ("total", "count", "total_events", "event_count", "events_total"):
+                    total = self._num_or_none(raw_events.get(key))
+                    if total is not None:
+                        break
+            if rate is None:
+                rate = self._num_or_none(raw_events.get("rate", raw_events.get("event_rate")))
+            pending = max(
+                pending,
+                self._safe_int(raw_events.get("pending", raw_events.get("pending_events", 0))),
+            )
+        elif isinstance(raw_events, (int, float)) and not isinstance(raw_events, bool):
+            if total is None:
+                total = self._num_or_none(raw_events)
+        events = self._flipper_event_list(raw_events)
+
+        connected = None
+        if isinstance(flipper, dict):
+            for key in ("connected", "online", "is_connected", "link", "linked"):
+                if key in flipper:
+                    connected = self._truthy(flipper.get(key))
+                    break
+        battery = 0
+        battery_known = False
+        if isinstance(flipper, dict):
+            for key in ("battery", "battery_pct", "battery_level", "battery_percent",
+                        "battery_percentage"):
+                if flipper.get(key) is None:
+                    continue
+                value = flipper.get(key)
+                number = self._num_or_none(value)
+                if number is None:
+                    continue
+                if 0.0 < number <= 1.0 and not isinstance(value, int):
+                    number *= 100.0
+                battery = int(round(max(0.0, min(100.0, number))))
+                battery_known = True
+                break
+        present = bool(flipper) or bool(events) or bool(counters) or total is not None or battery_known
+        if connected is None:
+            connected = present
+        return {
+            "present": present,
+            "connected": bool(connected),
+            "battery": battery,
+            "battery_known": battery_known,
+            "events": events,
+            "counters": counters,
+            "total": total,
+            "rate": rate,
+            "pending": pending,
+        }
+
+    def _engine_status(self, shared_state, running_count):
+        """(engine_health 0..1, engines_degraded) from capture_engines.summary."""
+        total = 0
+        bad = 0
+        for source in (shared_state, self._shared_state):
+            if not isinstance(source, dict):
+                continue
+            capture = source.get("capture_engines")
+            summary = capture.get("summary") if isinstance(capture, dict) else None
+            if isinstance(summary, dict) and summary:
+                total = self._safe_int(summary.get("total", 0) or 0)
+                bad = (
+                    self._safe_int(summary.get("degraded", 0) or 0)
+                    + self._safe_int(summary.get("error", 0) or 0)
+                    + self._safe_int(summary.get("failed", 0) or 0)
+                )
+                break
+        running = max(0, int(running_count or 0))
+        total = max(0, int(total or 0))
+        bad = max(0, int(bad or 0))
+        if total > 0:
+            health = round(min(1.0, running / float(total)), 4)
+        else:
+            health = 1.0 if running > 0 else 0.0
+        degraded = bad > 0 or (total > 0 and running <= 0)
+        return health, degraded
+
+    _MIMIKATZ_SOURCE_TOKENS = ("mimikatz", "pypykatz")
+
+    @classmethod
+    def _is_mimikatz_crack(cls, crack):
+        """True when a capture_engines crack came from a mimikatz potfile."""
+        if not isinstance(crack, dict):
+            return False
+        for key in ("potfile_source", "potfile", "source", "potfile_name", "engine"):
+            value = crack.get(key)
+            if isinstance(value, str) and value.strip():
+                low = value.strip().lower()
+                if any(token in low for token in cls._MIMIKATZ_SOURCE_TOKENS):
+                    return True
+        return False
+
+    def _mimikatz_potfile_ids(self, shared_state):
+        """Credential keys from handshakes/mimikatz.potfile (via capture run_dir)."""
+        capture = {}
+        for source in (shared_state, self._shared_state):
+            if isinstance(source, dict):
+                block = source.get("capture_engines")
+                if isinstance(block, dict) and block:
+                    capture = block
+                    break
+        potfile = None
+        paths = capture.get("paths") if isinstance(capture.get("paths"), dict) else {}
+        for candidate in (capture.get("mimikatz_potfile"), paths.get("mimikatz_potfile")):
+            if isinstance(candidate, str) and candidate.strip():
+                potfile = Path(candidate)
+                break
+        if potfile is None:
+            run_dir = capture.get("run_dir")
+            if isinstance(run_dir, str) and run_dir.strip():
+                potfile = Path(run_dir).expanduser() / "handshakes" / "mimikatz.potfile"
+        if potfile is None:
+            return []
+        try:
+            stat = potfile.stat()
+        except OSError:
+            return []
+        cache_key = (str(potfile), stat.st_mtime_ns, stat.st_size)
+        cache = self._mimikatz_potfile_cache
+        if isinstance(cache, tuple) and len(cache) == 2 and cache[0] == cache_key:
+            return list(cache[1])
+        ids = []
+        try:
+            with open(potfile, "rb") as handle:
+                text = handle.read(262144).decode("utf-8", "replace")
+            for line in text.splitlines():
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if ":" in line:
+                    account, _, secret = line.partition(":")
+                    ids.append(f"{account.strip()}|{secret.strip()}")
+                else:
+                    ids.append(line)
+        except OSError:
+            ids = []
+        ids = list(dict.fromkeys(ids))
+        self._mimikatz_potfile_cache = (cache_key, list(ids))
+        return ids
+
+    def _mimikatz_credential_ids(self, shared_state, cracks):
+        """Unique mimikatz credential keys: cracks feed + mimikatz.potfile lines."""
+        ids = []
+        for crack in cracks or []:
+            if not self._is_mimikatz_crack(crack):
+                continue
+            key = crack.get("key")
+            if isinstance(key, str) and key:
+                ids.append(key)
+            else:
+                ids.append(f"{crack.get('ssid', '')}|{crack.get('passwd', '')}")
+        ids.extend(self._mimikatz_potfile_ids(shared_state))
+        return list(dict.fromkeys(ids))
+
+    def _krawl_block(self, shared_state):
+        """shared_state["krawl_honeypot"] (or ["krawl"]) from frame, then root."""
+        for source in (shared_state, self._shared_state):
+            if not isinstance(source, dict):
+                continue
+            for key in ("krawl_honeypot", "krawl"):
+                block = source.get(key)
+                if isinstance(block, dict) and block:
+                    return block
+        return None
+
     def _build_observation(self, shared_state):
         (
             source,
@@ -693,6 +1114,142 @@ class A2CBrainPlugin(Plugin):
             companion_useful = prev_companion_useful
         delta_companion_useful = max(0, companion_useful - prev_companion_useful)
 
+        # Flipper Zero events (optional shared_state["flipper"] /
+        # ["flipper_events"] / ["flipper_counters"]): new unique event ids pay
+        # once (persisted seen_flipper), new event kinds pay the decaying
+        # curiosity bonus, and the totals feed the observation fields.
+        flipper = self._flipper_source(shared_state)
+        prev_flipper_events = (
+            max(0, int(self._last_metrics.get("flipper_events", 0) or 0))
+            if self._last_metrics else 0
+        )
+        prev_counters = (
+            self._last_metrics.get("flipper_counters")
+            if self._last_metrics else None
+        )
+        if not isinstance(prev_counters, dict):
+            prev_counters = {}
+        candidate_ids = []
+        candidate_types = []
+        for event_id, kind in flipper["events"]:
+            candidate_ids.append(event_id)
+            if kind:
+                candidate_types.append(kind)
+        counter_new = 0
+        counters = flipper["counters"]
+        has_event_ids = bool(candidate_ids)
+        for kind, count in counters.items():
+            prev_count = self._safe_int(prev_counters.get(kind, 0))
+            if count > prev_count:
+                counter_new += count - prev_count
+                if not has_event_ids:
+                    # Counters-only bridge: each count increment is one event.
+                    for number in range(prev_count + 1, count + 1):
+                        candidate_ids.append(f"{kind}#{number}")
+            if count > 0:
+                candidate_types.append(kind)
+        ordered_ids = list(dict.fromkeys(candidate_ids))
+        new_flipper_ids = [
+            event_id for event_id in ordered_ids
+            if event_id not in self._seen_flipper
+        ]
+        if new_flipper_ids:
+            self._remember_flipper(new_flipper_ids)
+        observed_flipper_types = list(dict.fromkeys(
+            kind for kind in candidate_types if kind
+        ))
+        observed_kinds = list(observed_flipper_types)
+        if delta_ap > 0:
+            observed_kinds.append("ap")
+        if delta_clients > 0:
+            observed_kinds.append("client")
+        observed_kinds = list(dict.fromkeys(observed_kinds))
+        new_event_kinds = [
+            kind for kind in observed_kinds if kind not in self._seen_kinds
+        ]
+        new_flipper_types = [
+            kind for kind in new_event_kinds if kind in observed_flipper_types
+        ]
+        if new_event_kinds:
+            self._remember_kinds(new_event_kinds)
+
+        if flipper["total"] is not None:
+            flipper_events = max(prev_flipper_events, int(flipper["total"]))
+        elif counters:
+            flipper_events = prev_flipper_events + counter_new
+        else:
+            flipper_events = prev_flipper_events + len(new_flipper_ids)
+        delta_flipper_events = max(0, flipper_events - prev_flipper_events)
+
+        now_mono = time.monotonic()
+        elapsed = None
+        if self._last_obs_monotonic is not None:
+            elapsed = max(now_mono - self._last_obs_monotonic, 0.001)
+        self._last_obs_monotonic = now_mono
+        if flipper["rate"] is not None:
+            flipper_event_rate = max(0.0, min(float(flipper["rate"]), 10000.0))
+        elif elapsed is not None:
+            flipper_event_rate = min(delta_flipper_events / elapsed, 10000.0)
+        else:
+            flipper_event_rate = 0.0
+        flipper_event_rate = round(flipper_event_rate, 3)
+
+        targets_present = bool(
+            ap_count > 0
+            or client_count > 0
+            or delta_flipper_events > 0
+            or new_flipper_ids
+            or flipper["pending"] > 0
+        )
+        engine_health, engines_degraded = self._engine_status(
+            shared_state, running_count
+        )
+
+        # Mimikatz credentials: cracks from the mimikatz potfile plus new
+        # lines of handshakes/mimikatz.potfile; each new key pays once ever.
+        mimikatz_ids = self._mimikatz_credential_ids(shared_state, cracks)
+        new_mimikatz_ids = [
+            cred_id for cred_id in mimikatz_ids
+            if cred_id not in self._seen_mimikatz
+        ]
+        if new_mimikatz_ids:
+            self._remember_mimikatz(new_mimikatz_ids)
+
+        # Krawl honeypot counters (shared_state["krawl_honeypot"] or ["krawl"]):
+        # monotonic hits / creds, paid once per increment like pet / companion.
+        prev_krawl_hits = (
+            int(self._last_metrics.get("krawl_hits", 0) or 0) if self._last_metrics else 0
+        )
+        prev_krawl_creds = (
+            int(self._last_metrics.get("krawl_creds", 0) or 0) if self._last_metrics else 0
+        )
+        krawl = self._krawl_block(shared_state)
+        if isinstance(krawl, dict):
+            hits_raw = None
+            for key in ("hits", "honeypot_triggers", "triggers", "honeypot_hits"):
+                if krawl.get(key) is not None:
+                    hits_raw = krawl.get(key)
+                    break
+            creds_raw = None
+            for key in ("creds", "credentials_captured", "credentials", "creds_captured"):
+                if krawl.get(key) is not None:
+                    creds_raw = krawl.get(key)
+                    break
+            krawl_hits = (
+                self._counter(hits_raw, prev_krawl_hits)
+                if hits_raw is not None else prev_krawl_hits
+            )
+            krawl_creds = (
+                self._counter(creds_raw, prev_krawl_creds)
+                if creds_raw is not None else prev_krawl_creds
+            )
+        else:
+            krawl_hits, krawl_creds = prev_krawl_hits, prev_krawl_creds
+        delta_krawl_hits = max(0, krawl_hits - prev_krawl_hits)
+        delta_krawl_creds = max(0, krawl_creds - prev_krawl_creds)
+
+        tools_ready = running_count >= self.tools_ready_threshold
+
         is_error_status = 1.0 if http_status >= 400 else 0.0
         passive_prev = 1.0 if self._prev_action_name in self.PASSIVE_ACTIONS else 0.0
 
@@ -728,6 +1285,32 @@ class A2CBrainPlugin(Plugin):
             "companion_present": companion_present,
             "companion_useful": companion_useful,
             "delta_companion_useful": delta_companion_useful,
+            "flipper_present": flipper["present"],
+            "flipper_connected": flipper["connected"],
+            "flipper_battery": flipper["battery"],
+            "flipper_battery_known": flipper["battery_known"],
+            "flipper_events": flipper_events,
+            "delta_flipper_events": delta_flipper_events,
+            "new_flipper_ids": new_flipper_ids,
+            "new_flipper_types": new_flipper_types,
+            "flipper_new_types": len(new_flipper_types),
+            "flipper_event_rate": flipper_event_rate,
+            "flipper_counters": dict(counters),
+            "flipper_types": observed_flipper_types,
+            "new_event_kinds": new_event_kinds,
+            "targets_present": targets_present,
+            "engine_health": engine_health,
+            "engines_degraded": engines_degraded,
+            "curiosity_level": round(self._curiosity_level, 6),
+            "curiosity": round(self._curiosity_level, 4),
+            "new_mimikatz_ids": new_mimikatz_ids,
+            "mimikatz_cred_count": len(mimikatz_ids),
+            "delta_mimikatz_creds": len(new_mimikatz_ids),
+            "krawl_hits": krawl_hits,
+            "krawl_creds": krawl_creds,
+            "delta_krawl_hits": delta_krawl_hits,
+            "delta_krawl_creds": delta_krawl_creds,
+            "tools_ready": tools_ready,
         }
         return obs, metrics
 
@@ -751,6 +1334,61 @@ class A2CBrainPlugin(Plugin):
             self._seen_cracks.discard(dropped)
         if added:
             self._seen_cracks_dirty = True
+        return added
+
+    def _remember_flipper(self, event_ids):
+        """Record Flipper event ids as paid; bounded by flipper_seen_limit."""
+        added = False
+        for event_id in event_ids:
+            if not isinstance(event_id, str) or not event_id:
+                continue
+            if event_id in self._seen_flipper:
+                continue
+            self._seen_flipper.add(event_id)
+            self._seen_flipper_order.append(event_id)
+            added = True
+        while len(self._seen_flipper_order) > self.flipper_seen_limit:
+            dropped = self._seen_flipper_order.pop(0)
+            self._seen_flipper.discard(dropped)
+        if added:
+            self._seen_flipper_dirty = True
+        return added
+
+    def _remember_kinds(self, kinds):
+        """Record event kinds already paid for by the curiosity term."""
+        added = False
+        for kind in kinds:
+            if not isinstance(kind, str) or not kind:
+                continue
+            if kind in self._seen_kinds:
+                continue
+            self._seen_kinds.add(kind)
+            self._seen_kind_order.append(kind)
+            added = True
+        limit = max(32, self.flipper_seen_limit)
+        while len(self._seen_kind_order) > limit:
+            dropped = self._seen_kind_order.pop(0)
+            self._seen_kinds.discard(dropped)
+        if added:
+            self._seen_flipper_dirty = True
+        return added
+
+    def _remember_mimikatz(self, credential_ids):
+        """Record mimikatz credential keys as paid; bounded like seen_cracks."""
+        added = False
+        for cred_id in credential_ids:
+            if not isinstance(cred_id, str) or not cred_id:
+                continue
+            if cred_id in self._seen_mimikatz:
+                continue
+            self._seen_mimikatz.add(cred_id)
+            self._seen_mimikatz_order.append(cred_id)
+            added = True
+        while len(self._seen_mimikatz_order) > self.mimikatz_seen_limit:
+            dropped = self._seen_mimikatz_order.pop(0)
+            self._seen_mimikatz.discard(dropped)
+        if added:
+            self._seen_mimikatz_dirty = True
         return added
 
     def _reward_terms(self, previous_metrics, current_metrics, action_name):
@@ -807,9 +1445,55 @@ class A2CBrainPlugin(Plugin):
             and not terms["companion"]
         ):
             terms.pop("companion", None)
-        # Idle pays the passive penalty; cooldown is the free backoff (0.00).
+        # Flipper Zero: every new event id pays once (persisted seen_flipper)
+        # and an event type seen for the first time pays a smaller bonus.
+        terms["flipper"] = (
+            self.reward_flipper_event
+            * len(current_metrics.get("new_flipper_ids", []) or [])
+            + self.reward_flipper_new_type
+            * len(current_metrics.get("new_flipper_types", []) or [])
+        )
+        # Curiosity: a newly observed Flipper/AP event kind pays reward_curiosity
+        # times the curiosity level, which decays every scored tick.
+        curiosity_level = current_metrics.get("curiosity_level")
+        if (
+            not isinstance(curiosity_level, (int, float))
+            or isinstance(curiosity_level, bool)
+            or not math.isfinite(float(curiosity_level))
+        ):
+            curiosity_level = self._curiosity_level
+        curiosity_level = max(0.0, min(1.0, float(curiosity_level)))
+        terms["curiosity"] = round(
+            self.reward_curiosity
+            * len(current_metrics.get("new_event_kinds", []) or [])
+            * curiosity_level,
+            6,
+        )
+        # Mimikatz credentials: every new credential key pays once ever.
+        terms["mimikatz"] = self.reward_mimikatz_cred * len(
+            current_metrics.get("new_mimikatz_ids", []) or []
+        )
+        # Krawl honeypot: passive reward for new trap hits / captured logins.
+        terms["krawl"] = (
+            self.reward_krawl_hit
+            * max(0, int(current_metrics.get("delta_krawl_hits", 0) or 0))
+            + self.reward_krawl_cred
+            * max(0, int(current_metrics.get("delta_krawl_creds", 0) or 0))
+        )
+        # Tools up to speed: once when engines newly reach the threshold
+        # running count after boot (re-arms if the stack drops below it).
+        was_ready = (
+            bool(previous_metrics.get("tools_ready"))
+            if isinstance(previous_metrics, dict) else False
+        )
+        if current_metrics.get("tools_ready") and not was_ready:
+            terms["tools_ready"] = self.reward_tools_ready
+        # Idle pays the passive penalty (plus an extra one while targets are
+        # pending); cooldown is the free backoff (0.00).
         if action_name == "idle":
             terms["passive"] -= self.penalty_passive
+            if current_metrics.get("targets_present"):
+                terms["passive"] -= self.penalty_idle_with_targets
         # Targeting: only when Bettercap publishes AP/client counts. The
         # capture_engines fallback has no AP feed, so no dead penalties there.
         if current_metrics.get("source") == "bettercap":
@@ -847,6 +1531,10 @@ class A2CBrainPlugin(Plugin):
         changed it; `reason` is "ok", "capped", "healthy_floor" or "baseline".
         """
         terms = self._reward_terms(previous_metrics, current_metrics, previous_action)
+        # Curiosity decays once per scored tick, after it was priced above.
+        self._curiosity_level = max(
+            0.0, min(1.0, self._curiosity_level * self.curiosity_decay)
+        )
         # Small penalty when the policy sits on passive actions twice in a row.
         if (
             action_name in self.PASSIVE_ACTIONS
@@ -865,7 +1553,8 @@ class A2CBrainPlugin(Plugin):
             abs(terms.get(name, 0.0)) > 1e-9
             for name in (
                 "cracks", "engines_up", "discovery", "errors", "targeting",
-                "metasploit_actions", "pet", "companion",
+                "metasploit_actions", "pet", "companion", "flipper",
+                "curiosity", "mimikatz", "krawl", "tools_ready",
             )
         )
         if action_name == previous_action and not has_result:
@@ -1210,6 +1899,9 @@ class A2CBrainPlugin(Plugin):
                     best_idx, best_prob = idx, prob
             return int(best_idx)
         if self.epsilon > 0.0 and self._rng.random() < self.epsilon:
+            allowed = [idx for idx, prob in enumerate(probs) if prob > 0.0]
+            if allowed:
+                return self._rng.choice(allowed)
             return self._rng.randrange(len(probs))
         choice = self._rng.random()
         cumulative = 0.0
@@ -1219,12 +1911,88 @@ class A2CBrainPlugin(Plugin):
                 return idx
         return len(probs) - 1
 
+    def _apply_action_mask(self, probs, metrics):
+        """Zero masked actions, renormalise the rest; (probs, mask, masked names).
+
+        idle is masked while targets are pending (an AP / client / new Flipper
+        event) and cooldown is masked while the capture stack is degraded.
+        """
+        allowed = [True] * len(self.ACTIONS)
+        masked = []
+        if self.mask_idle_when_targets and metrics.get("targets_present"):
+            idx = self.ACTIONS.index("idle")
+            allowed[idx] = False
+            masked.append("idle")
+        if self.mask_cooldown_when_degraded and metrics.get("engines_degraded"):
+            idx = self.ACTIONS.index("cooldown")
+            allowed[idx] = False
+            masked.append("cooldown")
+        if not masked:
+            clean = [max(0.0, float(p)) if math.isfinite(float(p)) else 0.0 for p in probs]
+            total = sum(clean) or 1.0
+            return [p / total for p in clean], {a: True for a in self.ACTIONS}, []
+        new_probs = []
+        total = 0.0
+        for idx, prob in enumerate(probs):
+            try:
+                value = float(prob)
+            except (TypeError, ValueError):
+                value = 0.0
+            if not allowed[idx] or not math.isfinite(value) or value < 0.0:
+                value = 0.0
+            new_probs.append(value)
+            total += value
+        if total <= 0.0:
+            open_count = sum(1 for flag in allowed if flag) or 1
+            new_probs = [
+                (1.0 / open_count) if allowed[idx] else 0.0
+                for idx in range(len(self.ACTIONS))
+            ]
+        else:
+            new_probs = [value / total for value in new_probs]
+        mask = {name: bool(allowed[idx]) for idx, name in enumerate(self.ACTIONS)}
+        return new_probs, mask, masked
+
+    def _effective_learning(self):
+        """(actor_lr, critic_lr, entropy_beta) after the adaptive scales.
+
+        adaptive_lr anneals the learning rate by _lr_scale (lr_min_scale ..
+        1.0); the entropy bonus is entropy_beta x _entropy_scale, floored at
+        min(entropy_min, entropy_beta) so a configured 0 stays 0.
+        """
+        lr_scale = self._lr_scale if self.adaptive_lr else 1.0
+        entropy_scale = self._entropy_scale if self.entropy_decay < 1.0 else 1.0
+        beta = self.entropy_beta * entropy_scale
+        beta_floor = min(self.entropy_min, self.entropy_beta)
+        if beta < beta_floor:
+            beta = beta_floor
+        return self.actor_lr * lr_scale, self.critic_lr * lr_scale, beta
+
+    def _normalized_reward(self, reward):
+        """EMA reward normalization for the learner (published reward untouched)."""
+        if not self.reward_norm:
+            return float(reward)
+        try:
+            value = float(reward)
+        except (TypeError, ValueError):
+            value = 0.0
+        if not math.isfinite(value):
+            value = 0.0
+        self._reward_mean = (
+            (1.0 - self.reward_norm_alpha) * self._reward_mean
+            + self.reward_norm_alpha * abs(value)
+        )
+        denom = max(self.reward_norm_floor, self._reward_mean)
+        return value / denom
+
     def _update_a2c(self, prev_obs, prev_action, prev_probs, prev_value, reward, next_value):
-        td_target = reward + (self.gamma * next_value)
-        advantage = td_target - prev_value
-        if not math.isfinite(advantage):
+        learn_reward = self._normalized_reward(reward)
+        actor_lr, critic_lr, entropy_beta = self._effective_learning()
+        td_target = learn_reward + (self.gamma * next_value)
+        raw_advantage = td_target - prev_value
+        if not math.isfinite(raw_advantage):
             return
-        advantage = max(-self.advantage_clip, min(self.advantage_clip, advantage))
+        advantage = max(-self.advantage_clip, min(self.advantage_clip, raw_advantage))
 
         def _bounded(value):
             if not math.isfinite(value):
@@ -1232,7 +2000,7 @@ class A2CBrainPlugin(Plugin):
             return max(-self.max_update, min(self.max_update, value))
 
         for feature_idx in range(self.FEATURES):
-            delta = _bounded(self.critic_lr * advantage * prev_obs[feature_idx])
+            delta = _bounded(critic_lr * advantage * prev_obs[feature_idx])
             weight = self._critic_weights[feature_idx] + delta
             self._critic_weights[feature_idx] = max(
                 -self.weight_limit, min(self.weight_limit, weight)
@@ -1251,15 +2019,26 @@ class A2CBrainPlugin(Plugin):
             grad_entropy = 0.0
             if prob > 1e-12:
                 grad_entropy = -prob * (math.log(prob) + entropy)
-            grad = advantage * grad_log_prob + self.entropy_beta * grad_entropy
+            grad = advantage * grad_log_prob + entropy_beta * grad_entropy
             for feature_idx in range(self.FEATURES):
                 delta = _bounded(
-                    self.actor_lr * grad * prev_obs[feature_idx]
+                    actor_lr * grad * prev_obs[feature_idx]
                 )
                 weight = self._actor_weights[action_idx][feature_idx] + delta
                 self._actor_weights[action_idx][feature_idx] = max(
                     -self.weight_limit, min(self.weight_limit, weight)
                 )
+
+        # Anneal after the update: the LR scale drops every update (and once
+        # more when the advantage hit the clip, i.e. a spike), never below
+        # lr_min_scale; the entropy-bonus scale fades toward entropy_min.
+        if self.adaptive_lr:
+            scale = self._lr_scale * self.lr_decay
+            if abs(raw_advantage) > self.advantage_clip:
+                scale *= self.lr_decay
+            self._lr_scale = min(1.0, max(self.lr_min_scale, scale))
+        if self.entropy_decay < 1.0:
+            self._entropy_scale = max(0.0, self._entropy_scale * self.entropy_decay)
 
     # ------------------------------------------------------------------
     # Persistence
@@ -1292,6 +2071,48 @@ class A2CBrainPlugin(Plugin):
                 [key for key in seen_cracks if isinstance(key, str) and key]
             )
             self._seen_cracks_dirty = False
+
+        seen_flipper = payload.get("seen_flipper")
+        if isinstance(seen_flipper, list):
+            self._seen_flipper = set()
+            self._seen_flipper_order = []
+            self._remember_flipper(
+                [key for key in seen_flipper if isinstance(key, str) and key]
+            )
+        seen_kinds = payload.get("seen_kinds")
+        if isinstance(seen_kinds, list):
+            self._seen_kinds = set()
+            self._seen_kind_order = []
+            self._remember_kinds(
+                [kind for kind in seen_kinds if isinstance(kind, str) and kind]
+            )
+        self._seen_flipper_dirty = False
+        curiosity_level = payload.get("curiosity_level")
+        if isinstance(curiosity_level, (int, float)) and not isinstance(curiosity_level, bool):
+            try:
+                value = float(curiosity_level)
+            except (TypeError, ValueError):
+                value = 1.0
+            if math.isfinite(value):
+                self._curiosity_level = max(0.0, min(1.0, value))
+
+        seen_mimikatz = payload.get("seen_mimikatz")
+        if isinstance(seen_mimikatz, list):
+            self._seen_mimikatz = set()
+            self._seen_mimikatz_order = []
+            self._remember_mimikatz(
+                [key for key in seen_mimikatz if isinstance(key, str) and key]
+            )
+        self._seen_mimikatz_dirty = False
+        lr_scale = self._num_or_none(payload.get("lr_scale"))
+        if lr_scale is not None:
+            self._lr_scale = max(self.lr_min_scale, min(1.0, float(lr_scale)))
+        reward_mean = self._num_or_none(payload.get("reward_mean"))
+        if reward_mean is not None:
+            self._reward_mean = max(0.0, float(reward_mean))
+        entropy_scale = self._num_or_none(payload.get("entropy_scale"))
+        if entropy_scale is not None:
+            self._entropy_scale = max(0.0, min(1.0, float(entropy_scale)))
 
         if (
             isinstance(actor, list)
@@ -1346,6 +2167,13 @@ class A2CBrainPlugin(Plugin):
             "critic_weights": self._critic_weights,
             "total_steps": self._total_steps,
             "seen_cracks": list(self._seen_crack_order),
+            "seen_flipper": list(self._seen_flipper_order),
+            "seen_kinds": list(self._seen_kind_order),
+            "curiosity_level": round(self._curiosity_level, 6),
+            "seen_mimikatz": list(self._seen_mimikatz_order),
+            "lr_scale": round(self._lr_scale, 6),
+            "reward_mean": round(self._reward_mean, 6),
+            "entropy_scale": round(self._entropy_scale, 6),
             "saved_at": int(time.time()),
         }
         tmp_path = None
@@ -1362,6 +2190,8 @@ class A2CBrainPlugin(Plugin):
             tmp_path = None
             self._steps_since_save = 0
             self._seen_cracks_dirty = False
+            self._seen_flipper_dirty = False
+            self._seen_mimikatz_dirty = False
         except Exception:
             logger.exception("[AI Brain] failed to save state to %s", self.state_path)
             if tmp_path is not None:

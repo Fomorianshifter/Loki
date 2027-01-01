@@ -76,12 +76,21 @@ def list_serial_ports():
         except Exception:
             list_ports = None
         if list_ports is not None:
-            return sorted(
+            found = list(list_ports.comports())
+            matched = sorted(
                 {
                     str(port.device)
-                    for port in list_ports.comports()
+                    for port in found
                     if port.device and getattr(port, "vid", None) in ESP32_USB_SERIAL_VIDS
                 },
+                key=_port_sort_key,
+            )
+            if matched:
+                return matched
+            # No ESP32 bridge VID: a clone board (or another CDC device) is on
+            # a COM port anyway, so fall back to every COM port rather than none.
+            return sorted(
+                {str(port.device) for port in found if getattr(port, "device", None)},
                 key=_port_sort_key,
             )
         return _windows_ports()

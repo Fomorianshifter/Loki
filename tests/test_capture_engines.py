@@ -109,9 +109,10 @@ class EngineRegistryTests(unittest.TestCase):
         expected = {
             "bettercap", "kismet", "wifite2", "airgeddon", "airodump",
             "metasploit", "mimikatz", "marauder", "gps", "hcxtools", "hashcat",
-            "wpa_sec", "onlinehashcrack", "webgpsmap", "wigle",
+            "wpa_sec", "onlinehashcrack", "webgpsmap", "wigle", "h4x_tools",
         }
         self.assertEqual({spec.name for spec in ENGINES}, expected)
+        self.assertEqual(ENGINES[-1].name, "h4x_tools")
         self.assertNotIn("hcxdumptool", {spec.name for spec in ENGINES})
         self.assertNotIn("wifite", {spec.name for spec in ENGINES})
 
@@ -769,6 +770,280 @@ class MimikatzCloneTests(unittest.TestCase):
             sup.stop()
             plain = build_tools_snapshot({}, {})
             self.assertFalse(any(i["id"] == "mimikatz:clone" for i in plain["items"]))
+
+
+class MimikatzBootTests(unittest.TestCase):
+    """mimikatz is due at once on supervisor start and on the first tick (boot)."""
+
+    def _supervisor(self, td, cfg=None, which=None, procs=None, clock=None,
+                    config=None):
+        sup_cfg = {"run_dir": str(Path(td) / "run"), "auto_start": True}
+        if cfg is not None:
+            sup_cfg["engines"] = {"mimikatz": cfg}
+        if config:
+            sup_cfg.update(config)
+        sup = CaptureEngineSupervisor(
+            sup_cfg,
+            specs=[SPECS["mimikatz"]],
+            proc_factory=procs if procs is not None else _ProcRecorder(),
+            which=which if which is not None else _which_factory(set()),
+            clock=clock if clock is not None else _Clock(100.0),
+        )
+        self.addCleanup(sup.stop)
+        return sup
+
+    def _loot(self, td, name="lsass.dmp"):
+        loot = Path(td) / "run" / "loot"
+        loot.mkdir(parents=True, exist_ok=True)
+        path = loot / name
+        path.write_bytes(b"MDMP")
+        return path
+
+    def _clone_cfg(self, td, exe_rel="x64/mimikatz.exe"):
+        root = Path(td) / "loki"
+        root.mkdir(exist_ok=True)
+        clone = _make_mimikatz_clone(root, exe_rel=exe_rel)
+        return clone, {"clone_dir": str(root), "wine": "/usr/bin/wine64"}
+
+    def test_start_and_first_tick_make_mimikatz_due_at_once_with_fake_clock(self):
+        with tempfile.TemporaryDirectory() as td:
+            procs = _ProcRecorder()
+            clock = _Clock(100.0)
+            sup = self._supervisor(td, which=_which_factory({"mimikatz"}),
+                                   procs=procs, clock=clock)
+            sup.start()
+            engine = sup.state["engines"]["mimikatz"]
+            self.assertEqual(engine["status"], "waiting")
+            # Due at once: not start + retry_interval (15 s), not start + 120 s.
+            self.assertEqual(engine["next_run"], 100.0)
+            self.assertEqual(procs.procs, [])
+            self._loot(td)
+            sup.tick(100.0)  # first tick at the same fake clock time -> launches now
+            engine = sup.state["engines"]["mimikatz"]
+            self.assertEqual(engine["status"], "running")
+            self.assertEqual(engine["runs"], 1)
+            self.assertEqual(engine["last_run"], 100.0)
+            self.assertEqual(len(procs.procs), 1)
+            self.assertEqual(procs.procs[0].cmd[0], "/usr/bin/mimikatz")
+            sup.stop()
+
+    def test_boot_drain_parses_queued_loot_at_once_then_returns_to_retry_cadence(self):
+        with tempfile.TemporaryDirectory() as td:
+            procs = _ProcRecorder()
+            clock = _Clock(100.0)
+            sup = self._supervisor(td, which=_which_factory({"pypykatz"}),
+                                   procs=procs, clock=clock)
+            first = self._loot(td, "first.dmp")
+            self._loot(td, "second.dmp")
+            sup.start()  # pypykatz takes one dump per run: the first launches at once
+            engine = sup.state["engines"]["mimikatz"]
+            self.assertEqual(engine["status"], "running")
+            self.assertEqual(engine["runs"], 1)
+            self.assertEqual(procs.procs[0].cmd[:4],
+                             ["/usr/bin/pypykatz", "lsa", "minidump", str(first)])
+            procs.procs[0].returncode = 0
+            clock.now = 100.5
+            sup.tick(100.5)
+            engine = sup.state["engines"]["mimikatz"]
+            self.assertEqual(engine["status"], "idle")
+            # Boot drain: due at once again, not now + the 120 s interval.
+            self.assertEqual(engine["next_run"], 100.5)
+            sup.tick(101.0)
+            engine = sup.state["engines"]["mimikatz"]
+            self.assertEqual(engine["status"], "running")
+            self.assertEqual(engine["runs"], 2)
+            self.assertEqual(len(procs.procs), 2)
+            self.assertIn("second.dmp", procs.procs[1].cmd[3])
+            procs.procs[1].returncode = 0
+            clock.now = 101.5
+            sup.tick(101.5)   # reap -> idle, still due at once for the final check
+            clock.now = 102.0
+            sup.tick(102.0)   # no loot left -> waiting, drain over, retry cadence
+            engine = sup.state["engines"]["mimikatz"]
+            self.assertEqual(engine["status"], "waiting")
+            self.assertEqual(engine["next_run"], 117.0)  # 102 + retry_interval 15
+            self.assertEqual(engine["runs"], 2)
+            clock.now = 116.0
+            sup.tick(116.0)
+            self.assertEqual(sup.state["engines"]["mimikatz"]["runs"], 2)
+            sup.stop()
+
+    def test_boot_drain_failed_run_waits_for_the_retry_cadence(self):
+        with tempfile.TemporaryDirectory() as td:
+            procs = _ProcRecorder()
+            clock = _Clock(100.0)
+            sup = self._supervisor(td, which=_which_factory({"pypykatz"}),
+                                   procs=procs, clock=clock)
+            self._loot(td, "bad.dmp")
+            sup.start()
+            self.assertEqual(sup.state["engines"]["mimikatz"]["status"], "running")
+            procs.procs[0].returncode = 1
+            clock.now = 100.5
+            sup.tick(100.5)   # exit 1 keeps the loot: back off, never relaunch at once
+            engine = sup.state["engines"]["mimikatz"]
+            self.assertEqual(engine["status"], "idle")
+            self.assertEqual(engine["last_exit"], 1)
+            self.assertEqual(engine["next_run"], 220.5)  # 100.5 + the 120 s interval
+            for t in (100.6, 101.0, 105.0, 110.0, 150.0, 200.0, 220.0):
+                clock.now = t
+                sup.tick(t)
+            self.assertEqual(len(procs.procs), 1)
+            self.assertEqual(sup.state["engines"]["mimikatz"]["runs"], 1)
+            clock.now = 220.5
+            sup.tick(220.5)   # normal retry cadence: the kept loot is tried again
+            engine = sup.state["engines"]["mimikatz"]
+            self.assertEqual(engine["status"], "running")
+            self.assertEqual(len(procs.procs), 2)
+            procs.procs[1].returncode = 0
+            clock.now = 221.0
+            sup.tick(221.0)   # clean run: the drain still holds -> check for more at once
+            engine = sup.state["engines"]["mimikatz"]
+            self.assertEqual(engine["status"], "idle")
+            self.assertEqual(engine["next_run"], 221.0)
+            clock.now = 221.5
+            sup.tick(221.5)   # nothing left to parse: waiting, drain over
+            engine = sup.state["engines"]["mimikatz"]
+            self.assertEqual(engine["status"], "waiting")
+            self.assertEqual(engine["next_run"], 236.5)  # 221.5 + retry_interval 15
+            self.assertEqual(len(procs.procs), 2)
+            sup.stop()
+
+    def test_disabled_mimikatz_does_not_launch_on_boot(self):
+        with tempfile.TemporaryDirectory() as td:
+            clone, cfg = self._clone_cfg(td)
+            cfg["enabled"] = False
+            self._loot(td)
+            procs = _ProcRecorder()
+            sup = self._supervisor(td, cfg=cfg, procs=procs)
+            sup.start()
+            sup.tick(100.0)
+            sup.tick(100.5)
+            sup.tick(400.0)
+            engine = sup.state["engines"]["mimikatz"]
+            self.assertEqual(engine["status"], "disabled")
+            self.assertEqual(engine["runs"], 0)
+            self.assertIsNone(engine["next_run"])
+            self.assertEqual(procs.procs, [])
+            sup.stop()
+            # The supervisor-level switch keeps it off too.
+            procs2 = _ProcRecorder()
+            sup2 = self._supervisor(td, cfg=dict(cfg, enabled=True), procs=procs2,
+                                    config={"enabled": False})
+            sup2.start()
+            sup2.tick(100.0)
+            self.assertEqual(sup2.state["engines"]["mimikatz"]["status"], "disabled")
+            self.assertEqual(procs2.procs, [])
+            sup2.stop()
+
+    def test_auto_start_false_keeps_mimikatz_off_on_boot(self):
+        with tempfile.TemporaryDirectory() as td:
+            clone, cfg = self._clone_cfg(td)
+            cfg["auto_start"] = False
+            self._loot(td)
+            procs = _ProcRecorder()
+            sup = self._supervisor(td, cfg=cfg, procs=procs)
+            sup.start()
+            sup.tick(100.0)
+            sup.tick(250.0)
+            engine = sup.state["engines"]["mimikatz"]
+            self.assertEqual(engine["status"], "idle")
+            self.assertEqual(engine["runs"], 0)
+            self.assertEqual(procs.procs, [])
+            sup.stop()
+
+    def test_clone_discovered_boot_launch_uses_wine_argv(self):
+        with tempfile.TemporaryDirectory() as td:
+            clone, cfg = self._clone_cfg(td)
+            exe = str(clone / "x64" / "mimikatz.exe")
+            self._loot(td)
+            procs = _ProcRecorder()
+            sup = self._supervisor(td, cfg=cfg, procs=procs)
+            sup.start()
+            state = sup.state
+            engine = state["engines"]["mimikatz"]
+            self.assertEqual(engine["status"], "running")
+            self.assertEqual(engine["binary"], exe)
+            self.assertEqual(engine["binary_source"], "clone")
+            self.assertEqual(engine["runs"], 1)
+            self.assertEqual(len(procs.procs), 1)
+            cmd = procs.procs[0].cmd
+            self.assertEqual(cmd[0], "/usr/bin/wine64")
+            self.assertEqual(cmd[1], exe)
+            self.assertTrue(cmd[2].startswith("sekurlsa::minidump "))
+            self.assertIn("sekurlsa::logonpasswords", cmd)
+            self.assertEqual(cmd[-1], "exit")
+            self.assertTrue(state["mimikatz_clone"]["launchable"])
+            self.assertEqual(state["mimikatz_clone"]["wine"], "/usr/bin/wine64")
+            self.assertIn(state["mimikatz_clone"]["via"], ("wine", "exe"))
+            sup.stop()
+
+    def test_clone_discovered_boot_launch_on_first_tick_uses_wine_argv(self):
+        with tempfile.TemporaryDirectory() as td:
+            clone, cfg = self._clone_cfg(td)
+            exe = str(clone / "x64" / "mimikatz.exe")
+            procs = _ProcRecorder()
+            sup = self._supervisor(td, cfg=cfg, procs=procs)
+            sup.start()
+            engine = sup.state["engines"]["mimikatz"]
+            self.assertEqual(engine["status"], "waiting")
+            self.assertEqual(engine["binary"], exe)
+            self.assertEqual(engine["binary_source"], "clone")
+            self.assertEqual(engine["next_run"], 100.0)
+            self.assertEqual(procs.procs, [])
+            self._loot(td)
+            sup.tick(100.0)  # boot tick, same fake clock -> wine launch at once
+            engine = sup.state["engines"]["mimikatz"]
+            self.assertEqual(engine["status"], "running")
+            self.assertEqual(engine["runs"], 1)
+            cmd = procs.procs[0].cmd
+            self.assertEqual(cmd[:2], ["/usr/bin/wine64", exe])
+            self.assertEqual(cmd[-1], "exit")
+            sup.stop()
+
+    def test_source_only_clone_boot_shows_reason_and_launches_on_first_tick(self):
+        with tempfile.TemporaryDirectory() as td:
+            clone, cfg = self._clone_cfg(td, exe_rel=None)
+            procs = _ProcRecorder()
+            sup = self._supervisor(td, cfg=cfg, procs=procs)
+            sup.start()
+            engine = sup.state["engines"]["mimikatz"]
+            self.assertEqual(engine["status"], "degraded")
+            self.assertTrue(engine["standin"])
+            self.assertEqual(engine["next_run"], 100.0)  # due at once on the first tick
+            self.assertIn("source only", engine["reason"])
+            self.assertIn(str(clone), engine["reason"])
+            # x64/mimikatz.exe lands in the clone before the first tick.
+            (clone / "x64").mkdir(exist_ok=True)
+            (clone / "x64" / "mimikatz.exe").write_bytes(b"MZ")
+            self._loot(td)
+            sup.tick(100.0)
+            engine = sup.state["engines"]["mimikatz"]
+            self.assertEqual(engine["status"], "running")
+            self.assertEqual(engine["binary"], str(clone / "x64" / "mimikatz.exe"))
+            self.assertEqual(engine["binary_source"], "clone")
+            self.assertEqual(procs.procs[0].cmd[:2],
+                             ["/usr/bin/wine64", str(clone / "x64" / "mimikatz.exe")])
+            sup.stop()
+
+    def test_source_only_clone_boot_uses_pypykatz_when_it_is_on_path(self):
+        with tempfile.TemporaryDirectory() as td:
+            clone, cfg = self._clone_cfg(td, exe_rel=None)
+            procs = _ProcRecorder()
+            sup = self._supervisor(td, cfg=cfg, which=_which_factory({"pypykatz"}),
+                                   procs=procs)
+            sup.start()
+            engine = sup.state["engines"]["mimikatz"]
+            self.assertEqual(engine["status"], "waiting")
+            self.assertEqual(engine["binary"], "/usr/bin/pypykatz")
+            self.assertEqual(engine["binary_source"], "path")
+            self.assertEqual(engine["next_run"], 100.0)
+            self.assertIn("waiting for loot", engine["reason"])
+            self._loot(td)
+            sup.tick(100.0)
+            engine = sup.state["engines"]["mimikatz"]
+            self.assertEqual(engine["status"], "running")
+            self.assertEqual(procs.procs[0].cmd[:3], ["/usr/bin/pypykatz", "lsa", "minidump"])
+            sup.stop()
 
 
 class SupervisorTests(unittest.TestCase):
@@ -1727,6 +2002,24 @@ class MetasploitQueueTests(unittest.TestCase):
             plugin.on_tick(loki.shared_state)
             self.assertEqual(len(loki.shared_state["metasploit_queue"]), 1)
             plugin.on_stop()
+
+
+class MarauderPortFallbackTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows COM-port fallback")
+    def test_serial_ports_prefers_esp32_vids_then_falls_back_to_all_com_ports(self):
+        class _P:
+            def __init__(self, device, vid=None):
+                self.device = device
+                self.vid = vid
+
+        with mock.patch(
+            "serial.tools.list_ports.comports",
+            return_value=[_P("COM3", 0x057E), _P("COM10", 0x303A)],
+        ):
+            self.assertEqual(capture_engines_module.serial_ports(), ["COM10"])
+        with mock.patch("serial.tools.list_ports.comports", return_value=[_P("COM3", 0x057E)]):
+            self.assertEqual(capture_engines_module.serial_ports(), ["COM3"])
+            self.assertEqual(capture_engines_module.marauder_port({}), "COM3")
 
 
 if __name__ == "__main__":

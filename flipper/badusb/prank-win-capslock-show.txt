@@ -1,0 +1,9 @@
+REM TITLE: Blinks Caps Lock 25 times like a tiny light show
+REM OS: Windows 10/11
+REM RISK: low - harmless fun
+REM REQUIRES: Run dialog
+REM USAGE: arm + run on the target
+DELAY 400
+DEFAULT_DELAY 120
+CAPSLOCK
+REPEAT 24

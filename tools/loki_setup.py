@@ -7,14 +7,22 @@ re-run: everything that is already installed is skipped.
 Steps (run all, in this order, unless you name a subset or --skip them):
 
   dirs      State + log directories (/var/lib/loki, /var/log/loki, /etc/loki/conf.d, ~/.local/share/loki)
+            plus the capture run dir + handshakes dir from config (default ~/.local/share/loki/captures)
   base      Base apt packages (git, python3-venv, python3-pip, python3-pil, curl, gnupg, iw, ...)
   venv      .venv with requirements.txt (Pillow, requests) + pyserial
-  config    Validate config.toml; repair/install atomically (backup + git HEAD); --config-source FILE
+  config    Validate config.toml; repair/install atomically (backup + git HEAD or config.example.toml); --config-source FILE
   engines   Every capture engine: tools/install_capture_engines.sh + tools/provision_engines.sh
   badusb    BadUSB USB HID gadget (dwc2 overlay + scripts/setup_badusb_gadget.sh) + user payload folder
   krawl     Optional Krawl honeypot (scripts/setup_krawl_pi.sh) - opt-in: --with-krawl or name it
   service   Install loki.service (paths rewritten to this checkout), enable + restart, link loki-setup on PATH
   verify    tools/engine_ids.py --check, tools/preflight.py, tools/selfcheck.py -q
+
+Modes:
+  loki-setup                full install (all default steps above)
+  loki-setup --game-only    game screen first: dirs, venv, config, service, verify only
+                            (skips base, engines, badusb, krawl; the TFT boots with the
+                            themes, dragon, companions and the krawl page, no downloads)
+  loki-setup tools          install capture engines on demand later (engines + verify)
 
 Exit status: 0 when no step failed (warnings and skips are fine), 1 when a
 step failed, 2 on a usage error.
@@ -212,6 +220,18 @@ def _git_head_config(repo):
         return None
 
 
+def _example_config(repo):
+    """config.example.toml from the checkout (the tracked template), or None."""
+    repo = Path(repo)
+    example = repo / "config.example.toml"
+    if not example.is_file():
+        return None
+    try:
+        return example.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
 def _backup_file(path, suffix):
     """Copy path to path + suffix (never overwrites an older backup)."""
     path = Path(path)
@@ -328,16 +348,24 @@ def install_config(target, *, source=None, repo=None, dry_run=False, stamp=None)
         result.update(ok=True, status="installed", source=source_origin)
         return result
 
-    # Target missing or broken: candidate is the explicit source, else git HEAD.
+    # Target missing or broken: candidate is the explicit source, else git HEAD,
+    # else the config.example.toml template the repo ships (fresh clones have no config.toml).
     candidate_text = source_text
     candidate_origin = source_origin
     if candidate_text is None and repo is not None:
-        head_text = _git_head_config(repo)
-        if head_text is not None:
-            head_problems, _n, _d = validate_config_text(head_text)
-            if not head_problems:
-                candidate_text = head_text
-                candidate_origin = "git HEAD:config.toml"
+        candidates = (
+            ("git HEAD:config.toml", lambda: _git_head_config(repo)),
+            ("config.example.toml", lambda: _example_config(repo)),
+        )
+        for origin, load in candidates:
+            text = load()
+            if text is None:
+                continue
+            cand_problems, _n, _d = validate_config_text(text)
+            if not cand_problems:
+                candidate_text = text
+                candidate_origin = origin
+                break
     if candidate_text is None:
         result["problems"] = list(current_problems) + [
             "no valid config to restore from (pass --config-source FILE)"
@@ -367,36 +395,61 @@ def _unit_app_path(app_dir):
     return Path(raw).resolve().as_posix()
 
 
-def render_service_unit(text, app_dir):
-    """Rewrite loki.service from /opt/loki to app_dir and validate the result."""
+GAME_ONLY_UNIT_NOTE = "# game-only: capture engines are installed on demand (run ./loki-setup tools)"
+
+
+def _game_only_unit(text):
+    """Disable the boot-time engine provisioning line (game-only first boot)."""
+    out = []
+    for line in text.split("\n"):
+        stripped = line.strip()
+        if stripped.startswith("ExecStartPre=") and "provision_engines.sh" in stripped:
+            out.append(GAME_ONLY_UNIT_NOTE)
+            out.append("#" + line)
+            continue
+        out.append(line)
+    return "\n".join(out)
+
+
+def render_service_unit(text, app_dir, game_only=False):
+    """Rewrite loki.service from /opt/loki to app_dir and validate the result.
+
+    game_only=True comments out the boot-time provision_engines.sh ExecStartPre
+    so the first boot boots the game screen immediately; engines are installed
+    on demand with ./loki-setup tools.
+    """
     app = _unit_app_path(app_dir)
     body = text.replace("\r\n", "\n")
     if app == "/opt/loki":
-        return body
-    if " " not in app:
-        return body.replace("/opt/loki", app)
-    out = []
-    for line in body.split("\n"):
-        stripped = line.strip()
-        if stripped.startswith("WorkingDirectory="):
-            value = stripped.split("=", 1)[1].replace("/opt/loki", app)
-            out.append("WorkingDirectory=%s" % _quote_unit_word(value))
-            continue
-        if stripped.startswith(("ExecStart=", "ExecStartPre=", "ExecStartPost=", "ExecStop=")):
-            key, value = stripped.split("=", 1)
-            prefix = ""
-            if key in ("ExecStartPre", "ExecStartPost") and value.startswith("-"):
-                prefix, value = "-", value[1:]
-            words = []
-            for word in value.split():
-                if "/opt/loki" in word:
-                    words.append(_quote_unit_word(word.replace("/opt/loki", app)))
-                else:
-                    words.append(word)
-            out.append("%s=%s%s" % (key, prefix, " ".join(words)))
-            continue
-        out.append(line.replace("/opt/loki", app))
-    return "\n".join(out)
+        rendered = body
+    elif " " not in app:
+        rendered = body.replace("/opt/loki", app)
+    else:
+        out = []
+        for line in body.split("\n"):
+            stripped = line.strip()
+            if stripped.startswith("WorkingDirectory="):
+                value = stripped.split("=", 1)[1].replace("/opt/loki", app)
+                out.append("WorkingDirectory=%s" % _quote_unit_word(value))
+                continue
+            if stripped.startswith(("ExecStart=", "ExecStartPre=", "ExecStartPost=", "ExecStop=")):
+                key, value = stripped.split("=", 1)
+                prefix = ""
+                if key in ("ExecStartPre", "ExecStartPost") and value.startswith("-"):
+                    prefix, value = "-", value[1:]
+                words = []
+                for word in value.split():
+                    if "/opt/loki" in word:
+                        words.append(_quote_unit_word(word.replace("/opt/loki", app)))
+                    else:
+                        words.append(word)
+                out.append("%s=%s%s" % (key, prefix, " ".join(words)))
+                continue
+            out.append(line.replace("/opt/loki", app))
+        rendered = "\n".join(out)
+    if game_only:
+        rendered = _game_only_unit(rendered)
+    return rendered
 
 
 def _quote_unit_word(word):
@@ -438,6 +491,7 @@ class SetupContext:
         self.force = bool(args.force)
         self.no_service = bool(getattr(args, "no_service", False))
         self.no_link = bool(getattr(args, "no_link", False))
+        self.game_only = bool(getattr(args, "game_only", False))
         self.sysroot = (self.env.get("LOKI_SETUP_SYSROOT") or "").rstrip("/\\")
         self.state_dir = Path(
             os.path.expanduser(self.env.get("LOKI_STATE_DIR") or "~/.local/share/loki")
@@ -581,16 +635,61 @@ def _ensure_dir(ctx, path):
         return "created" if proc.returncode == 0 else "failed"
 
 
-def step_dirs(ctx):
+def capture_dirs(cfg, state_dir):
+    """(run_dir, handshakes_dir) from [plugins.capture_engines], else state defaults.
+
+    The supervisor defaults to ~/.local/share/loki/captures (handshakes in
+    <run_dir>/handshakes).  When LOKI_STATE_DIR overrides the state dir the
+    defaults follow it, so a test or staged install never touches the real home.
+    """
+    run_dir = ""
+    handshakes = ""
+    if isinstance(cfg, dict):
+        plugins = cfg.get("plugins") if isinstance(cfg.get("plugins"), dict) else {}
+        ce = plugins.get("capture_engines") if isinstance(plugins.get("capture_engines"), dict) else {}
+        if isinstance(ce.get("run_dir"), str) and ce["run_dir"].strip():
+            run_dir = ce["run_dir"].strip()
+        if isinstance(ce.get("handshake_dir"), str) and ce["handshake_dir"].strip():
+            handshakes = ce["handshake_dir"].strip()
+    run_path = Path(run_dir).expanduser() if run_dir else Path(state_dir) / "captures"
+    hs_path = Path(handshakes).expanduser() if handshakes else run_path / "handshakes"
+    return run_path, hs_path
+
+
+def runtime_dirs(cfg, state_dir):
+    """Runtime dirs a Loki install boots with: state dir, loot vault, run dir, handshakes.
+
+    The loot vault (<state>/vault) is local state like captures/ and handshakes/:
+    the runtime vault plugin fills it, it is gitignored and repo_audit flags it
+    as state if it ever shows up in the release tree.
+    """
+    run_dir, handshakes = capture_dirs(cfg, state_dir)
+    return [Path(state_dir), Path(state_dir) / "vault", run_dir, handshakes]
+
+
+def ensure_runtime_dirs(ctx, cfg=None):
+    """Create the runtime dirs idempotently (dry-run aware).  Returns (created, failed)."""
     created, failed = [], []
-    for path in (ctx.state_dir, ctx.state_dir / "badusb" / "payloads"):
+    for path in runtime_dirs(cfg, ctx.state_dir):
         outcome = _ensure_dir(ctx, path)
         if outcome == "created":
             created.append(str(path))
         elif outcome == "failed":
             failed.append(str(path))
-    sys_dirs = list(DEFAULT_SYS_DIRS)
+    return created, failed
+
+
+def step_dirs(ctx):
     cfg = ctx.read_repo_config()
+    created, failed = ensure_runtime_dirs(ctx, cfg)
+    payloads = ctx.state_dir / "badusb" / "payloads"
+    outcome = _ensure_dir(ctx, payloads)
+    if outcome == "created":
+        created.append(str(payloads))
+    elif outcome == "failed":
+        failed.append(str(payloads))
+    run_dir, handshakes = capture_dirs(cfg, ctx.state_dir)
+    sys_dirs = list(DEFAULT_SYS_DIRS)
     if cfg:
         main_cfg = cfg.get("main") if isinstance(cfg.get("main"), dict) else {}
         for key in ("state_dir", "log_dir", "confd"):
@@ -600,7 +699,8 @@ def step_dirs(ctx):
     sys_dirs = sorted(set(sys_dirs))
     if os.name == "nt" and not ctx.sysroot:
         outcome = "warn" if failed else "ok"
-        detail = "user state dir ready: %s; Linux system dirs skipped on Windows" % ctx.state_dir
+        detail = "user state dir ready: %s; handshakes: %s; Linux system dirs skipped on Windows" % (
+            ctx.state_dir, handshakes)
         if created:
             detail += "; created " + ", ".join(created)
         if failed:
@@ -614,7 +714,7 @@ def step_dirs(ctx):
         elif res == "failed":
             failed.append(str(path))
     outcome = "warn" if failed else "ok"
-    detail = "state: %s" % ctx.state_dir
+    detail = "state: %s; handshakes: %s" % (ctx.state_dir, handshakes)
     if created:
         detail += "; created " + ", ".join(created)
     if failed:
@@ -729,6 +829,9 @@ def step_config(ctx):
 
 def step_engines(ctx):
     repo = ctx.repo
+    # "./loki-setup tools" can run before (or without) the dirs step: create the
+    # state dir, loot vault, run dir and handshakes first so engines + verify have them.
+    ensure_runtime_dirs(ctx, ctx.read_repo_config())
     install = repo / "tools" / "install_capture_engines.sh"
     provision = repo / "tools" / "provision_engines.sh"
     if not install.is_file() and not provision.is_file():
@@ -903,11 +1006,13 @@ def step_service(ctx):
     unit_src = ctx.repo / "loki.service"
     if not unit_src.is_file():
         raise StepError("loki.service not found in %s" % ctx.repo)
-    rendered = render_service_unit(unit_src.read_text(encoding="utf-8"), ctx.repo)
+    rendered = render_service_unit(unit_src.read_text(encoding="utf-8"), ctx.repo, game_only=ctx.game_only)
     problems = validate_service_unit(rendered)
     if problems:
         raise StepError("loki.service is not usable: " + "; ".join(problems))
     notes = []
+    if ctx.game_only:
+        notes.append("game-only unit: no boot-time engine provisioning (./loki-setup tools installs engines on demand)")
     if ctx.no_service:
         notes.append("unit not installed (--no-service)")
     else:
@@ -944,6 +1049,9 @@ def _labelled(name, line):
 def step_verify(ctx):
     vpy = venv_python(ctx.venv_dir)
     py = str(vpy) if vpy.is_file() else sys.executable
+    # selfcheck treats a missing handshakes dir as a hard problem: make sure the
+    # runtime dirs exist even when verify runs on its own.
+    ensure_runtime_dirs(ctx, ctx.read_repo_config())
     notes = []
     issues = 0
     ids_py = ctx.repo / "tools" / "engine_ids.py"
@@ -1006,6 +1114,14 @@ STEPS = [
          "tools/engine_ids.py --check, tools/preflight.py and tools/selfcheck.py -q"),
 ]
 
+# --game-only: the game screen first.  dirs + venv + the validated config + the
+# service unit (which boots Loki) + verify; the base apt packages, the capture
+# engines, BadUSB and the krawl deploy are skipped.  Engines come later with
+# "./loki-setup tools" (or "./loki-setup engines").
+GAME_ONLY_STEPS = ("dirs", "venv", "config", "service", "verify")
+# Commands you can name where a step id is expected.
+STEP_COMMANDS = {"tools": ("engines", "verify")}
+
 
 # ---------------------------------------------------------------------------
 # Step selection + output
@@ -1021,21 +1137,49 @@ def _split_names(items):
     return names
 
 
+def _expand_names(names):
+    """Expand command aliases (tools -> engines, verify) into step ids."""
+    out = []
+    for name in names:
+        for step_id in STEP_COMMANDS.get(name, (name,)):
+            if step_id not in out:
+                out.append(step_id)
+    return out
+
+
 def select_steps(args):
     known = [step.id for step in STEPS]
-    requested = _split_names(args.steps)
-    for name in requested:
-        if name not in known:
-            raise UsageError("unknown step %r (known: %s)" % (name, ", ".join(known)))
-    skipped = set()
-    for name in _split_names(args.skip):
-        if name not in known:
-            raise UsageError("unknown step %r (known: %s)" % (name, ", ".join(known)))
-        skipped.add(name)
+    commands = list(STEP_COMMANDS)
+    raw_requested = _split_names(args.steps)
+    raw_skipped = _split_names(args.skip)
+    for name in raw_requested + raw_skipped:
+        if name not in known and name not in commands:
+            raise UsageError(
+                "unknown step %r (known: %s; commands: %s)"
+                % (name, ", ".join(known), ", ".join(commands))
+            )
+    game_only = bool(getattr(args, "game_only", False))
+    if game_only:
+        if args.with_krawl or args.all:
+            raise UsageError(
+                "--with-krawl/--all cannot be combined with --game-only (the krawl deploy is skipped; "
+                "run ./loki-setup krawl later)"
+            )
+        for name in raw_requested:
+            if name not in GAME_ONLY_STEPS:
+                raise UsageError(
+                    "%r is not part of --game-only (it runs the game screen only: %s). "
+                    "Run ./loki-setup tools later for the capture engines, or ./loki-setup "
+                    "without --game-only for the full install." % (name, ", ".join(GAME_ONLY_STEPS))
+                )
+    requested = _expand_names(raw_requested)
+    skipped = set(_expand_names(raw_skipped))
     chosen = []
     for step in STEPS:
         optional_wanted = args.all or (step.id == "krawl" and args.with_krawl)
-        if requested:
+        if game_only:
+            want = step.id in (requested or GAME_ONLY_STEPS)
+        elif requested:
             want = step.id in requested or (step.optional and optional_wanted)
         else:
             want = (not step.optional) or optional_wanted
@@ -1057,6 +1201,8 @@ def print_steps(say=print):
     say("")
     say("Run a subset:  loki-setup config engines      Skip:  loki-setup --skip badusb")
     say("Dry run:       loki-setup --dry-run            Everything incl. optional:  loki-setup --all")
+    say("Game first:    loki-setup --game-only         (%s)" % ", ".join(GAME_ONLY_STEPS))
+    say("Tools later:   loki-setup tools               (%s, on demand)" % ", ".join(STEP_COMMANDS["tools"]))
     say(RECOVERY_LINE)
 
 
@@ -1100,9 +1246,16 @@ def print_summary(ctx, steps):
     for step in optional_missing:
         counts["skip"] += 1
         ctx.say("  [skip] %-8s optional - run ./loki-setup %s (or --with-krawl / --all)" % (step.id, step.id))
+    if getattr(ctx, "game_only", False):
+        for step_id in ("engines", "badusb"):
+            if step_id not in ran:
+                counts["skip"] += 1
+                ctx.say("  [skip] %-8s game-only - run ./loki-setup tools (engines) or ./loki-setup (full) later" % step_id)
     total_time = sum(item[4] for item in ctx.results)
     ctx.say("")
     ctx.say("Next:")
+    if getattr(ctx, "game_only", False):
+        ctx.say("  tools on demand: ./loki-setup tools   (capture engines + verify, any time later)")
     ctx.say("  restart Loki:   sudo systemctl restart loki.service")
     ctx.say("  logs:           sudo journalctl -u loki.service -f")
     ctx.say("  dashboard:      http://<pi-ip>:8082/   (status JSON: /api/status)")
@@ -1126,10 +1279,17 @@ def build_parser():
         description=(
             "One command after git clone: install every optional Loki tool "
             "(venv, validated config.toml, every capture engine, BadUSB gadget, "
-            "systemd unit, path link) and verify them."
+            "systemd unit, path link) and verify them.  --game-only installs just "
+            "what the game screen needs (dirs, venv, config, service, verify); "
+            "'loki-setup tools' adds the capture engines on demand later."
         ),
         epilog=(
             "Steps: " + ", ".join(s.id for s in STEPS) + "\n"
+            "Commands: " + ", ".join("%s (%s)" % (k, "+".join(v)) for k, v in STEP_COMMANDS.items()) + "\n"
+            "Modes:\n"
+            "  loki-setup               full install (every default step)\n"
+            "  loki-setup --game-only   dirs, venv, config, service, verify only (no engine/badusb/krawl downloads)\n"
+            "  loki-setup tools         capture engines on demand later (engines + verify)\n"
             "Run a subset by naming steps (loki-setup config engines) or --skip badusb.\n"
             "Environment: LOKI_NO_SUDO=1, LOKI_STATE_DIR, LOKI_SETUP_REPO, LOKI_SETUP_SYSROOT,\n"
             "LOKI_SETUP_UNIT_DIR, LOKI_SETUP_BIN_DIR, LOKI_SETUP_SYSTEMD_DIR, LOKI_SETUP_PYTHON,\n"
@@ -1138,7 +1298,18 @@ def build_parser():
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("steps", nargs="*", metavar="STEP", help="run only these step ids (see --list)")
+    parser.add_argument(
+        "steps",
+        nargs="*",
+        metavar="STEP",
+        help="run only these step ids, or the command 'tools' (capture engines on demand); see --list",
+    )
+    parser.add_argument(
+        "--game-only",
+        action="store_true",
+        help="game screen first: run only %s (skips base, engines, badusb and the krawl deploy; "
+        "use 'loki-setup tools' later for the capture engines)" % ", ".join(GAME_ONLY_STEPS),
+    )
     parser.add_argument("--list", action="store_true", help="list the steps and exit")
     parser.add_argument("--dry-run", "-n", action="store_true", help="print every command and write without doing it")
     parser.add_argument("--skip", action="append", default=[], metavar="STEP[,STEP]", help="skip these step ids (repeatable)")

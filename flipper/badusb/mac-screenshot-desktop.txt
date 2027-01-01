@@ -1,0 +1,7 @@
+REM TITLE: Takes a full screenshot to the Desktop (Cmd+Shift+3)
+REM OS: macOS
+REM RISK: low - no lasting change
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 300
+GUI SHIFT 3

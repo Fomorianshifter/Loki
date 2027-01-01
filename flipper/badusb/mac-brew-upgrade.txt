@@ -1,0 +1,12 @@
+REM TITLE: Updates Homebrew and upgrades every installed formula
+REM OS: macOS
+REM RISK: medium - installs software
+REM REQUIRES: macOS Terminal, Homebrew
+REM USAGE: arm + run on the target
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN brew update; brew upgrade

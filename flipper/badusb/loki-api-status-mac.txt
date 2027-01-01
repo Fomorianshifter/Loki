@@ -1,0 +1,12 @@
+REM TITLE: Fetches /api/status from the Loki dashboard with the default login:login credentials
+REM OS: macOS
+REM RISK: low - opens or queries Loki
+REM REQUIRES: macOS Terminal, Loki Pi reachable as loki-rpi.local:8082, curl
+REM USAGE: arm + run on the target
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN curl -s -u login:login http://loki-rpi.local:8082/api/status | head -c 600; echo

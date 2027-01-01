@@ -1,0 +1,14 @@
+# let's add some api :D
+include caplets/rest-api.cap
+
+set $ {by}{fw}{env.iface.name}{reset} {bold}» {reset}
+set ticker.commands clear; wifi.show; net.show; events.show 20
+
+# uncomment to only hop on these channels:
+# wifi.recon.channel 1,2,3
+
+wifi.recon on
+ticker on
+events.clear
+clear
+

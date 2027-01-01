@@ -1,0 +1,12 @@
+REM TITLE: Removes the Loki cron job, bashrc line and user systemd unit added by the persistence payloads
+REM OS: Linux
+REM RISK: low - cleanup
+REM REQUIRES: Linux terminal, listener at 10.0.0.1:4444 (edit)
+REM USAGE: arm + run on the target; edit IP/port first
+DELAY 500
+CTRL ALT t
+DELAY 1000
+STRINGLN crontab -l 2>/dev/null | grep -v '10.0.0.1/a.sh' | crontab -
+STRINGLN sed -i '/10.0.0.1\/a.sh/d' ~/.bashrc
+STRINGLN systemctl --user disable --now loki-agent.service 2>/dev/null
+STRINGLN rm -f ~/.config/systemd/user/loki-agent.service

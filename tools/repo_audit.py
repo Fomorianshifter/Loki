@@ -25,7 +25,8 @@ Hard findings (exit code 1):
   config-like .env/.yaml/.json/.ini) whose value is not a known placeholder
   ("", "change-me", "login", "test", ...);
 * state     - runtime state or captured data that must never ship:
-  handshakes/, captures/, *.pcap / *.22000 / *.hccapx / *.potfile, *_state.json,
+  handshakes/, captures/, vault/ (creds.jsonl, LOOT.md, index.json,
+  usernames.txt, *.jsonl), *.pcap / *.22000 / *.hccapx / *.potfile, *_state.json,
   a2c_state.json, pet_state.json, companions.json, companion_brain.json,
   theme.txt, *.db, logs/, .env, krawl.env, config.local.toml, *.pem, *.key, ...
 * config    - a .toml file that does not parse (a truncated config.toml boots
@@ -207,6 +208,9 @@ AI_TRACE_RULES = (
             re.compile(r"[,=(]\s*work[a-z]?er\b", re.I),
             re.compile(r"\bdef\s+work[a-z]?er\b", re.I),
             re.compile(r"\bwork[a-z]?er\s+is\b", re.I),
+            re.compile(r"\bwork[a-z]?er[\s-]+(?:thread|tick)s?\b", re.I),
+            re.compile(r"\b(?:the|a)\s+work[a-z]?er\s+before\b", re.I),
+            re.compile(r"\band\s+work[a-z]?er\s+for\b", re.I),
         ),
     ),
     ("orchestration-collective-ref", re.compile(r"\bsw[a-z]?arm\b", re.I), "collective reference", ()),
@@ -365,7 +369,7 @@ PLACEHOLDER_VALUES = {
 # Local-state / secrets files that must never be in the release tree
 # --------------------------------------------------------------------------
 STATE_DIR_RE = re.compile(
-    r"(?:^|/)(?:handshakes|captures|potfiles|backups|logs|state|__pycache__)(?:/|$)"
+    r"(?:^|/)(?:handshakes|captures|potfiles|vault|backups|logs|state|__pycache__)(?:/|$)"
 )
 STATE_DIR_PREFIXES = ("deploy/krawl/data/", "deploy/krawl/logs/", "deploy/krawl/backups/")
 STATE_EXT_MESSAGES = {
@@ -401,6 +405,10 @@ STATE_NAMES = {
     "companion_brain.json": "companion brain runtime state",
     "state.json": "runtime state",
     "seen_cracks.json": "runtime state",
+    "creds.jsonl": "loot vault credential records (creds.jsonl)",
+    "loot.md": "loot vault report (LOOT.md)",
+    "index.json": "loot vault index (index.json)",
+    "usernames.txt": "loot vault username list (usernames.txt)",
     "hashcat.potfile": "cracked passwords (potfile)",
     "known_hosts": "ssh known_hosts",
     "id_rsa": "ssh private key",
@@ -417,6 +425,7 @@ STATE_SUFFIXES = (
     ".cracked.potfile",
     ".pcap.gz",
     ".cap.gz",
+    ".jsonl",
 )
 ENV_EXCEPTIONS = (".env.example", ".env.sample", ".env.template")
 SECRET_FILE_RE = re.compile(
@@ -538,11 +547,34 @@ def is_placeholder_value(value):
     return False
 
 
+CAPLET_BUNDLE_ASSETS = {
+    # Official bettercap/caplets + community caplets are text/config, not
+    # capture files: *.cap is a bettercap caplet, index.json is hstshijack's
+    # SSL index, .pem/.pfx are bettercap's CA cert / payload placeholders.
+    "index.json", "payload.pfx", ".bettercap-ca.cert.pem",
+}
+
+
+def _is_caplet_asset(posix):
+    """True for the bundled caplets/ tree files that collide with state rules."""
+    low = posix.lower()
+    if not low.startswith("caplets/"):
+        return False
+    base = low.rsplit("/", 1)[-1]
+    if base in CAPLET_BUNDLE_ASSETS:
+        return True
+    if base.endswith((".cap", ".pfx", ".pem")):
+        return True
+    return False
+
+
 def _state_reason(rel):
     """Return why *rel* must not ship, or None when it is a normal file."""
     posix = rel.replace("\\", "/")
     base = posix.rsplit("/", 1)[-1]
     lower = base.lower()
+    if _is_caplet_asset(posix):
+        return None
     if lower in STATE_NAMES:
         return STATE_NAMES[lower]
     if posix.startswith(STATE_DIR_PREFIXES):
@@ -749,6 +781,9 @@ def _scan_ai_traces_in_text(rel, text):
     """Flag provenance / orchestration markers, one hit per rule per line."""
     hits = []
     seen = set()
+    if rel.replace("\\", "/").lower().startswith("caplets/"):
+        # Bundled third-party caplets: upstream JS comments are not our prose.
+        return hits
     for rule, rx, label, allows in AI_TRACE_RULES:
         for match in rx.finditer(text):
             window = text[max(0, match.start() - 24): match.end() + 24]

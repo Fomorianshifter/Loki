@@ -9,7 +9,9 @@ really installed) and the docs / README pointers.
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -65,6 +67,36 @@ def _write(path, text):
     return path
 
 
+def _stock_config_path():
+    """The config template the repo ships (config.toml is gitignored and may be absent)."""
+    for name in ("config.example.toml", "config.toml"):
+        path = ROOT / name
+        if path.is_file():
+            return path
+    raise AssertionError("the repo ships neither config.example.toml nor config.toml")
+
+
+# The smallest config a game-only install needs: the four tables main.py and
+# the validator require, and no capture-engine / BadUSB tables at all.
+GAME_ONLY_CONFIG = """# game-only minimal config: no capture engine or BadUSB tables
+[main]
+name = "loki"
+
+[ui]
+port = 8082
+
+[plugins.display]
+scene = "both"
+rotate_seconds = 0
+start_page = "scene"
+pages = ["scene", "brain", "tools", "krawl"]
+
+[plugins.ai_brain]
+enabled = true
+reward_clip = 10.0
+"""
+
+
 # ---------------------------------------------------------------------------
 # config.toml validation
 # ---------------------------------------------------------------------------
@@ -72,7 +104,7 @@ def _write(path, text):
 
 class ConfigValidationTests(unittest.TestCase):
     def test_stock_config_in_this_repo_is_valid(self):
-        text = (ROOT / "config.toml").read_text(encoding="utf-8")
+        text = _stock_config_path().read_text(encoding="utf-8")
         problems, _notes, data = loki_setup.validate_config_text(text)
         self.assertEqual(problems, [])
         self.assertIn("plugins", data)
@@ -96,7 +128,7 @@ class ConfigValidationTests(unittest.TestCase):
         self.assertTrue(any("[plugins.ai_brain]" in p for p in problems), problems)
 
     def test_truncation_inside_a_value_line_of_the_stock_config_is_rejected(self):
-        text = (ROOT / "config.toml").read_text(encoding="utf-8")
+        text = _stock_config_path().read_text(encoding="utf-8")
         lines = text.splitlines(keepends=True)
         index = next(i for i, line in enumerate(lines) if line.strip().startswith("scene ="))
         cut = "".join(lines[:index]) + lines[index][: len(lines[index]) // 2]
@@ -496,6 +528,7 @@ class FakeRepo:
     def _build_repo(self):
         r = self.root
         _write(r / "config.toml", VALID_CONFIG)
+        _write(r / "config.example.toml", VALID_CONFIG)
         _write(r / "requirements.txt", "Pillow>=9.2\nrequests>=2.31\n")
         shutil.copy2(str(ROOT / "loki.service"), str(r / "loki.service"))
         shutil.copy2(str(LAUNCHER), str(r / "loki-setup"))
@@ -655,6 +688,7 @@ class CliHarnessTests(unittest.TestCase):
         self.assertEqual((repo / backups[0]).read_text(encoding="utf-8"), VALID_CONFIG[:90])
 
     def test_config_step_fails_on_broken_config_with_no_source(self):
+        (self.fake.root / "config.example.toml").unlink()
         _write(self.fake.root / "config.toml", "[main]\nname = \"lo")
         proc = self.fake.run("config")
         out = proc.stdout + proc.stderr
@@ -820,6 +854,637 @@ class LauncherAndDocsTests(unittest.TestCase):
         self.assertIn("loki-setup", text)
         self.assertIn("docs/SETUP.md", text)
         self.assertIn("scripts/loki-recover.sh", text)
+
+
+
+# ---------------------------------------------------------------------------
+# Game-first mode: --game-only, ./loki-setup tools on demand
+# ---------------------------------------------------------------------------
+
+
+class GameFirstSelectionTests(unittest.TestCase):
+    def _args(self, *argv):
+        return loki_setup.build_parser().parse_args(list(argv))
+
+    def test_game_only_runs_dirs_venv_config_service_verify(self):
+        ids = [s.id for s in loki_setup.select_steps(self._args("--game-only"))]
+        self.assertEqual(ids, ["dirs", "venv", "config", "service", "verify"])
+        for skipped in ("base", "engines", "badusb", "krawl"):
+            self.assertNotIn(skipped, ids)
+
+    def test_game_only_named_subset_and_skip(self):
+        ids = [s.id for s in loki_setup.select_steps(self._args("--game-only", "config", "service"))]
+        self.assertEqual(ids, ["config", "service"])
+        ids = [s.id for s in loki_setup.select_steps(self._args("--game-only", "--skip", "verify"))]
+        self.assertEqual(ids, ["dirs", "venv", "config", "service"])
+
+    def test_game_only_rejects_steps_outside_the_game_set(self):
+        for bad in (("engines",), ("badusb",), ("krawl",), ("base",), ("tools",)):
+            with self.assertRaises(loki_setup.UsageError) as caught:
+                loki_setup.select_steps(self._args("--game-only", *bad))
+            message = str(caught.exception)
+            self.assertIn("--game-only", message)
+            self.assertIn("loki-setup tools", message)
+        for bad in (("--with-krawl",), ("--all",)):
+            with self.assertRaises(loki_setup.UsageError):
+                loki_setup.select_steps(self._args("--game-only", *bad))
+
+    def test_tools_command_selects_engines_and_verify(self):
+        ids = [s.id for s in loki_setup.select_steps(self._args("tools"))]
+        self.assertEqual(ids, ["engines", "verify"])
+        ids = [s.id for s in loki_setup.select_steps(self._args("tools", "--skip", "engines"))]
+        self.assertEqual(ids, ["verify"])
+        ids = [s.id for s in loki_setup.select_steps(self._args("tools", "--skip", "verify"))]
+        self.assertEqual(ids, ["engines"])
+        self.assertEqual(loki_setup.STEP_COMMANDS["tools"], ("engines", "verify"))
+
+    def test_full_install_with_no_args_is_unchanged(self):
+        ids = [s.id for s in loki_setup.select_steps(self._args())]
+        self.assertEqual(ids, ["dirs", "base", "venv", "config", "engines", "badusb", "service", "verify"])
+
+    def test_game_only_step_list_is_a_subset_of_the_real_steps(self):
+        known = [s.id for s in loki_setup.STEPS]
+        for step_id in loki_setup.GAME_ONLY_STEPS:
+            self.assertIn(step_id, known)
+        self.assertNotIn("tools", known)
+        self.assertNotIn("base", loki_setup.GAME_ONLY_STEPS)
+        self.assertNotIn("engines", loki_setup.GAME_ONLY_STEPS)
+        self.assertNotIn("badusb", loki_setup.GAME_ONLY_STEPS)
+        self.assertNotIn("krawl", loki_setup.GAME_ONLY_STEPS)
+
+
+class GameFirstConfigTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.dir = Path(self._tmp.name)
+
+    def test_config_without_engine_tables_validates(self):
+        problems, notes, data = loki_setup.validate_config_text(GAME_ONLY_CONFIG)
+        self.assertEqual(problems, [])
+        self.assertTrue(all("[build]" in note for note in notes), notes)
+        self.assertNotIn("capture_engines", data["plugins"])
+        self.assertNotIn("badusb", data["plugins"])
+        for keys in loki_setup.REQUIRED_TABLES:
+            self.assertNotIn("capture_engines", keys)
+            self.assertNotIn("engines", keys)
+
+    def test_fresh_clone_installs_config_from_the_shipped_example(self):
+        repo = self.dir / "repo"
+        _write(repo / "config.example.toml", GAME_ONLY_CONFIG)
+        target = repo / "config.toml"
+        result = loki_setup.install_config(target, repo=repo, stamp="T9")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["status"], "repaired")
+        self.assertEqual(result["source"], "config.example.toml")
+        self.assertEqual(target.read_text(encoding="utf-8"), GAME_ONLY_CONFIG)
+        self.assertEqual(
+            [p.name for p in repo.iterdir() if ".bak-" in p.name or ".broken-" in p.name], []
+        )
+
+    def test_git_head_config_still_wins_over_the_example(self):
+        if not GIT:
+            self.skipTest("git not available")
+        repo = self.dir / "repo"
+        repo.mkdir()
+        _write(repo / "config.toml", VALID_CONFIG)
+        examples = self.dir / "other"
+        _write(examples / "config.example.toml", GAME_ONLY_CONFIG)
+        shutil.copy2(str(examples / "config.example.toml"), str(repo / "config.example.toml"))
+        for cmd in (
+            [GIT, "-C", str(repo), "init", "-q"],
+            [GIT, "-C", str(repo), "add", "config.toml"],
+            [GIT, "-C", str(repo), "-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "-m", "cfg"],
+        ):
+            done = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+        _write(repo / "config.toml", "[main]\nbroken = ")
+        result = loki_setup.install_config(repo / "config.toml", repo=repo, stamp="T10")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["source"], "git HEAD:config.toml")
+        self.assertEqual((repo / "config.toml").read_text(encoding="utf-8"), VALID_CONFIG)
+
+    def test_broken_example_is_never_installed(self):
+        repo = self.dir / "repo"
+        _write(repo / "config.example.toml", "[main]\nbroken = ")
+        result = loki_setup.install_config(repo / "config.toml", repo=repo)
+        self.assertFalse(result["ok"])
+        self.assertFalse((repo / "config.toml").exists())
+
+    def test_explicit_source_is_still_preferred_over_the_example(self):
+        repo = self.dir / "repo"
+        _write(repo / "config.example.toml", GAME_ONLY_CONFIG)
+        source = self.dir / "mine.toml"
+        _write(source, VALID_CONFIG)
+        result = loki_setup.install_config(repo / "config.toml", source=source, repo=repo, stamp="T11")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["source"], str(source))
+        self.assertEqual((repo / "config.toml").read_text(encoding="utf-8"), VALID_CONFIG)
+
+    def test_capture_dirs_follow_config_or_state_defaults(self):
+        state = self.dir / "state"
+        run_dir, handshakes = loki_setup.capture_dirs(None, state)
+        self.assertEqual(run_dir, state / "captures")
+        self.assertEqual(handshakes, state / "captures" / "handshakes")
+        cfg = {
+            "plugins": {
+                "capture_engines": {
+                    "run_dir": str(self.dir / "runs"),
+                    "handshake_dir": str(self.dir / "hs"),
+                }
+            }
+        }
+        run_dir, handshakes = loki_setup.capture_dirs(cfg, state)
+        self.assertEqual(run_dir, self.dir / "runs")
+        self.assertEqual(handshakes, self.dir / "hs")
+
+
+class GameFirstUnitTests(unittest.TestCase):
+    def _unit(self):
+        return (ROOT / "loki.service").read_text(encoding="utf-8")
+
+    def test_game_only_unit_disables_boot_engine_provisioning(self):
+        rendered = loki_setup.render_service_unit(self._unit(), "/opt/loki", game_only=True)
+        self.assertEqual(loki_setup.validate_service_unit(rendered), [])
+        lines = rendered.split("\n")
+        active_pre = [line.strip() for line in lines if line.strip().startswith("ExecStartPre=")]
+        self.assertFalse(any("provision_engines.sh" in line for line in active_pre), active_pre)
+        self.assertTrue(any("preflight.py" in line for line in active_pre), active_pre)
+        self.assertTrue(any(line.strip().startswith("ExecStart=") and "main.py" in line for line in lines))
+        self.assertTrue(
+            any(line.strip().startswith("#") and "provision_engines.sh" in line for line in lines)
+        )
+        self.assertIn("game-only", rendered)
+        self.assertIn("TimeoutStartSec=", rendered)
+
+    def test_full_unit_still_provisions_engines_on_boot(self):
+        rendered = loki_setup.render_service_unit(self._unit(), "/opt/loki", game_only=False)
+        lines = [line.strip() for line in rendered.split("\n")]
+        self.assertTrue(
+            any(line.startswith("ExecStartPre=") and "provision_engines.sh" in line for line in lines)
+        )
+        self.assertNotIn("# game-only", rendered)
+
+    def test_game_only_unit_rewrites_a_custom_checkout_path(self):
+        rendered = loki_setup.render_service_unit(self._unit(), "/srv/my loki/Loki", game_only=True)
+        self.assertEqual(loki_setup.validate_service_unit(rendered), [])
+        self.assertNotIn("/opt/loki", rendered)
+        self.assertIn('WorkingDirectory="/srv/my loki/Loki"', rendered)
+        comments = [
+            line for line in rendered.split("\n")
+            if line.strip().startswith("#") and "provision_engines.sh" in line
+        ]
+        self.assertTrue(comments, rendered)
+        self.assertIn('"/srv/my loki/Loki/tools/provision_engines.sh"', comments[0])
+
+
+class GameFirstCliTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.fake = FakeRepo(self._tmp.name)
+
+    def _fresh_clone(self):
+        (self.fake.root / "config.toml").unlink()
+
+    def test_game_only_fresh_clone_skips_engines_badusb_and_krawl_deploy(self):
+        self._fresh_clone()
+        proc = self.fake.run("--game-only", "--skip", "venv")
+        out = proc.stdout + proc.stderr
+        self.assertEqual(proc.returncode, 0, out)
+        self.assertIn("steps: dirs, config, service, verify", out)
+        self.assertIn("config.example.toml", out)
+        config_text = (self.fake.root / "config.toml").read_text(encoding="utf-8")
+        self.assertEqual(loki_setup.validate_config_text(config_text)[0], [])
+        calls = self.fake.calls()
+        for forbidden in ("install_capture_engines", "provision_engines", "setup_badusb_gadget", "setup_krawl_pi", "apt-get"):
+            self.assertFalse(any(c.startswith(forbidden) for c in calls), (forbidden, calls))
+        self.assertIn("systemctl restart loki.service", calls)
+        self.assertIn("systemctl enable loki.service", calls)
+        unit = (self.fake.unit_dir / "loki.service").read_text(encoding="utf-8")
+        self.assertEqual(loki_setup.validate_service_unit(unit), [])
+        lines = unit.split("\n")
+        active_pre = [line.strip() for line in lines if line.strip().startswith("ExecStartPre=")]
+        self.assertFalse(any("provision_engines.sh" in line for line in active_pre), active_pre)
+        self.assertTrue(any(line.strip().startswith("ExecStart=") and "main.py" in line for line in lines))
+        self.assertTrue((self.fake.state / "captures" / "handshakes").is_dir())
+        self.assertTrue((self.fake.state / "badusb" / "payloads").is_dir())
+        self.assertTrue((self.fake.sysroot / "var" / "lib" / "loki").is_dir())
+        self.assertIn("preflight stub ok", out)
+        self.assertIn("selfcheck stub ok", out)
+        self.assertIn("tools on demand: ./loki-setup tools", out)
+        self.assertIn("[skip] engines", out)
+
+    def test_game_only_dry_run_selects_the_five_game_steps_and_writes_nothing(self):
+        before = sorted(str(p.relative_to(self.fake.base)) for p in self.fake.base.rglob("*"))
+        proc = self.fake.run("--game-only", "--dry-run")
+        out = proc.stdout + proc.stderr
+        self.assertEqual(proc.returncode, 0, out)
+        self.assertIn("steps: dirs, venv, config, service, verify", out)
+        self.assertNotIn("engines - Capture engines", out)
+        after = sorted(str(p.relative_to(self.fake.base)) for p in self.fake.base.rglob("*"))
+        self.assertEqual(before, after)
+        self.assertEqual(self.fake.calls(), [])
+
+    def test_tools_command_installs_capture_engines_on_demand(self):
+        proc = self.fake.run("tools")
+        out = proc.stdout + proc.stderr
+        self.assertEqual(proc.returncode, 0, out)
+        self.assertIn("steps: engines, verify", out)
+        calls = self.fake.calls()
+        self.assertTrue(calls and calls[0].startswith("install_capture_engines"), calls)
+        self.assertTrue(any(c.startswith("provision_engines") for c in calls), calls)
+        self.assertFalse(any(c.startswith(("setup_badusb_gadget", "setup_krawl_pi")) for c in calls), calls)
+        self.assertFalse(any(c.startswith("systemctl") for c in calls), calls)
+        self.assertIn("preflight stub ok", out)
+        self.assertIn("selfcheck stub ok", out)
+        self.assertIn("15 engines in sync", out)
+
+    def test_tools_passes_engine_flags(self):
+        proc = self.fake.run("tools", "--no-msf", "--force")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        calls = self.fake.calls()
+        self.assertIn("install_capture_engines  MSF=0", calls)
+        self.assertIn("provision_engines --force --no-msf", calls)
+
+    def test_game_only_then_tools_later(self):
+        self._fresh_clone()
+        first = self.fake.run("--game-only", "--skip", "venv")
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        self.assertFalse(any(c.startswith(("install_capture_engines", "provision_engines")) for c in self.fake.calls()))
+        self.fake.clear_calls()
+        second = self.fake.run("tools", "--quiet")
+        out = second.stdout + second.stderr
+        self.assertEqual(second.returncode, 0, out)
+        calls = self.fake.calls()
+        self.assertTrue(any(c.startswith("install_capture_engines") for c in calls), calls)
+        self.assertTrue(any(c.startswith("provision_engines") for c in calls), calls)
+        self.assertIn("--quiet", next(c for c in calls if c.startswith("provision_engines")))
+        self.assertEqual(loki_setup.validate_config_text((self.fake.root / "config.toml").read_text(encoding="utf-8"))[0], [])
+
+    def test_game_only_usage_errors_exit_2(self):
+        proc = self.fake.run("--game-only", "engines")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("--game-only", proc.stderr)
+        self.assertIn("loki-setup tools", proc.stderr)
+        for argv in (("--game-only", "tools"), ("--game-only", "--with-krawl"), ("--game-only", "--all")):
+            proc = self.fake.run(*argv)
+            self.assertEqual(proc.returncode, 2, (argv, proc.stdout, proc.stderr))
+
+    def test_help_and_list_document_the_game_only_and_tools_forms(self):
+        help_proc = self.fake.run("--help")
+        self.assertEqual(help_proc.returncode, 0, help_proc.stderr)
+        self.assertIn("--game-only", help_proc.stdout)
+        self.assertIn("loki-setup tools", help_proc.stdout)
+        self.assertIn("on demand", help_proc.stdout)
+        self.assertIn("dirs, venv, config, service, verify", help_proc.stdout)
+        listing = self.fake.run("--list")
+        self.assertEqual(listing.returncode, 0, listing.stderr)
+        self.assertIn("loki-setup --game-only", listing.stdout)
+        self.assertIn("loki-setup tools", listing.stdout)
+        self.assertIn("dirs, venv, config, service, verify", listing.stdout)
+
+
+# ---------------------------------------------------------------------------
+# Missing engines are warnings: real preflight + selfcheck on a config with no
+# capture-engine tables at all (what a game-only install boots with)
+# ---------------------------------------------------------------------------
+
+
+class MissingEngineWarningTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.dir = Path(self._tmp.name)
+        self.config = _write(self.dir / "config.toml", GAME_ONLY_CONFIG)
+        self.home = self.dir / "home"
+        self.home.mkdir()
+        _run_dir, handshakes = loki_setup.capture_dirs(None, self.home / ".local" / "share" / "loki")
+        handshakes.mkdir(parents=True)
+        self.env = dict(os.environ)
+        self.env["HOME"] = str(self.home)
+        self.env["USERPROFILE"] = str(self.home)
+
+    def _run(self, script, *args):
+        return subprocess.run(
+            [sys.executable, str(ROOT / "tools" / script), *args],
+            cwd=str(ROOT),
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=240,
+        )
+
+    def test_preflight_without_engine_tables_exits_0_and_calls_missing_a_warning(self):
+        if not (ROOT / "tools" / "preflight.py").is_file():
+            self.skipTest("tools/preflight.py not present")
+        proc = self._run("preflight.py", "--json", "--no-report", "--config", str(self.config))
+        self.assertEqual(proc.returncode, 0, proc.stderr[-500:])
+        report = json.loads(proc.stdout)
+        self.assertEqual(report["summary"]["engines"], len(report["engines"]))
+        self.assertGreaterEqual(report["summary"]["engines"], 14)
+        self.assertIn("bettercap", report["engine_names"])
+        quiet = self._run("preflight.py", "--quiet", "--no-report", "--config", str(self.config))
+        self.assertEqual(quiet.returncode, 0, quiet.stderr[-500:])
+        self.assertIn("engines ready", quiet.stdout)
+        strict = self._run("preflight.py", "--quiet", "--no-report", "--strict", "--config", str(self.config))
+        self.assertEqual(strict.returncode, 1 if not report["ok"] else 0)
+
+    def test_selfcheck_without_engine_tables_exits_0_with_engine_warnings(self):
+        if not (ROOT / "tools" / "selfcheck.py").is_file():
+            self.skipTest("tools/selfcheck.py not present")
+        proc = self._run("selfcheck.py", "--json", "--config", str(self.config))
+        self.assertEqual(proc.returncode, 0, (proc.stdout + proc.stderr)[-800:])
+        report = json.loads(proc.stdout)
+        self.assertTrue(report["ok"], report.get("hard_failures"))
+        self.assertEqual(report["exit_code"], 0)
+        self.assertEqual(report["hard_failures"], [])
+        warnings = [p for p in report.get("problems", []) if p.get("severity") != "hard"]
+        self.assertTrue(any("engine" in str(p.get("code", "")).lower() for p in warnings), warnings)
+        self.assertEqual((report.get("config") or {}).get("handshakes", {}).get("status"), "ok")
+        quiet = self._run("selfcheck.py", "-q", "--config", str(self.config))
+        self.assertEqual(quiet.returncode, 0, quiet.stderr[-500:])
+        self.assertIn("OK", quiet.stdout)
+
+
+# ---------------------------------------------------------------------------
+# Release-tree hygiene: the clone ships no capture-tool binaries, no state
+# ---------------------------------------------------------------------------
+
+
+def _load_repo_audit():
+    path = ROOT / "tools" / "repo_audit.py"
+    if not path.is_file():
+        return None
+    return _load_module("repo_audit_under_test", path)
+
+
+class RepoHygieneTests(unittest.TestCase):
+    """The clone ships no engine tool binaries and no captured state."""
+
+    ELF_MAGIC = b"\x7fELF"
+    MACHO_MAGIC = (b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe")
+
+    def setUp(self):
+        self.audit = _load_repo_audit()
+        if self.audit is None:
+            self.skipTest("tools/repo_audit.py not present")
+        self.files, _meta = self.audit.candidate_files(ROOT)
+        tracked = [(rel, path) for rel, path, is_tracked in self.files if is_tracked]
+        self.shipped = tracked or [(rel, path) for rel, path, _is_tracked in self.files]
+
+    def test_no_captured_or_local_state_ships_in_the_release_tree(self):
+        flagged = [(rel, self.audit._state_reason(rel)) for rel, _path in self.shipped if self.audit._state_reason(rel)]
+        self.assertEqual(flagged, [])
+        names = [rel for rel, _path in self.shipped]
+        for name in ("config.toml", "config.local.toml", "krawl.env", "theme.txt", "companions.json", "companion_brain.json"):
+            self.assertNotIn(name, names)
+        self.assertFalse(any(rel.startswith(("handshakes/", "captures/", "potfiles/")) for rel in names))
+
+    def test_no_engine_tool_binaries_ship_in_the_release_tree(self):
+        ce = _load_module("capture_engines_for_hygiene", ROOT / "plugins" / "capture_engines.py")
+        exported = set()
+        for spec in ce.ENGINES:
+            for binary in spec.binaries:
+                exported.add(binary.lower())
+        # The Windows credential engine may ship a release drop-in (x64/mimikatz.exe)
+        # in the checkout; every other engine binary is installed on demand.
+        exported -= {"mimikatz", "mimikatz.exe", "pypykatz"}
+        self.assertIn("msfconsole", exported)
+        self.assertIn("bettercap", exported)
+        named = {}
+        executables = []
+        for rel, path in self.shipped:
+            base = rel.rsplit("/", 1)[-1].lower()
+            if base in exported:
+                named[rel] = base
+            try:
+                with open(path, "rb") as handle:
+                    head = handle.read(4)
+            except OSError:
+                continue
+            if head.startswith(self.ELF_MAGIC) or head.startswith(b"MZ") or head in self.MACHO_MAGIC:
+                executables.append(rel)
+        self.assertEqual(named, {}, "engine binaries must be installed on demand, not committed")
+        stray = [rel for rel in executables if rel != "core/loki" and "mimikatz" not in rel.lower()]
+        self.assertEqual(stray, [], "only core/loki (+ an optional mimikatz drop-in) may ship as a binary")
+        self.assertFalse(any(rel.startswith("tools/") and rel != "core/loki" for rel in executables))
+
+    def test_repo_audit_finds_no_captured_state_or_secrets(self):
+        report = self.audit.audit_tree(ROOT)
+        self.assertEqual(report["counts"]["state"], 0, [f for f in report["findings"] if f["kind"] == "state"])
+        self.assertEqual(report["counts"]["secret"], 0, [f for f in report["findings"] if f["kind"] == "secret"])
+        self.assertEqual(report["counts"]["config"], 0, [f for f in report["findings"] if f["kind"] == "config"])
+
+
+# ---------------------------------------------------------------------------
+# Rebuild chain from a fresh clone (only config.example.toml, no keys):
+#   ./loki-setup --game-only -> ./loki-setup tools -> badusb -> krawl
+# ---------------------------------------------------------------------------
+
+
+def _sh_quote(text):
+    return '"%s"' % str(text).replace("\\", "/")
+
+
+def _python3_needs_shim():
+    """True when bash scripts need a python3 shim (no working python3 on PATH)."""
+    exe = shutil.which("python3")
+    if exe:
+        try:
+            done = subprocess.run([exe, "-c", "import sys"], capture_output=True, timeout=60)
+            if done.returncode == 0:
+                return False
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return True
+
+
+class RebuildChainTests(unittest.TestCase):
+    def test_list_and_help_name_each_step(self):
+        if not BASH:
+            self.skipTest("bash not available")
+        steps = [step.id for step in loki_setup.STEPS]
+        self.assertEqual(
+            steps, ["dirs", "base", "venv", "config", "engines", "badusb", "krawl", "service", "verify"]
+        )
+        listing = subprocess.run([BASH, str(LAUNCHER), "--list"], cwd=str(ROOT), capture_output=True, text=True, timeout=60)
+        self.assertEqual(listing.returncode, 0, listing.stderr)
+        for step_id in steps:
+            self.assertRegex(listing.stdout, r"(?m)^  %s\s" % re.escape(step_id), step_id)
+        self.assertIn("loki-setup --game-only", listing.stdout)
+        self.assertIn("loki-setup tools", listing.stdout)
+        help_proc = subprocess.run([BASH, str(LAUNCHER), "--help"], cwd=str(ROOT), capture_output=True, text=True, timeout=60)
+        self.assertEqual(help_proc.returncode, 0, help_proc.stderr)
+        self.assertIn("Steps: " + ", ".join(steps), help_proc.stdout)
+        for step_id in steps:
+            self.assertRegex(help_proc.stdout, r"(?m)^Steps: .*\b%s\b" % re.escape(step_id), step_id)
+        self.assertIn("--game-only", help_proc.stdout)
+        self.assertIn("loki-setup tools", help_proc.stdout)
+
+    def test_game_only_then_tools_and_badusb_need_no_key_from_a_fresh_clone(self):
+        with tempfile.TemporaryDirectory() as td:
+            fake = FakeRepo(td)
+            (fake.root / "config.toml").unlink()  # fresh clone: only config.example.toml
+            self.assertFalse((fake.root / "config.toml").exists())
+            for argv in (("--game-only", "--skip", "venv"), ("tools",), ("badusb",)):
+                proc = fake.run(*argv)
+                out = proc.stdout + proc.stderr
+                self.assertEqual(proc.returncode, 0, (argv, out))
+                self.assertNotIn("FAIL", out)
+            config_text = (fake.root / "config.toml").read_text(encoding="utf-8")
+            self.assertEqual(loki_setup.validate_config_text(config_text)[0], [])
+            self.assertNotIn("[plugins.capture_engines", config_text)
+
+    def test_shipped_example_ships_placeholder_keys_only(self):
+        try:
+            import tomllib
+        except ImportError:  # pragma: no cover - Python < 3.11
+            self.skipTest("tomllib unavailable")
+        data = tomllib.loads(_stock_config_path().read_text(encoding="utf-8"))
+        placeholders = {"", "change-me", "login", "test", "loki-krawl"}
+        found = []
+
+        def walk(prefix, value):
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    walk("%s.%s" % (prefix, key) if prefix else key, item)
+            elif isinstance(value, str) and prefix:
+                low = prefix.lower()
+                if any(token in low.rsplit(".", 1)[-1] for token in ("api_key", "api_token", "secret", "password", "token")):
+                    found.append((prefix, value))
+
+        walk("", data)
+        self.assertTrue(found, "expected at least one key placeholder field in config.example.toml")
+        bad = [item for item in found if item[1].strip() not in placeholders]
+        self.assertEqual(bad, [], "config.example.toml must carry placeholders only")
+
+
+class RuntimeDirsTests(unittest.TestCase):
+    def test_runtime_dirs_include_the_loot_vault(self):
+        state = Path("state")
+        dirs = loki_setup.runtime_dirs(None, state)
+        self.assertEqual(
+            dirs,
+            [state, state / "vault", state / "captures", state / "captures" / "handshakes"],
+        )
+
+    def test_dirs_step_creates_state_vault_run_and_handshakes(self):
+        with tempfile.TemporaryDirectory() as td:
+            fake = FakeRepo(td)
+            self.assertFalse(fake.state.exists())
+            proc = fake.run("dirs")
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            for rel in ("", "vault", "captures", "captures/handshakes", "badusb/payloads"):
+                self.assertTrue((fake.state / rel).is_dir(), rel)
+
+    def test_tools_and_verify_create_runtime_dirs_without_the_dirs_step(self):
+        with tempfile.TemporaryDirectory() as td:
+            fake = FakeRepo(Path(td) / "tools")
+            self.assertFalse(fake.state.exists())
+            proc = fake.run("tools")
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            for rel in ("", "vault", "captures", "captures/handshakes"):
+                self.assertTrue((fake.state / rel).is_dir(), rel)
+        with tempfile.TemporaryDirectory() as td:
+            fake = FakeRepo(Path(td) / "verify")
+            self.assertFalse(fake.state.exists())
+            proc = fake.run("verify")
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            for rel in ("", "vault", "captures", "captures/handshakes"):
+                self.assertTrue((fake.state / rel).is_dir(), rel)
+
+    def test_gitignore_and_repo_audit_treat_vault_as_local_state(self):
+        gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn("vault/", gitignore)
+        audit = _load_repo_audit()
+        if audit is None:
+            self.skipTest("tools/repo_audit.py not present")
+        self.assertTrue(audit._state_reason("vault/loot.json"))
+        self.assertTrue(audit._state_reason("state/vault/creds.txt"))
+        self.assertIsNone(audit._state_reason("plugins/vault.py"))
+        self.assertIsNone(audit._state_reason("docs/vault.md"))
+
+
+class KrawlDockerChainTests(unittest.TestCase):
+    """The real scripts/setup_krawl_pi.sh docker path on a fresh-clone tree."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+        self.repo = self.base / "repo"
+        for rel in ("scripts/setup_krawl_pi.sh", "deploy/krawl/config.yaml", "deploy/krawl/docker-compose.yml"):
+            src = ROOT / rel
+            if not src.is_file():
+                self.skipTest("%s not present in this checkout" % rel)
+            dest = self.repo / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(str(src), str(dest))
+        self.install_dir = self.base / "krawl"
+        self.log = self.base / "calls.log"
+        # a game-only config.toml (installed from config.example.toml, no keys) plus the krawl table
+        _write(
+            self.repo / "config.toml",
+            GAME_ONLY_CONFIG
+            + '\n[main.plugins.krawl_honeypot]\nenabled = true\ndashboard_secret_path = "loki-krawl"\n',
+        )
+        self.bin = self.base / "bin"
+        self.bin.mkdir()
+        _sh_stub(self.bin, "sudo", 'exec "$@"\n')
+        _sh_stub(
+            self.bin,
+            "docker",
+            'if [ "$1" = compose ] && [ "$2" = version ]; then echo "Docker Compose version v2.29.0"; exit 0; fi\n'
+            'echo "docker $*" >> "$STUB_LOG"\nexit 0\n',
+        )
+        _sh_stub(self.bin, "curl", 'echo "curl $*" >> "$STUB_LOG"\nexit 0\n')
+        if _python3_needs_shim():
+            _sh_stub(self.bin, "python3", "exec %s \"$@\"\n" % _sh_quote(sys.executable))
+        self.env = dict(os.environ)
+        self.env["PATH"] = os.pathsep.join([str(self.bin), self.env.get("PATH", "")])
+        self.env.update(
+            {
+                "STUB_LOG": str(self.log),
+                "KRAWL_METHOD": "docker",
+                "KRAWL_INSTALL_DIR": str(self.install_dir),
+                "LOKI_DIR": str(self.repo),
+                "KRAWL_DASHBOARD_PASSWORD": "testpass123",
+                "KRAWL_DASHBOARD_SECRET_PATH": "loki-test-secret",
+            }
+        )
+
+    def test_docker_install_succeeds_from_a_fresh_clone(self):
+        if not BASH:
+            self.skipTest("bash not available")
+        proc = subprocess.run(
+            [BASH, str(self.repo / "scripts" / "setup_krawl_pi.sh")],
+            cwd=str(self.repo),
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+        out = proc.stdout + proc.stderr
+        self.assertEqual(proc.returncode, 0, out)
+        self.assertIn("Installing Krawl standalone with method: docker", out)
+        env_file = self.install_dir / "krawl.env"
+        self.assertTrue(env_file.is_file(), out)
+        env_text = env_file.read_text(encoding="utf-8")
+        self.assertIn("KRAWL_DASHBOARD_SECRET_PATH=/loki-test-secret", env_text)
+        self.assertIn("KRAWL_DASHBOARD_PASSWORD=testpass123", env_text)
+        self.assertIn("KRAWL_AI_ENABLED=false", env_text)
+        config_text = (self.repo / "config.toml").read_text(encoding="utf-8")
+        self.assertIn('dashboard_secret_path = "loki-test-secret"', config_text)
+        calls = self.log.read_text(encoding="utf-8").replace("\r\n", "\n").splitlines()
+        self.assertTrue(any(c.startswith("docker compose") and c.endswith(" pull") for c in calls), calls)
+        self.assertTrue(any(c.startswith("docker compose") and c.endswith(" up -d") for c in calls), calls)
+        self.assertTrue(any(c.startswith("curl ") and "/loki-test-secret/metrics" in c for c in calls), calls)
+
+    def test_docker_env_copy_is_guarded_against_the_self_copy(self):
+        script = (ROOT / "scripts" / "setup_krawl_pi.sh").read_text(encoding="utf-8")
+        self.assertNotIn('\n    sudo cp "$ENV_FILE" "$INSTALL_DIR/krawl.env"\n', script)
+        self.assertIn('if [ "$ENV_FILE" != "$INSTALL_DIR/krawl.env" ]; then', script)
 
 
 if __name__ == "__main__":

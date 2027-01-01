@@ -1,0 +1,12 @@
+REM TITLE: Puts the Mac to sleep immediately
+REM OS: macOS
+REM RISK: medium - changes power state
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN pmset sleepnow

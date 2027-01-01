@@ -1,0 +1,12 @@
+REM TITLE: Opens Notepad and types a pangram plus every symbol row - the full keyboard check
+REM OS: Windows 10/11
+REM RISK: low - types text only
+REM REQUIRES: Run dialog
+REM USAGE: arm + run on the target
+DELAY 600
+GUI r
+DELAY 700
+STRING notepad
+ENTER
+DELAY 1000
+STRINGLN The quick brown fox jumps over 13 lazy dogs! 0123456789 !@#$%^&*()_+-=[]{};:\"|,./<>?

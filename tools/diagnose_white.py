@@ -144,7 +144,29 @@ def _check_config(checks, config_path, env):
     return None, target
 
 
-def _check_runtime(checks):
+def _find_venv_python(repo=None):
+    root = Path(repo) if repo is not None else _REPO_ROOT
+    rels = ("Scripts/python.exe",) if os.name == "nt" else ("bin/python3", "bin/python")
+    for rel in rels:
+        candidate = root / ".venv" / rel
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _python_imports_pillow(executable):
+    try:
+        completed = subprocess.run(
+            [str(executable), "-c", "import PIL"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=15, check=False,
+        )
+        return completed.returncode == 0
+    except Exception:
+        return False
+
+
+def _check_runtime(checks, repo=None):
     ver = sys.version_info
     if ver >= (3, 11):
         _check(checks, "python", PASS, "Python has tomllib", "Python %d.%d.%d" % (ver[0], ver[1], ver[2]))
@@ -156,8 +178,41 @@ def _check_runtime(checks):
         version = getattr(PIL, "__version__", "?")
         _check(checks, "pillow", PASS, "Pillow is installed", "Pillow %s" % version)
     except Exception as exc:
-        _check(checks, "pillow", FAIL, "Pillow is missing (no frame can be drawn)", lr.exc_text(exc),
-               "pip install -r requirements.txt  (use the venv Loki runs with)")
+        venv_py = _find_venv_python(repo)
+        if venv_py is not None and _python_imports_pillow(venv_py):
+            _check(
+                checks, "pillow", WARN,
+                "this Python has no Pillow; the project .venv does",
+                "%s (%s); .venv: %s" % (sys.executable, lr.exc_text(exc), venv_py),
+                "run .venv/bin/python3 main.py  (main.py re-execs into .venv automatically)",
+            )
+        else:
+            _check(checks, "pillow", FAIL, "Pillow is missing (no frame can be drawn)", lr.exc_text(exc),
+                   "pip install -r requirements.txt  (use the venv Loki runs with; ./loki-setup builds it)")
+
+
+def _check_launch(checks, repo, env):
+    """Report the interpreter / sudo launch path (shared by sudo main.py)."""
+    env = env if isinstance(env, dict) else os.environ
+    venv_py = _find_venv_python(repo)
+    sudo_user = str(env.get("SUDO_USER") or "").strip()
+    state_override = str(env.get("LOKI_STATE_DIR") or "").strip()
+    detail = "python=%s" % sys.executable
+    if venv_py is not None:
+        detail += "; .venv=%s" % venv_py
+    else:
+        detail += "; .venv=missing (run ./loki-setup)"
+    if sudo_user:
+        detail += "; sudo user=%s" % sudo_user
+        if not state_override and not env.get("XDG_DATA_HOME") and str(env.get("HOME") or "").rstrip("/") in ("", "/root"):
+            _check(
+                checks, "launch", WARN,
+                "running under sudo with root's HOME",
+                detail,
+                "main.py redirects HOME to the sudo user's state dir; or run: .venv/bin/python3 main.py",
+            )
+            return
+    _check(checks, "launch", PASS, "launch interpreter", detail)
 
 
 def _check_syntax(checks, repo):
@@ -344,7 +399,8 @@ def collect(config_path=None, state_dir=None, service="loki.service", use_servic
         cfg_arg = repo / "config.toml"
     checks = []
     cfg, target = _check_config(checks, cfg_arg, env)
-    _check_runtime(checks)
+    _check_runtime(checks, repo)
+    _check_launch(checks, repo, env)
     _check_syntax(checks, repo)
     settings = _check_display_settings(checks, cfg)
     _check_framebuffer(checks, settings, env, fb_root, sysfs_root, is_device_fn)

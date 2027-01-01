@@ -1,0 +1,12 @@
+REM TITLE: Installs a CLI starter pack with Homebrew (git, wget, jq, htop, tree, nmap, tmux)
+REM OS: macOS
+REM RISK: medium - installs software
+REM REQUIRES: macOS Terminal, Homebrew, nmap
+REM USAGE: arm + run on the target
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN brew install git wget jq htop tree nmap tmux

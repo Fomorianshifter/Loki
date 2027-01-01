@@ -1,0 +1,12 @@
+REM TITLE: Switches the power plan to High performance
+REM OS: Windows 10/11
+REM RISK: medium - changes the system
+REM REQUIRES: Run dialog + cmd
+REM USAGE: arm + run on the target
+DELAY 700
+GUI r
+DELAY 800
+STRING cmd
+ENTER
+DELAY 1200
+STRINGLN powercfg /setactive SCHEME_MIN

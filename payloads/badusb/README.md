@@ -26,7 +26,11 @@ their category comes from the name prefix or the catalog's legacy table.
 
 The full catalog - every payload with title, OS, risk, requires, usage and
 key count - is generated into [`docs/badusb-payloads.md`](../../docs/badusb-payloads.md)
-by `tools/badusb_catalog.py`:
+by `tools/badusb_catalog.py`.  For the Flipper Zero's own BadUSB app run
+`python3 tools/flipper_badusb.py --write`: it converts every payload to
+`flipper/badusb/<name>.txt` and packs `flipper/loki_badusb.zip` (copy the folder
+or unzip at the SD-card root into `badusb/`; `--check` verifies the copy).
+Catalog commands:
 
 ```bash
 python3 tools/badusb_catalog.py            # counts + verdict

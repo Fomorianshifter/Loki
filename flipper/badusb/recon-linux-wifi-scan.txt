@@ -1,0 +1,9 @@
+REM TITLE: Scans nearby Wi-Fi networks with nmcli (SSID, signal, security)
+REM OS: Linux
+REM RISK: low - read only
+REM REQUIRES: Linux terminal
+REM USAGE: arm + run on the target
+DELAY 500
+CTRL ALT t
+DELAY 1000
+STRINGLN nmcli -f SSID,SIGNAL,SECURITY device wifi list

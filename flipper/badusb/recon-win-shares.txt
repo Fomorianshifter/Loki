@@ -1,0 +1,14 @@
+REM TITLE: Lists SMB shares and their permissions to Desktop\loki-recon\shares.txt and opens it
+REM OS: Windows 10/11
+REM RISK: low - read only
+REM REQUIRES: Run dialog + cmd
+REM USAGE: arm + run on the target
+DELAY 700
+GUI r
+DELAY 800
+STRING cmd
+ENTER
+DELAY 1200
+STRINGLN if not exist "%USERPROFILE%\Desktop\loki-recon" mkdir "%USERPROFILE%\Desktop\loki-recon"
+STRINGLN net share > "%USERPROFILE%\Desktop\loki-recon\shares.txt"
+STRINGLN notepad "%USERPROFILE%\Desktop\loki-recon\shares.txt"

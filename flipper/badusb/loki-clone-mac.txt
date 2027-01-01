@@ -1,0 +1,12 @@
+REM TITLE: Clones the Loki repo to ~/Loki and opens the folder in Finder
+REM OS: macOS
+REM RISK: low - opens or queries Loki
+REM REQUIRES: macOS Terminal, git
+REM USAGE: arm + run on the target
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN git clone https://github.com/Fomorianshifter/Loki.git ~/Loki && open ~/Loki

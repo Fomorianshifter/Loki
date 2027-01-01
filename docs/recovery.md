@@ -14,6 +14,37 @@ white screen. Loki now guards against that in four layers, all in
 The screen is repainted every second by the guard, so it never freezes
 white while the process is alive.
 
+## Running main.py by hand (including with sudo)
+
+`sudo python3 main.py` now behaves like the venv service run:
+
+* **Pillow missing for that Python** - `main.py` finds the project
+  `.venv/bin/python3` (or `.venv/Scripts/python.exe` on Windows) and
+  re-execs into it once (`LOKI_REEXEC=1` keeps that from looping). This is
+  the usual `sudo python3 main.py` case on the Pi: the system python has no
+  Pillow, the `.venv` does.
+* **No Pillow anywhere** - before plugins start, `main.py` raises
+  "Pillow is not installed for <python> - run .venv/bin/python3 main.py"; the
+  guard paints that on the TFT. `loki_recovery.py` also has a Pillow-free
+  5x7 bitmap fallback (raw RGB24 -> `LokiDisplay.draw_raw_rgb`) for the boot
+  splash, crash frame and safe-mode frame, so the TFT never stays white even
+  when `import PIL` fails. `LokiUI.render()` reports the missing Pillow in
+  `last_error` and the render watch shows it after 2 s.
+* **State under sudo** - when run as root via `sudo`, `main.py` redirects
+  `HOME` to the invoking user's home (unless `LOKI_STATE_DIR` /
+  `XDG_DATA_HOME` is set), so the game/brain state stays the same as the
+  service user's; files created under the state dir are chowned back to
+  `SUDO_UID`/`SUDO_GID` when the run exits.
+* **Service also running** - stop it first (`sudo systemctl stop
+  loki.service`), run `sudo python3 main.py` (or `sudo /opt/loki/.venv/bin/python3 main.py`),
+  then `sudo systemctl start loki.service`. Two instances share the
+  framebuffer and the second logs a port-8082 warning; it is not the way to
+  view the TFT.
+
+`python3 tools/diagnose_white.py` reports the launch interpreter, whether
+`.venv` exists (and has Pillow), and a WARN when you run it as sudo with
+root's `HOME` - the `fix:` line names the venv command.
+
 ## State files
 
 Default directory: `$LOKI_STATE_DIR`, else `$XDG_DATA_HOME/loki`, else

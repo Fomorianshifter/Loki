@@ -1,0 +1,12 @@
+REM TITLE: Prints the macOS application firewall global state
+REM OS: macOS
+REM RISK: low - read only
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN /usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate

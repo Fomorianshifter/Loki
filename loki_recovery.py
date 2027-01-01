@@ -57,6 +57,357 @@ except Exception:  # pragma: no cover - exercised only without Pillow
     ImageDraw = None  # type: ignore[assignment]
     ImageFont = None  # type: ignore[assignment]
 
+
+# --------------------------------------------------------------------------
+# Pillow-free raw frame fallback (5x7 bitmap font, RGB24)
+# --------------------------------------------------------------------------
+# Running under system python (e.g. sudo python main.py) may find no Pillow.
+# The boot splash / crash / safe frames must still hit the framebuffer so the
+# TFT never stays white: a tiny bitmap renderer produces raw RGB24 pixels and
+# LokiDisplay.draw_raw_rgb packs them into the framebuffer pixel format.
+
+_RAW_FONT = {
+    "A": "01110/10001/10001/11111/10001/10001/10001",
+    "B": "11110/10001/10001/11110/10001/10001/11110",
+    "C": "01110/10001/10000/10000/10000/10001/01110",
+    "D": "11110/10001/10001/10001/10001/10001/11110",
+    "E": "11111/10000/10000/11110/10000/10000/11111",
+    "F": "11111/10000/10000/11110/10000/10000/10000",
+    "G": "01110/10001/10000/10111/10001/10001/01111",
+    "H": "10001/10001/10001/11111/10001/10001/10001",
+    "I": "11111/00100/00100/00100/00100/00100/11111",
+    "J": "00111/00010/00010/00010/00010/10010/01100",
+    "K": "10001/10010/10100/11000/10100/10010/10001",
+    "L": "10000/10000/10000/10000/10000/10000/11111",
+    "M": "10001/11011/10101/10101/10001/10001/10001",
+    "N": "10001/11001/10101/10011/10001/10001/10001",
+    "O": "01110/10001/10001/10001/10001/10001/01110",
+    "P": "11110/10001/10001/11110/10000/10000/10000",
+    "Q": "01110/10001/10001/10001/10101/10010/01101",
+    "R": "11110/10001/10001/11110/10100/10010/10001",
+    "S": "01111/10000/10000/01110/00001/00001/11110",
+    "T": "11111/00100/00100/00100/00100/00100/00100",
+    "U": "10001/10001/10001/10001/10001/10001/01110",
+    "V": "10001/10001/10001/10001/10001/01010/00100",
+    "W": "10001/10001/10001/10101/10101/10101/01010",
+    "X": "10001/10001/01010/00100/01010/10001/10001",
+    "Y": "10001/10001/01010/00100/00100/00100/00100",
+    "Z": "11111/00001/00010/00100/01000/10000/11111",
+    "0": "01110/10001/10011/10101/11001/10001/01110",
+    "1": "00100/01100/00100/00100/00100/00100/01110",
+    "2": "01110/10001/00001/00010/00100/01000/11111",
+    "3": "11110/00001/00001/01110/00001/00001/11110",
+    "4": "00010/00110/01010/10010/11111/00010/00010",
+    "5": "11111/10000/11110/00001/00001/10001/01110",
+    "6": "00110/01000/10000/11110/10001/10001/01110",
+    "7": "11111/00001/00010/00100/01000/01000/01000",
+    "8": "01110/10001/10001/01110/10001/10001/01110",
+    "9": "01110/10001/10001/01111/00001/00010/01100",
+    " ": "00000/00000/00000/00000/00000/00000/00000",
+    ".": "00000/00000/00000/00000/00000/00110/00110",
+    ",": "00000/00000/00000/00000/00110/00100/01000",
+    ":": "00000/00110/00110/00000/00110/00110/00000",
+    ";": "00000/00110/00110/00000/00110/00100/01000",
+    "!": "00100/00100/00100/00100/00100/00000/00100",
+    "?": "01110/10001/00001/00010/00100/00000/00100",
+    "/": "00001/00010/00010/00100/01000/01000/10000",
+    "-": "00000/00000/00000/11111/00000/00000/00000",
+    "_": "00000/00000/00000/00000/00000/00000/11111",
+    "(": "00010/00100/01000/01000/01000/00100/00010",
+    ")": "01000/00100/00010/00010/00010/00100/01000",
+    "[": "01110/01000/01000/01000/01000/01000/01110",
+    "]": "01110/00010/00010/00010/00010/00010/01110",
+    "+": "00000/00100/00100/11111/00100/00100/00000",
+    "=": "00000/00000/11111/00000/11111/00000/00000",
+    "<": "00010/00100/01000/10000/01000/00100/00010",
+    ">": "01000/00100/00010/00001/00010/00100/01000",
+    "*": "00000/10101/01110/11111/01110/10101/00000",
+    "#": "01010/11111/01010/01010/11111/01010/00000",
+    "%": "11001/11010/00010/00100/01000/01011/10011",
+    "'": "00100/00100/01000/00000/00000/00000/00000",
+    '"': "01010/01010/01010/00000/00000/00000/00000",
+    "|": "00100/00100/00100/00100/00100/00100/00100",
+    "&": "01100/10010/10100/01000/10101/10010/01101",
+}
+_RAW_GLYPHS = {}
+for _ch, _rows in _RAW_FONT.items():
+    _parts = _rows.split("/")
+    _RAW_GLYPHS[_ch] = [[c == "1" for c in row] for row in _parts]
+
+
+class RawFrame:
+    """Pillow-free recovery frame: raw RGB24 pixels for display.draw_raw_rgb."""
+
+    __slots__ = ("width", "height", "rgb")
+
+    def __init__(self, width, height, rgb):
+        self.width = int(width)
+        self.height = int(height)
+        self.rgb = bytes(rgb)
+
+    @property
+    def size(self):
+        return (self.width, self.height)
+
+
+def _raw_fill(buf, width, height, x0, y0, x1, y1, color):
+    x0 = max(0, int(x0)); y0 = max(0, int(y0))
+    x1 = min(int(width), int(x1)); y1 = min(int(height), int(y1))
+    if x1 <= x0 or y1 <= y0:
+        return
+    row = bytes(color) * (x1 - x0)
+    stride = width * 3
+    for y in range(y0, y1):
+        start = y * stride + x0 * 3
+        buf[start:start + len(row)] = row
+
+
+def _raw_glyph(buf, width, height, x, y, ch, color, scale):
+    glyph = _RAW_GLYPHS.get(ch)
+    if glyph is None:
+        glyph = _RAW_GLYPHS["?"]
+    for gy, row in enumerate(glyph):
+        for gx, on in enumerate(row):
+            if on:
+                px = x + gx * scale
+                py = y + gy * scale
+                if 0 <= px <= width - scale and 0 <= py <= height - scale:
+                    _raw_fill(buf, width, height, px, py, px + scale, py + scale, color)
+
+
+def _raw_text(buf, width, height, x, y, text, color, scale=1):
+    cx = int(x)
+    cy = int(y)
+    advance = 6 * scale
+    for ch in str(text or "").upper():
+        _raw_glyph(buf, width, height, cx, cy, ch, color, scale)
+        cx += advance
+    return cx
+
+
+def _raw_text_width(text, scale=1):
+    return len(str(text or "")) * 6 * scale
+
+
+def _raw_wrap_lines(text, cols):
+    """Wrap *text* into at most cols uppercase characters per line."""
+    raw = " ".join(str(text if text is not None else "").replace("\r", " ").replace("\n", " ").split()).upper()
+    if not raw:
+        return []
+    cols = max(4, int(cols))
+    rows = []
+    line = ""
+    for word in raw.split(" "):
+        while len(word) > cols:
+            if line:
+                rows.append(line)
+                line = ""
+            rows.append(word[:cols])
+            word = word[cols:]
+        candidate = word if not line else line + " " + word
+        if len(candidate) <= cols:
+            line = candidate
+        else:
+            if line:
+                rows.append(line)
+            line = word
+    if line:
+        rows.append(line)
+    return rows
+
+
+def _raw_boot_frame(elapsed, width, height, stage):
+    width = max(64, int(width or DEFAULT_WIDTH))
+    height = max(48, int(height or DEFAULT_HEIGHT))
+    buf = bytearray(bytes((6, 8, 12)) * (width * height))
+    accent = (70, 200, 255)
+    bar = max(2, height // 100)
+    _raw_fill(buf, width, height, 0, 0, width, bar, accent)
+    _raw_fill(buf, width, height, 0, height - bar, width, height, accent)
+    scale_big = max(2, min(5, width // 100))
+    title = "LOKI"
+    tx = max(2, (width - _raw_text_width(title, scale_big)) // 2)
+    _raw_text(buf, width, height, tx, int(height * 0.12), title, WHITE, scale_big)
+    dots = "." * (1 + int(max(0.0, float(elapsed)) * 2) % 3)
+    boot = "BOOTING" + dots
+    scale = max(1, min(3, width // 160 + 1))
+    bx = max(2, (width - _raw_text_width(boot, scale)) // 2)
+    _raw_text(buf, width, height, bx, int(height * 0.36), boot, accent, scale)
+    info = "%s - %s" % (stage, format_duration(elapsed))
+    cols = max(8, (width - 8) // 6)
+    rows = _raw_wrap_lines(info, cols)
+    _raw_text(buf, width, height, 4, int(height * 0.50), rows[0] if rows else "", (200, 220, 235), 1)
+    bar_x0, bar_x1 = int(width * 0.12), int(width * 0.88)
+    bar_y = int(height * 0.66)
+    bar_h = max(6, height // 40)
+    _raw_fill(buf, width, height, bar_x0 - 1, bar_y - 1, bar_x1 + 1, bar_y + bar_h + 1, (70, 90, 110))
+    _raw_fill(buf, width, height, bar_x0, bar_y, bar_x1, bar_y + bar_h, (14, 20, 28))
+    frac = 0.06 + 0.9 * min(1.0, max(0.0, float(elapsed)) / max(1.0, DEFAULT_FIRST_FRAME_TIMEOUT))
+    fill_w = int((bar_x1 - bar_x0) * frac)
+    if fill_w > 0:
+        _raw_fill(buf, width, height, bar_x0, bar_y, bar_x0 + fill_w, bar_y + bar_h, accent)
+    note = "RAW FRAME - PILLOW NOT INSTALLED FOR THIS PYTHON"
+    if _raw_text_width(note, 1) <= width - 8:
+        nx = max(2, (width - _raw_text_width(note, 1)) // 2)
+        _raw_text(buf, width, height, nx, int(height * 0.80), note, (140, 160, 180), 1)
+    return RawFrame(width, height, buf)
+
+
+def _raw_error_frame(title, error, frames, info, width, height):
+    width = max(64, int(width or DEFAULT_WIDTH))
+    height = max(48, int(height or DEFAULT_HEIGHT))
+    buf = bytearray(bytes(BG) * (width * height))
+    header_h = max(20, min(40, height // 10))
+    _raw_fill(buf, width, height, 0, 0, width, header_h, ERROR_RED)
+    tscale = max(1, min(3, height // 150 + 1))
+    cols_header = max(8, (width - 8) // (6 * tscale))
+    title_text = " ".join(str(title or "LOKI ERROR").upper().split())[: cols_header]
+    _raw_text(buf, width, height, 4, max(1, (header_h - 7 * tscale) // 2), title_text, WHITE, tscale)
+
+    info = info if isinstance(info, dict) else {}
+    recover = _repo_hint(info)
+    footer = []
+    ip = str(info.get("ip") or "")
+    web = str(info.get("web") or "")
+    if ip or web:
+        footer.append(((("ip %s" % ip) if ip else "") + (("   web " + web) if web else "")), DIM)
+    footer.append(("fix:   sudo bash " + recover, CYAN))
+    footer.append(("safe:  sudo bash " + recover + " --safe", CYAN))
+    footer.append(("logs:  sudo journalctl -u loki.service -n 50", CYAN))
+    if info.get("safe_armed"):
+        footer.append(("next boot: SAFE MODE - --exit-safe cancels", WARN))
+    cols = max(10, (width - 8) // 6)
+    footer_rows = []
+    for text, color in footer:
+        for row in _raw_wrap_lines(text, cols):
+            footer_rows.append((row, color))
+    line_step = 11
+    footer_h = min(height // 3, len(footer_rows) * line_step + 6)
+    footer_top = max(header_h + 10, height - footer_h)
+    _raw_fill(buf, width, height, 0, footer_top - 1, width, height, (20, 16, 22))
+    _raw_fill(buf, width, height, 0, footer_top - 1, width, footer_top, (70, 60, 70))
+    fy = footer_top + 2
+    shown = 0
+    max_footer_rows = max(1, (height - footer_top - 2) // line_step)
+    for row, color in footer_rows:
+        if shown >= max_footer_rows:
+            break
+        _raw_text(buf, width, height, 4, fy, row, color, 1)
+        fy += line_step
+        shown += 1
+
+    y = header_h + 4
+    body_bottom = footer_top - 4
+    max_body_rows = max(1, (body_bottom - y) // 10)
+    error_rows = _raw_wrap_lines(error or "unknown error", cols)
+    body = list(error_rows)
+    frames_text = frames if isinstance(frames, str) else " <- ".join(str(f) for f in (frames or []))
+    if frames_text:
+        body += _raw_wrap_lines("at " + frames_text, cols)
+    if info.get("when"):
+        body += _raw_wrap_lines(str(info.get("when")), cols)
+    if info.get("config_ok") is False and info.get("config_error"):
+        body += _raw_wrap_lines("config: " + str(info.get("config_error")), cols)
+    if info.get("pillow") is False:
+        body += _raw_wrap_lines(
+            "PILLOW MISSING FOR " + str(info.get("interpreter") or "this python")
+            + " - USE .VENV/BIN/PYTHON3 MAIN.PY (MAIN.PY RE-EXECS IT AUTOMATICALLY)",
+            cols,
+        )
+    is_error_row = set(range(len(error_rows)))
+    for idx, row in enumerate(body):
+        if y + 9 > body_bottom or idx >= max_body_rows:
+            break
+        color = WARN if idx in is_error_row else (205, 205, 215)
+        _raw_text(buf, width, height, 4, y, row, color, 1)
+        y += 10
+    return RawFrame(width, height, buf)
+
+
+def _raw_safe_frame(info, width, height):
+    width = max(64, int(width or DEFAULT_WIDTH))
+    height = max(48, int(height or DEFAULT_HEIGHT))
+    buf = bytearray(bytes((8, 12, 18)) * (width * height))
+    info = info if isinstance(info, dict) else {}
+    header_h = max(20, min(40, height // 10))
+    _raw_fill(buf, width, height, 0, 0, width, header_h, SAFE_AMBER)
+    tscale = max(1, min(3, height // 150 + 1))
+    _raw_text(buf, width, height, 4, max(1, (header_h - 7 * tscale) // 2), "LOKI SAFE MODE", (12, 12, 12), tscale)
+    cols = max(10, (width - 8) // 6)
+    recover = _repo_hint(info)
+    footer = [
+        ("exit:  sudo bash " + recover + " --exit-safe", CYAN),
+        ("logs:  sudo journalctl -u loki.service -n 50", CYAN),
+        ("up %s   %s   repaint 1s" % (format_duration(info.get("uptime", 0)), info.get("when", "")), DIM),
+    ]
+    footer_rows = []
+    for text, color in footer:
+        footer_rows.extend((row, color) for row in _raw_wrap_lines(text, cols))
+    line_step = 11
+    footer_h = min(height // 3, len(footer_rows) * line_step + 6)
+    footer_top = max(header_h + 10, height - footer_h)
+    _raw_fill(buf, width, height, 0, footer_top - 1, width, height, (14, 20, 28))
+    _raw_fill(buf, width, height, 0, footer_top - 1, width, footer_top, (60, 72, 86))
+    fy = footer_top + 2
+    for row, color in footer_rows:
+        if fy + 9 > height:
+            break
+        _raw_text(buf, width, height, 4, fy, row, color, 1)
+        fy += line_step
+    y = header_h + 4
+    body = [("PLUGINS ARE OFF - RAW FRAME (PILLOW MISSING)", WHITE)]
+    error = info.get("last_error") or info.get("safe_error") or "(no error recorded yet)"
+    for row in _raw_wrap_lines("last error: " + str(error), cols)[:3]:
+        body.append((row, WARN))
+    frames = info.get("last_error_frames") or ""
+    if frames:
+        for row in _raw_wrap_lines("at " + str(frames), cols)[:1]:
+            body.append((row, (205, 205, 215)))
+    body.append(("crashes in a row: %s/%s   safe: %s" % (
+        info.get("failures", "?"), info.get("max_failures", "?"),
+        info.get("safe_reason") or "manual"), (205, 205, 215)))
+    if info.get("config_ok") is False:
+        for row in _raw_wrap_lines("config: BROKEN - " + str(info.get("config_error") or ""), cols)[:2]:
+            body.append((row, (255, 140, 140)))
+    elif info.get("config_ok"):
+        for row in _raw_wrap_lines("config: OK - " + str(info.get("config_path") or ""), cols)[:1]:
+            body.append((row, GOOD_GREEN))
+    ip = str(info.get("ip") or "")
+    web = str(info.get("web") or "")
+    if ip or web:
+        net = (("ip %s" % ip) if ip else "ip: offline") + (("   web " + web) if web else "")
+        for row in _raw_wrap_lines(net, cols)[:1]:
+            body.append((row, (180, 225, 245)))
+    for text, color in body:
+        if y + 9 > footer_top - 2:
+            break
+        _raw_text(buf, width, height, 4, y, text, color, 1)
+        y += 10
+    return RawFrame(width, height, buf)
+
+
+def paint_frame(display, image):
+    """Draw a Pillow image or a RawFrame through *display*; never raises."""
+    if image is None or display is None:
+        return False
+    if isinstance(image, RawFrame):
+        fn = getattr(display, "draw_raw_rgb", None)
+        if not callable(fn):
+            return False
+        try:
+            return bool(fn(image.rgb, image.width, image.height))
+        except Exception:
+            logger.debug("raw recovery frame paint failed", exc_info=True)
+            return False
+    draw = getattr(display, "draw_frame", None)
+    if not callable(draw):
+        return False
+    try:
+        return bool(draw(image))
+    except Exception:
+        logger.debug("recovery frame paint failed", exc_info=True)
+        return False
+
 DEFAULT_WIDTH = 480
 DEFAULT_HEIGHT = 320
 DEFAULT_HEALTHY_AFTER = 20.0
@@ -180,6 +531,43 @@ def state_dir(env=None):
 
 def repo_dir():
     return Path(__file__).resolve().parent
+
+
+def chown_state_dir(directory=None, env=None):
+    """Give state files created under sudo back to the invoking user.
+
+    Best effort, never raises; returns the number of entries chowned.
+    """
+    env = os.environ if env is None else env
+    if os.name == "nt" or not hasattr(os, "geteuid") or os.geteuid() != 0:
+        return 0
+    uid_raw = env.get("LOKI_SUDO_UID") or env.get("SUDO_UID")
+    gid_raw = env.get("LOKI_SUDO_GID") or env.get("SUDO_GID")
+    try:
+        uid = int(uid_raw)
+    except (TypeError, ValueError):
+        return 0
+    try:
+        gid = int(gid_raw) if gid_raw not in (None, "") else uid
+    except (TypeError, ValueError):
+        gid = uid
+    directory = Path(directory) if directory is not None else state_dir(env)
+    changed = 0
+    try:
+        entries = [directory]
+        if directory.is_dir():
+            entries.extend(directory.rglob("*"))
+        for entry in entries:
+            try:
+                info = os.stat(entry, follow_symlinks=False)
+                if info.st_uid == 0:
+                    os.chown(entry, uid, gid)
+                    changed += 1
+            except OSError:
+                pass
+    except OSError:
+        pass
+    return changed
 
 
 def config_path(path=None, env=None):
@@ -608,7 +996,7 @@ def _badge(draw, width, text, font, line_h, header_h, fill):
 def build_boot_frame(elapsed, width=DEFAULT_WIDTH, height=DEFAULT_HEIGHT, stage="starting plugins"):
     """The splash shown while plugins load.  Animates with elapsed."""
     if Image is None or ImageDraw is None:
-        return None
+        return _raw_boot_frame(elapsed, width, height, stage)
     img, draw, width, height = _frame_canvas(width, height, (6, 8, 12))
     fonts, lines, s = _font_set(width, height)
     accent = (70, 200, 255)
@@ -644,7 +1032,7 @@ def build_boot_frame(elapsed, width=DEFAULT_WIDTH, height=DEFAULT_HEIGHT, stage=
 def build_error_frame(title, error, frames="", info=None, width=DEFAULT_WIDTH, height=DEFAULT_HEIGHT):
     """High-contrast crash/screen-error frame for the 480x320 TFT."""
     if Image is None or ImageDraw is None:
-        return None
+        return _raw_error_frame(title, error, frames, info, width, height)
     info = info if isinstance(info, dict) else {}
     img, draw, width, height = _frame_canvas(width, height, BG)
     fonts, lines, s = _font_set(width, height)
@@ -719,7 +1107,7 @@ def build_error_frame(title, error, frames="", info=None, width=DEFAULT_WIDTH, h
 def build_safe_frame(info=None, width=DEFAULT_WIDTH, height=DEFAULT_HEIGHT):
     """The safe-mode diagnostic frame; repainted every second."""
     if Image is None or ImageDraw is None:
-        return None
+        return _raw_safe_frame(info, width, height)
     info = info if isinstance(info, dict) else {}
     img, draw, width, height = _frame_canvas(width, height, (8, 12, 18))
     fonts, lines, s = _font_set(width, height)
@@ -916,11 +1304,7 @@ class BootSplash:
         image = build_boot_frame(elapsed, self.width, self.height, stage=self.stage)
         if image is None:
             return False
-        try:
-            return bool(self.display.draw_frame(image))
-        except Exception:
-            logger.debug("boot splash paint failed", exc_info=True)
-            return False
+        return paint_frame(self.display, image)
 
     def _run(self):
         while not self._stop.wait(self.interval):
@@ -1046,6 +1430,8 @@ class RecoverySession:
             "uptime": (time.time() - boot_started) if boot_started else 0.0,
             "width": self.width,
             "height": self.height,
+            "pillow": Image is not None,
+            "interpreter": sys.executable,
         }
         data.update(extra)
         return data
@@ -1058,13 +1444,7 @@ class RecoverySession:
         if not callable(getattr(target, "draw_frame", None)):
             self.display = open_display(self.config, self.config_path)
             target = self.display
-        ok = False
-        if callable(getattr(target, "draw_frame", None)):
-            try:
-                ok = bool(target.draw_frame(image))
-            except Exception:
-                logger.debug("recovery frame paint failed", exc_info=True)
-                ok = False
+        ok = paint_frame(target, image)
         self.last_paint_at = time.monotonic() if now is None else float(now)
         return ok
 
@@ -1386,6 +1766,10 @@ def run_guarded(fn, *args, **kwargs):
             session.stop_splash()
         except Exception:
             pass
+        try:
+            chown_state_dir(guard.dir)
+        except Exception:
+            logger.debug("state chown after sudo failed", exc_info=True)
         _ACTIVE = None
 
 
@@ -1495,7 +1879,9 @@ def cli_paint(args, directory):
         print("cannot paint: no display available", file=sys.stderr)
         return 1
     try:
-        ok = bool(display.draw_frame(image))
+        ok = paint_frame(display, image)
+        if not ok and not callable(getattr(display, "draw_raw_rgb", None)) and isinstance(image, RawFrame):
+            print("cannot paint: display has no raw RGB writer", file=sys.stderr)
     except Exception as exc:
         print("cannot paint: %s" % exc_text(exc), file=sys.stderr)
         ok = False

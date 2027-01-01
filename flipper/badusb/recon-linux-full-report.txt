@@ -1,0 +1,20 @@
+REM TITLE: Writes kernel, distro, CPU, memory, disks, network and ports to ~/Desktop/loki-recon/report.txt and opens it
+REM OS: Linux
+REM RISK: low - read only
+REM REQUIRES: Linux terminal
+REM USAGE: arm + run on the target
+DELAY 500
+CTRL ALT t
+DELAY 1000
+STRINGLN mkdir -p ~/Desktop/loki-recon
+STRINGLN R=~/Desktop/loki-recon/report.txt
+STRINGLN uname -a > $R
+STRINGLN cat /etc/os-release >> $R
+STRINGLN lscpu >> $R
+STRINGLN free -h >> $R
+STRINGLN df -h >> $R
+STRINGLN ip addr >> $R
+STRINGLN ip route >> $R
+STRINGLN ss -tulpn >> $R
+STRINGLN lsusb >> $R
+STRINGLN xdg-open $R >/dev/null 2>&1 &

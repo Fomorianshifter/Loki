@@ -1,0 +1,12 @@
+REM TITLE: Makes Finder open folders in list view and restarts Finder
+REM OS: macOS
+REM RISK: medium - changes settings
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN defaults write com.apple.finder FXPreferredViewStyle -string "Nlsv"; killall Finder

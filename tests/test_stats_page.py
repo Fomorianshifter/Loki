@@ -860,7 +860,7 @@ class TestStatsPayload(StatsTestBase):
 
         payload = json.loads(self._get(port, "/api/stats")[2])
         engines = {row["name"]: row for row in payload["tools"]["engines"]}
-        self.assertEqual(len(payload["tools"]["engines"]), 15)
+        self.assertEqual(len(payload["tools"]["engines"]), 16)
         self.assertEqual(engines["bettercap"]["state"], "RUN")
         self.assertEqual(engines["bettercap"]["reason"], "running pid 4242")
         self.assertEqual(engines["mimikatz"]["state"], "FALLBACK")

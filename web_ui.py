@@ -8,6 +8,7 @@ import base64
 import binascii
 import hmac
 import html
+import inspect
 import ipaddress
 import json
 import logging
@@ -39,6 +40,19 @@ _STATIC_ASSETS = {
     "/static/loki_stats.css": ("loki_stats.css", "text/css; charset=utf-8"),
     "/static/badusb.js": ("badusb.js", "text/javascript; charset=utf-8"),
 }
+
+# Flipper Zero actions: the same ids/labels/order as the device overlay
+# (loki_ui.FLIPPER_ACTIONS) and the dashboard tools-pane control row.
+FLIPPER_ACTIONS = (
+    ("scan", "SCAN"),
+    ("subghz", "SUBGHZ"),
+    ("nfc", "NFC"),
+    ("ir", "IR"),
+    ("rfid", "RFID"),
+    ("feed", "FEED"),
+    ("play", "PLAY"),
+    ("sync", "SYNC"),
+)
 
 # Scene values LokiUI understands ([plugins.display] scene).
 _SCENE_CHOICES = ("theme", "dragon", "both", "rotate")
@@ -893,6 +907,24 @@ def _safe_companion_state(value) -> dict:
     return cleaned if isinstance(cleaned, dict) else {}
 
 
+def _safe_flipper_state(value) -> dict:
+    """shared_state["flipper"] as a plain JSON dict ({} when absent or junk)."""
+    cleaned = _json_safe(value)
+    return cleaned if isinstance(cleaned, dict) else {}
+
+
+def _safe_flipper_events(value) -> list:
+    """shared_state["flipper_events"] as a JSON-safe list (newest last)."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    events = []
+    for entry in list(value)[-32:]:
+        cleaned = _json_safe(entry)
+        if cleaned is not None:
+            events.append(cleaned)
+    return events
+
+
 def _tool_row_from_shared(item: dict) -> dict | None:
     """Translate one shared_state['tools']['items'] row into a tools row."""
     if not isinstance(item, dict) or not item.get("name"):
@@ -1222,6 +1254,10 @@ class ConfigWebUI:
                 "companion": dict(ui["companion"]) if isinstance(ui.get("companion"), dict) else None,
                 "control_action": dict(ui["control_action"]) if isinstance(ui.get("control_action"), dict) else None,
                 "badusb": dict(ui["badusb"]) if isinstance(ui.get("badusb"), dict) else None,
+                "flipper": dict(ui["flipper"]) if isinstance(ui.get("flipper"), dict) else None,
+                "last_flipper_action": dict(ui["last_flipper_action"])
+                if isinstance(ui.get("last_flipper_action"), dict)
+                else None,
             }
 
         themes = self.shared_state.get("themes")
@@ -1270,6 +1306,15 @@ class ConfigWebUI:
         # advantage, updates, best and the one-line summary; {} when absent.
         payload["companion_brain"] = _safe_companion_state(
             self.shared_state.get("companion_brain")
+        )
+        # H4X-Tools snapshot (plugins/h4x_tools.py): clone, catalog, last action
+        # and the auto-run queue/progress; {} when the plugin is absent.
+        payload["h4x_tools"] = _safe_companion_state(self.shared_state.get("h4x_tools"))
+        # Flipper Zero bridge (plugins/flipper.py): the live snapshot plus the
+        # recent event feed; {} / [] when no plugin is publishing them.
+        payload["flipper"] = _safe_flipper_state(self.shared_state.get("flipper"))
+        payload["flipper_events"] = _safe_flipper_events(
+            self.shared_state.get("flipper_events")
         )
         return payload
 
@@ -1416,7 +1461,7 @@ class ConfigWebUI:
         cache = self._stats_cache
         for key in (
             "ui", "themes", "ai_brain", "krawl", "capture_engines", "tools",
-            "theme_companion", "companions",
+            "theme_companion", "companions", "flipper", "flipper_events",
         ):
             value = status.get(key)
             if value:
@@ -1540,6 +1585,10 @@ class ConfigWebUI:
             "companion": dict(ui_status["companion"]) if isinstance(ui_status.get("companion"), dict) else None,
             "control_action": dict(ui_status["control_action"]) if isinstance(ui_status.get("control_action"), dict) else None,
             "badusb": dict(ui_status["badusb"]) if isinstance(ui_status.get("badusb"), dict) else None,
+            "flipper": dict(ui_status["flipper"]) if isinstance(ui_status.get("flipper"), dict) else None,
+            "last_flipper_action": dict(ui_status["last_flipper_action"])
+            if isinstance(ui_status.get("last_flipper_action"), dict)
+            else None,
         }
 
         raw_engines = capture.get("engines")
@@ -1613,6 +1662,12 @@ class ConfigWebUI:
                 "summary": _tools_summary(tool_rows),
             },
             "tools_state": _safe_tools_state(shared_tools) or {},
+            "flipper": status.get("flipper") if isinstance(status.get("flipper"), dict) else {},
+            "flipper_events": (
+                list(status.get("flipper_events") or [])
+                if isinstance(status.get("flipper_events"), (list, tuple))
+                else []
+            ),
             "ui": ui,
             "chips": chips,
             "logs": [str(line) for line in logs] if isinstance(logs, list) else [],
@@ -1795,6 +1850,165 @@ class ConfigWebUI:
             "queue_len": len(queue),
             "queue_active": bool(state.get("queue_active", False)),
         }
+
+    # -- Flipper Zero API (plugins/flipper.py) ------------------------------
+
+    def _flipper_action_hook(self):
+        """shared_state["flipper_action"](action, ...) when the plugin is up."""
+        shared = getattr(self, "shared_state", None)
+        if not isinstance(shared, dict):
+            return None
+        hook = shared.get("flipper_action")
+        if callable(hook):
+            return hook
+        plugin = shared.get("flipper_plugin")
+        if plugin is not None:
+            for attr in ("action", "command", "run_action"):
+                candidate = getattr(plugin, attr, None)
+                if callable(candidate):
+                    return candidate
+        return None
+
+    @staticmethod
+    def _call_flipper_hook(hook, action, payload=None, source="api"):
+        """Call the hook with source= when it accepts one (and payload)."""
+        try:
+            parameters = inspect.signature(hook).parameters
+        except (TypeError, ValueError):
+            parameters = {}
+        var_kw = any(
+            parameter.kind is inspect.Parameter.VAR_KEYWORD
+            for parameter in parameters.values()
+        )
+        kwargs = {}
+        source_param = parameters.get("source")
+        if var_kw or (
+            source_param is not None and source_param.kind is not inspect.Parameter.POSITIONAL_ONLY
+        ):
+            kwargs["source"] = source
+        payload_param = parameters.get("payload")
+        needs_payload = payload is not None or (
+            payload_param is not None and payload_param.default is inspect.Parameter.empty
+        )
+        if needs_payload and (
+            var_kw
+            or (payload_param is not None and payload_param.kind is not inspect.Parameter.POSITIONAL_ONLY)
+        ):
+            kwargs["payload"] = payload if payload is not None else {}
+        return hook(action, **kwargs)
+
+    def _flipper_queue_items(self) -> list:
+        shared = getattr(self, "shared_state", None)
+        queue = shared.get("flipper_queue") if isinstance(shared, dict) else None
+        if not isinstance(queue, (list, tuple)):
+            return []
+        items = []
+        for entry in list(queue)[-32:]:
+            cleaned = _json_safe(entry)
+            if cleaned is not None:
+                items.append(cleaned)
+        return items
+
+    def _flipper_snapshot(self) -> dict:
+        """GET /api/flipper: snapshot + events + actions + queue + hook state."""
+        shared = getattr(self, "shared_state", None)
+        shared = shared if isinstance(shared, dict) else {}
+        state = _safe_flipper_state(shared.get("flipper"))
+        events = _safe_flipper_events(shared.get("flipper_events"))
+        if not events and isinstance(state.get("events"), (list, tuple)):
+            events = _safe_flipper_events(state.get("events"))
+        queue = self._flipper_queue_items()
+        hook = self._flipper_action_hook() is not None
+        return {
+            "ok": True,
+            "flipper": state,
+            "events": events,
+            "actions": [{"id": name, "label": label} for name, label in FLIPPER_ACTIONS],
+            "queue": queue,
+            "queue_len": len(queue),
+            "hook": hook,
+            "connected": bool(state.get("connected")) if state else False,
+            "via": "hook" if hook else "queue",
+        }
+
+    def _flipper_action(self, action, payload=None, source="api"):
+        """Run one Flipper action through the hook, else queue it (202)."""
+        name = str(action or "").strip().lower()
+        if not name or len(name) > 32 or any(ch in name for ch in " \t\r\n"):
+            return HTTPStatus.BAD_REQUEST, {
+                "ok": False,
+                "error": "action is required",
+                "actions": [action_id for action_id, _label in FLIPPER_ACTIONS],
+            }
+        hook = self._flipper_action_hook()
+        if hook is not None:
+            try:
+                result = self._call_flipper_hook(hook, name, payload, source=source)
+            except Exception:
+                _logger.exception("flipper action failed")
+                return HTTPStatus.INTERNAL_SERVER_ERROR, {
+                    "ok": False, "action": name, "error": "flipper action failed",
+                }
+            if isinstance(result, dict):
+                body = dict(_json_safe(result) or {})
+            elif isinstance(result, str):
+                body = {"message": result}
+            elif result is None:
+                body = {}
+            else:
+                body = {"ok": bool(result)}
+            body["ok"] = bool(body.get("ok", True))
+            body["action"] = name
+            body["source"] = source
+            body["via"] = "hook"
+            body["result"] = _json_safe(result) if isinstance(result, (dict, list)) else None
+            message = body.get("message")
+            if not isinstance(message, str) or not message.strip():
+                body["message"] = f"{name} sent"
+            status = HTTPStatus.OK if body["ok"] else HTTPStatus.BAD_REQUEST
+            return status, body
+        shared = getattr(self, "shared_state", None)
+        if not isinstance(shared, dict):
+            return HTTPStatus.SERVICE_UNAVAILABLE, {
+                "ok": False, "action": name, "error": "shared state unavailable",
+            }
+        queue = shared.get("flipper_queue")
+        if not isinstance(queue, list):
+            queue = []
+            try:
+                shared["flipper_queue"] = queue
+            except Exception:
+                return HTTPStatus.INTERNAL_SERVER_ERROR, {
+                    "ok": False, "action": name, "error": "flipper queue unavailable",
+                }
+        entry = {"action": name, "ts": time.time(), "source": source}
+        if payload is not None:
+            entry["payload"] = _json_safe(payload)
+        queue.append(entry)
+        return HTTPStatus.ACCEPTED, {
+            "ok": True,
+            "queued": True,
+            "action": name,
+            "source": source,
+            "via": "queue",
+            "message": f"{name} queued",
+            "queue_len": len(queue),
+        }
+
+    def _flipper_post(self, payload):
+        """POST /api/flipper/action body: {action, payload?, source?}."""
+        data = payload if isinstance(payload, dict) else {}
+        action = data.get("action")
+        if not isinstance(action, str) or not action.strip():
+            return HTTPStatus.BAD_REQUEST, {
+                "ok": False,
+                "error": "action is required",
+                "actions": [action_id for action_id, _label in FLIPPER_ACTIONS],
+            }
+        extra = data.get("payload")
+        source = data.get("source")
+        source = str(source).strip()[:16] if isinstance(source, str) and source.strip() else "api"
+        return self._flipper_action(action.strip(), extra, source=source)
 
     def _interact_handler(self):
         handler = self.shared_state.get("interact_handler")
@@ -2354,6 +2568,16 @@ button:hover {{ background: #374151; }}
                     self._send_bytes("application/json; charset=utf-8", body, "no-store")
                     return
 
+                if route.path == "/api/flipper":
+                    try:
+                        body = json.dumps(server_instance._flipper_snapshot()).encode("utf-8")
+                    except Exception:
+                        _logger.exception("Flipper snapshot failed")
+                        self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": "flipper unavailable"})
+                        return
+                    self._send_bytes("application/json; charset=utf-8", body, "no-store")
+                    return
+
                 if route.path == "/config":
                     query = parse_qs(route.query)
                     message = "Configuration saved." if query.get("saved") == ["1"] else ""
@@ -2523,6 +2747,31 @@ button:hover {{ background: #374151; }}
                         self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": str(error)})
                         return
                     self._send_json(HTTPStatus.OK, result)
+                    return
+
+                if route.path == "/api/flipper/action":
+                    try:
+                        length = int(self.headers.get("Content-Length", "0") or "0")
+                    except ValueError:
+                        length = -1
+                    if length < 0 or length > 16384:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid request"})
+                        return
+                    raw = self.rfile.read(length).decode("utf-8", errors="replace") if length else ""
+                    payload = {}
+                    if raw.lstrip().startswith("{"):
+                        try:
+                            parsed = json.loads(raw)
+                        except json.JSONDecodeError:
+                            self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid json"})
+                            return
+                        if isinstance(parsed, dict):
+                            payload = parsed
+                    elif raw:
+                        form = parse_qs(raw, keep_blank_values=True)
+                        payload = {key: values[0] for key, values in form.items() if values}
+                    status, result = server_instance._flipper_post(payload)
+                    self._send_json(status, result)
                     return
 
                 badusb_action = ConfigWebUI._BADUSB_POST_ACTIONS.get(route.path)

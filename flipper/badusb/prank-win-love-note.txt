@@ -1,0 +1,16 @@
+REM TITLE: Opens Notepad and types a friendly note for whoever finds the PC
+REM OS: Windows 10/11
+REM RISK: low - harmless fun
+REM REQUIRES: Run dialog
+REM USAGE: arm + run on the target
+DELAY 600
+GUI r
+DELAY 700
+STRING notepad
+ENTER
+DELAY 1000
+STRINGLN Hey you!
+STRINGLN Loki was here and left you a friendly hello.
+STRINGLN Have a great day - and trust your firewall.
+DELAY 300
+STRINGLN -- sent by a very small dragon

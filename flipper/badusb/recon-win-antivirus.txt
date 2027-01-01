@@ -1,0 +1,14 @@
+REM TITLE: Lists installed antivirus products and their state to Desktop\loki-recon\antivirus.txt and opens it
+REM OS: Windows 10/11
+REM RISK: low - read only
+REM REQUIRES: PowerShell
+REM USAGE: arm + run on the target
+DELAY 700
+GUI r
+DELAY 800
+STRING powershell -NoP
+ENTER
+DELAY 1800
+STRINGLN New-Item -ItemType Directory -Force "$env:USERPROFILE\Desktop\loki-recon" | Out-Null
+STRINGLN Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct | Select-Object displayName,productState,pathToSignedProductExe | Out-File "$env:USERPROFILE\Desktop\loki-recon\antivirus.txt"
+STRINGLN notepad "$env:USERPROFILE\Desktop\loki-recon\antivirus.txt"

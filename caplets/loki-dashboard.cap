@@ -1,0 +1,2 @@
+# Loki web dashboard for bettercap: loads the shipped http-ui caplet.
+http-ui

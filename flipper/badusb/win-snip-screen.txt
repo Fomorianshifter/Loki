@@ -1,0 +1,7 @@
+REM TITLE: Opens the Snipping Tool overlay (Win+Shift+S)
+REM OS: Windows 10/11
+REM RISK: low - no lasting change
+REM REQUIRES: Run dialog
+REM USAGE: arm + run on the target
+DELAY 300
+GUI SHIFT s

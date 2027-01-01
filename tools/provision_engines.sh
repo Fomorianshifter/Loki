@@ -697,6 +697,91 @@ mimikatz_clone_wrapper() {
   return 1
 }
 
+mimikatz_git_exclude() {
+  # The auto-clone is local runtime data, not repo content: record it in the
+  # enclosing checkout's .git/info/exclude (local only, no tracked file
+  # touched) so git status, git add -A and the release audit stay clean.
+  local target="$1" tree="" top="" rel="" gitdir="" exclude="" line=""
+  command -v git >/dev/null 2>&1 || return 1
+  tree="$(cd "$target" 2>/dev/null && pwd || true)"
+  [ -n "$tree" ] || return 1
+  top="$(git -C "$tree/.." rev-parse --show-toplevel 2>/dev/null || true)"
+  [ -n "$top" ] || return 1
+  top="$(cd "$top" 2>/dev/null && pwd || true)"
+  [ -n "$top" ] || return 1
+  case "$tree" in
+    "$top"/*) ;;
+    *) return 1 ;;
+  esac
+  rel="${tree#"$top"/}"
+  gitdir="$(git -C "$top" rev-parse --absolute-git-dir 2>/dev/null || true)"
+  if [ -z "$gitdir" ]; then
+    gitdir="$(git -C "$top" rev-parse --git-dir 2>/dev/null || true)"
+    case "$gitdir" in
+      ""|/*|[A-Za-z]:*) ;;
+      *) gitdir="$top/$gitdir" ;;
+    esac
+  fi
+  [ -n "$gitdir" ] || return 1
+  exclude="$gitdir/info/exclude"
+  line="/$rel/"
+  mkdir -p "$gitdir/info" 2>/dev/null || true
+  if [ -f "$exclude" ] && grep -qxF "$line" "$exclude" 2>/dev/null; then
+    return 0
+  fi
+  printf '%s\n' "$line" >> "$exclude" 2>/dev/null || return 1
+  return 0
+}
+
+MIMIKATZ_REPO_URL="https://github.com/gentilkiwi/mimikatz"
+mimikatz_clone_repo() {
+  # No clone anywhere yet: git clone gentilkiwi/mimikatz into the Loki checkout
+  # (/opt/loki/mimikatz on the Pi) so x64/mimikatz.exe has a home.  The clone
+  # is source only; mimikatz_clone_wrapper picks it up once an exe lands.
+  local target=""
+  [ "${LOKI_SKIP_MIMIKATZ_CLONE:-0}" != "1" ] || return 1
+  [ "$SKIP_GIT" != "1" ] || return 1
+  [ -z "$(mimikatz_clone_dir || true)" ] || return 1
+  command -v git >/dev/null 2>&1 || return 1
+  target="${LOKI_MIMIKATZ_TARGET:-}"
+  [ -n "$target" ] || target="$PROJECT_DIR/mimikatz"
+  if [ -e "$target" ] && [ ! -d "$target" ]; then return 1; fi
+  say "git clone mimikatz -> $target"
+  as_root git clone --depth 1 "$MIMIKATZ_REPO_URL" "$target" >/dev/null 2>&1 || {
+    say "mimikatz clone failed (kept as fallback)"
+    return 1
+  }
+  mimikatz_git_exclude "$target" || true
+  return 0
+}
+
+mimikatz_tool_line() {
+  # One line for the tools list: which mimikatz (clone / pypykatz / stand-in).
+  local clone="" exe="" rel="" wine="" bin="" line=""
+  clone="$(mimikatz_clone_dir || true)"
+  bin="$(command -v mimikatz 2>/dev/null || command -v mimikatz.exe 2>/dev/null || command -v pypykatz 2>/dev/null || true)"
+  if [ -n "$clone" ]; then
+    exe="$(mimikatz_clone_exe "$clone" || true)"
+    if [ -n "$exe" ]; then
+      rel="${exe#"$clone"/}"
+      wine="${LOKI_WINE:-}"
+      [ -n "$wine" ] || wine="$(command -v wine64 2>/dev/null || command -v wine 2>/dev/null || true)"
+      if [ -n "$wine" ]; then
+        line="mimikatz clone $clone · $rel · wine -> ${bin:-$BIN_DIR/mimikatz}"
+      else
+        line="mimikatz clone $clone · $rel · wine missing -> ${bin:-Python stand-in}"
+      fi
+    else
+      line="mimikatz clone $clone · source only — add x64/mimikatz.exe -> ${bin:-Python stand-in}"
+    fi
+  elif [ -n "$bin" ]; then
+    line="mimikatz -> $bin"
+  else
+    line="mimikatz -> Python stand-in"
+  fi
+  say "mimikatz: $line"
+}
+
 mimikatz_install() {
   # mimikatz: Kali's apt package when offered, else pypykatz (the pure-Python
   # mimikatz: LSASS minidumps + SAM/SYSTEM/SECURITY hives) via pip --user,
@@ -705,6 +790,9 @@ mimikatz_install() {
     return 0
   fi
   if mimikatz_clone_wrapper; then
+    return 0
+  fi
+  if mimikatz_clone_repo && mimikatz_clone_wrapper; then
     return 0
   fi
   if [ "$SKIP_APT" != "1" ] && command -v apt-get >/dev/null 2>&1 && command -v apt-cache >/dev/null 2>&1; then
@@ -736,6 +824,98 @@ mimikatz_install() {
   return 0
 }
 
+# h4x_tools: H4X-Tools (https://github.com/vil/H4X-Tools) - OSINT toolkit.
+# The clone lands in the Loki checkout ($PROJECT_DIR/h4x-tools ->
+# /opt/loki/h4x-tools on the Pi); a .venv + requirements makes it runnable and
+# BIN_DIR/h4x-tools is a wrapper that cd's into the clone and execs the
+# interpreter on h4xtools.py.  A boot run (systemd) defers the pip install
+# unless LOKI_H4X_PIP=1; LOKI_SKIP_H4X_TOOLS=1 skips the step entirely.
+H4X_TOOLS_URL="https://github.com/vil/H4X-Tools.git"
+h4x_tools_clone_dir() {
+  local cand
+  for cand in "${LOKI_H4X_DIR:-}" "$OPT_DIR/h4x-tools" "$PROJECT_DIR/h4x-tools" "$PROJECT_DIR/H4X-Tools" \
+              "${LOKI_DIR:-/opt/loki}/h4x-tools" "${HOME:-}/h4x-tools" "${HOME:-}/H4X-Tools"; do
+    [ -n "$cand" ] || continue
+    if [ -f "$cand/h4xtools.py" ] && [ -f "$cand/tools/base.py" ]; then
+      printf '%s' "$cand"
+      return 0
+    fi
+  done
+  return 1
+}
+h4x_tools_python() {
+  local d="$1" cand
+  for cand in "$d/.venv/bin/python" "$d/.venv/bin/python3" "$d/.venv/Scripts/python.exe" \
+              "$d/venv/bin/python" "$d/venv/Scripts/python.exe"; do
+    [ -x "$cand" ] && { printf '%s' "$cand"; return 0; }
+  done
+  command -v python3 2>/dev/null || command -v python 2>/dev/null || return 1
+}
+h4x_tools_install() {
+  if [ "${LOKI_SKIP_H4X_TOOLS:-0}" = "1" ]; then
+    say "h4x_tools skipped (LOKI_SKIP_H4X_TOOLS=1)"
+    return 0
+  fi
+  local d="" target="${LOKI_H4X_DIR:-$OPT_DIR/h4x-tools}" venv="" vpy="" body="" boot=0
+  if [ -n "${INVOCATION_ID:-}" ] || [ "${LOKI_BOOT:-0}" = "1" ]; then boot=1; fi
+  d="$(h4x_tools_clone_dir || true)"
+  if [ -z "$d" ] && [ "$SKIP_GIT" != "1" ] && command -v git >/dev/null 2>&1; then
+    say "git clone h4x-tools -> $target"
+    as_root mkdir -p "$(dirname "$target")" 2>/dev/null || true
+    as_root git clone --depth 1 "$H4X_TOOLS_URL" "$target" >/dev/null 2>&1 || warn "h4x-tools clone failed (Python stand-in stays active)"
+    if [ -f "$target/h4xtools.py" ]; then d="$target"; fi
+  fi
+  if [ -z "$d" ]; then
+    say "h4x_tools: no H4X-Tools clone yet (git clone $H4X_TOOLS_URL $target)"
+    return 0
+  fi
+  venv="$d/.venv"
+  if [ ! -x "$venv/bin/python" ] && [ ! -x "$venv/Scripts/python.exe" ] && [ "$SKIP_PIP" != "1" ] && command -v python3 >/dev/null 2>&1; then
+    python3 -m venv "$venv" >/dev/null 2>&1 || warn "could not create $venv (python3-venv missing)"
+  fi
+  if [ "$SKIP_PIP" != "1" ] && [ -f "$d/requirements.txt" ] && [ ! -f "$venv/requirements.loki-ok" ]; then
+    if [ "$boot" = "1" ] && [ "${LOKI_H4X_PIP:-0}" != "1" ]; then
+      say "h4x_tools deps deferred (boot run; run bash tools/install_capture_engines.sh or ./loki-setup tools)"
+    else
+      vpy="$(h4x_tools_python "$d" || true)"
+      case "$vpy" in
+        "$d/.venv/"*|"$d/venv/"*) ;;
+        *) vpy="" ;;
+      esac
+      if [ -n "$vpy" ]; then
+        if is_gnu_timeout; then
+          timeout "${LOKI_H4X_PIP_TIMEOUT:-300}" "$vpy" -m pip install --quiet --disable-pip-version-check -r "$d/requirements.txt" >/dev/null 2>&1 || warn "h4x-tools pip install failed or timed out"
+        else
+          "$vpy" -m pip install --quiet --disable-pip-version-check -r "$d/requirements.txt" >/dev/null 2>&1 || warn "h4x-tools pip install failed"
+        fi
+        if "$vpy" -c 'import colorama' >/dev/null 2>&1; then
+          : > "$venv/requirements.loki-ok" 2>/dev/null || true
+        fi
+      fi
+    fi
+  fi
+  vpy="$(h4x_tools_python "$d" || true)"
+  if [ -z "$vpy" ]; then
+    warn "h4x-tools clone $d has no python interpreter"
+    return 0
+  fi
+  body="$(printf '#!/bin/sh\ncd "%s" || exit 1\nexec "%s" "%s" "$@"\n' "$d" "$vpy" "$d/h4xtools.py")"
+  as_root mkdir -p "$BIN_DIR" 2>/dev/null || true
+  if printf '%s\n' "$body" > "$BIN_DIR/h4x-tools" 2>/dev/null; then
+    chmod +x "$BIN_DIR/h4x-tools" 2>/dev/null || as_root chmod +x "$BIN_DIR/h4x-tools" 2>/dev/null || true
+  else
+    printf '%s\n' "$body" | as_root tee "$BIN_DIR/h4x-tools" >/dev/null 2>&1 || warn "could not write $BIN_DIR/h4x-tools"
+    as_root chmod +x "$BIN_DIR/h4x-tools" 2>/dev/null || true
+  fi
+  case "$(uname -s 2>/dev/null || true)" in
+    MINGW*|MSYS*|CYGWIN*)
+      printf '@echo off\r\ncd /d "%s"\r\n"%s" "%s" %%*\r\n' "$d" "$vpy" "$d/h4xtools.py" > "$BIN_DIR/h4x-tools.cmd" 2>/dev/null || true
+      ;;
+  esac
+  say "h4x_tools clone: $d -> $BIN_DIR/h4x-tools ($(basename "$vpy"))"
+  return 0
+}
+
 say "provisioning capture engines (missing:${CURRENT_MISSING:- none})"
 if [ "$SKIP_APT" != "1" ]; then
   apt_install
@@ -744,11 +924,13 @@ else
   say "apt step skipped (--no-apt)"
 fi
 mimikatz_install
+mimikatz_tool_line
 if [ "$SKIP_GIT" != "1" ]; then
   git_install
 else
   say "git step skipped (--no-git)"
 fi
+h4x_tools_install
 if [ "$SKIP_PIP" != "1" ]; then
   pip_install
 else

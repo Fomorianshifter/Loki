@@ -174,7 +174,7 @@ class RegistryAndSummaryTests(unittest.TestCase):
         expected = {
             "bettercap", "kismet", "wifite2", "airgeddon", "airodump",
             "metasploit", "mimikatz", "marauder", "gps", "hcxtools", "hashcat",
-            "wpa_sec", "onlinehashcrack", "webgpsmap", "wigle",
+            "wpa_sec", "onlinehashcrack", "webgpsmap", "wigle", "h4x_tools",
         }
         self.assertEqual({spec.name for spec in ENGINES}, expected)
         for spec in ENGINES:
@@ -195,7 +195,7 @@ class RegistryAndSummaryTests(unittest.TestCase):
             self.assertEqual(summary["hardware"], 1)
             self.assertEqual(state["engines"]["marauder"]["status"], "hardware")
             self.assertEqual(
-                summary["running"] + summary["degraded"] + summary["hardware"], 15
+                summary["running"] + summary["degraded"] + summary["hardware"], 16
             )
             for name, engine in state["engines"].items():
                 self.assertNotIn(engine["status"], ("missing", "unconfigured"), name)
@@ -239,6 +239,7 @@ class RegistryAndSummaryTests(unittest.TestCase):
         installed = {
             "bettercap", "kismet", "wifite", "airgeddon",
             "airodump-ng", "msfconsole", "mimikatz", "gpspipe", "hcxpcapngtool", "hashcat",
+            "h4x-tools",
         }
         with tempfile.TemporaryDirectory() as td:
             procs = _Procs()
@@ -799,7 +800,7 @@ class ToolsSnapshotTests(unittest.TestCase):
             shared = self._shared(snapshot)
             tools = build_tools_snapshot(shared, snapshot)
             items = tools["items"]
-            self.assertEqual(len(items), 21)
+            self.assertEqual(len(items), 22)
             names = {item["name"] for item in items}
             self.assertTrue({spec.name for spec in ENGINES}.issubset(names))
             self.assertTrue({"ai_brain", "capture_engines", "display-password",
@@ -862,7 +863,7 @@ class ToolsSnapshotTests(unittest.TestCase):
             self.assertIn("tools", shared)
             plugin.on_tick(shared)
             self.assertIn("tools", shared)
-            self.assertEqual(len(shared["tools"]["items"]), 16)  # 15 engines + capture_engines plugin
+            self.assertEqual(len(shared["tools"]["items"]), 17)  # 16 engines + capture_engines plugin
             self.assertEqual(shared["tools"]["summary"]["missing"], 0)
             self.assertEqual(shared["tools"]["summary"]["unconfigured"], 0)
             self.assertEqual(shared["tools"]["summary"]["hardware"], 1)

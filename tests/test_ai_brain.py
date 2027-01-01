@@ -1252,16 +1252,20 @@ class LivePiTelemetryTests(unittest.TestCase):
             plugin.on_tick(_live_pi_state())
             self.assertAlmostEqual(plugin.state["last_reward"], 0.10, places=4)
 
-            # One failed engine comes up: running 2 -> 3.
-            # +0.5 engine_up + 3 * 0.05 = 0.65.
+            # One failed engine comes up: running 2 -> 3, newly reaching the
+            # tools-ready threshold (3): +0.5 engine_up + 3 * 0.05 running
+            # + 0.75 tools_ready = 1.40.
             plugin.on_tick(_live_pi_state(running=3))
             breakdown = plugin.state["reward_breakdown"]
-            self.assertAlmostEqual(plugin.state["last_reward"], 0.65, places=4)
+            self.assertAlmostEqual(plugin.state["last_reward"], 1.40, places=4)
             self.assertAlmostEqual(breakdown["terms"]["engines_up"], 0.5)
             self.assertAlmostEqual(breakdown["terms"]["engines_running"], 0.15)
+            self.assertAlmostEqual(breakdown["terms"]["tools_ready"], 0.75)
             self.assertAlmostEqual(breakdown["terms"]["errors"], 0.0)
+            self.assertEqual(plugin.state["observation"]["tools_ready"], True)
 
-            # A crack lands in the capture_engines cracks list: 3.0 + 0.15.
+            # A crack lands in the capture_engines cracks list: 3.0 + 0.15
+            # (tools_ready already paid on the 2 -> 3 crossing).
             crack = {
                 "ssid": "LivePiTest",
                 "passwd": "hunter2",
@@ -1272,6 +1276,7 @@ class LivePiTelemetryTests(unittest.TestCase):
             breakdown = plugin.state["reward_breakdown"]
             self.assertAlmostEqual(plugin.state["last_reward"], 3.15, places=4)
             self.assertAlmostEqual(breakdown["terms"]["cracks"], 3.0)
+            self.assertEqual(breakdown["terms"]["tools_ready"], 0.0)
             self.assertEqual(plugin.state["observation"]["seen_crack_count"], 1)
 
             # The same crack on the next tick (and after a restart) pays once.
@@ -1534,10 +1539,12 @@ class RewardSignalAndCompanionBrainTests(unittest.TestCase):
             frame2 = _capture_state(3)
             plugin.on_tick(frame2)
             signal2 = frame2["reward_signal"]
-            self.assertAlmostEqual(signal2["total"], 0.65, places=6)
-            self.assertAlmostEqual(signal2["pre_clamp"], 0.65, places=6)
+            # 0.5 engine_up + 0.15 running + 0.75 tools_ready (2 -> 3 running)
+            self.assertAlmostEqual(signal2["total"], 1.40, places=6)
+            self.assertAlmostEqual(signal2["pre_clamp"], 1.40, places=6)
             self.assertAlmostEqual(signal2["terms"]["engines_up"], 0.5)
             self.assertAlmostEqual(signal2["terms"]["engines_running"], 0.15)
+            self.assertAlmostEqual(signal2["terms"]["tools_ready"], 0.75)
             # terms is a copy: mutating the signal cannot corrupt the state.
             self.assertIsNot(
                 signal2["terms"], plugin.state["reward_breakdown"]["terms"]
@@ -1826,6 +1833,1038 @@ class TuningChartTests(unittest.TestCase):
             ]
             self.assertEqual(terms[:2], [0.0, 0.0])
             self.assertAlmostEqual(terms[2], -0.5)
+
+
+
+def _flipper_state(events=None, connected=True, battery=87, counters=None, total=None, rate=None):
+    flipper = {"connected": connected, "battery": battery}
+    if counters is not None:
+        flipper["counters"] = dict(counters)
+    if total is not None:
+        flipper["total_events"] = total
+    if rate is not None:
+        flipper["event_rate"] = rate
+    state = {"flipper": flipper}
+    if events is not None:
+        state["flipper_events"] = [dict(event) for event in events]
+    return state
+
+
+def _ap_state(ap_count=2, client_count=0):
+    return {
+        "bettercap": {
+            "ap_count": ap_count,
+            "client_count": client_count,
+            "error_count": 0,
+            "last_http_status": 200,
+        }
+    }
+
+
+def _engine_summary_state(running, total, degraded=0, error=0, failed=0, cracks=None):
+    return {
+        "capture_engines": {
+            "summary": {
+                "running": running,
+                "total": total,
+                "degraded": degraded,
+                "error": error,
+                "failed": failed,
+            },
+            "cracks": list(cracks or []),
+        }
+    }
+
+
+def _full_metrics(**overrides):
+    metrics = {"ap_count": 0, "client_count": 0, "error_count": 0,
+               "http_status": 200, "running_count": 0, "delta_cracks": 0}
+    metrics.update(overrides)
+    return metrics
+
+
+class FlipperRewardTests(unittest.TestCase):
+    """Flipper Zero events: flipper + curiosity terms, dedupe, decay, config."""
+
+    def test_flipper_event_ids_pay_once_and_dedupe_across_restart(self):
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(td, deterministic=True)
+            _force_action(plugin, "scan")
+            plugin.on_start(None)
+            events = [
+                {"id": "ev-1", "type": "subghz"},
+                {"id": "ev-2", "type": "nfc"},
+            ]
+            plugin.on_tick(_flipper_state(events=events))
+            # Baseline tick adopts the existing events without paying them.
+            self.assertEqual(plugin.state["last_reward"], 0.0)
+            self.assertEqual(plugin.state["reward_breakdown"]["reason"], "baseline")
+            obs = plugin.state["observation"]
+            self.assertIs(obs["flipper_connected"], True)
+            self.assertEqual(obs["flipper_battery"], 87)
+            self.assertEqual(obs["flipper_events"], 2)
+            self.assertEqual(obs["delta_flipper_events"], 2)
+            self.assertEqual(obs["flipper_new_types"], 2)
+            self.assertIs(obs["targets_present"], True)
+            self.assertEqual(obs["curiosity"], 1.0)
+            self.assertEqual(obs["flipper_event_rate"], 0.0)
+
+            # Same events again: nothing new, nothing paid.
+            plugin.on_tick(_flipper_state(events=events))
+            self.assertEqual(plugin.state["last_reward"], 0.0)
+            self.assertEqual(plugin.state["reward_breakdown"]["terms"]["flipper"], 0.0)
+            self.assertEqual(plugin.state["reward_breakdown"]["terms"]["curiosity"], 0.0)
+            self.assertEqual(plugin.state["observation"]["delta_flipper_events"], 0)
+            self.assertIs(plugin.state["observation"]["targets_present"], False)
+
+            # A third event (new id + new type 'ir'): +2 event, +0.5 new type,
+            # +0.02 curiosity at the decayed level 0.9 (one scored tick ran).
+            plugin.on_tick(_flipper_state(events=events + [{"id": "ev-3", "type": "ir"}]))
+            terms = plugin.state["reward_breakdown"]["terms"]
+            self.assertAlmostEqual(terms["flipper"], 2.5)
+            self.assertAlmostEqual(terms["curiosity"], 0.018)
+            self.assertAlmostEqual(plugin.state["last_reward"], 2.518)
+            self.assertEqual(plugin.state["observation"]["flipper_new_types"], 1)
+            self.assertEqual(plugin.state["observation"]["delta_flipper_events"], 1)
+            self.assertGreater(plugin.state["observation"]["flipper_event_rate"], 0.0)
+            self.assertAlmostEqual(plugin.state["curiosity_level"], 0.81)
+            self.assertEqual(
+                plugin.state["reward_breakdown"]["terms"]["flipper"],
+                round(sum(plugin.state["reward_breakdown"]["terms"].values())
+                      - plugin.state["reward_breakdown"]["terms"]["curiosity"],
+                      6),
+            )
+            self.assertAlmostEqual(
+                sum(plugin.state["reward_breakdown"]["terms"].values()),
+                plugin.state["reward_breakdown"]["pre_clamp"],
+            )
+            plugin.on_stop()
+
+            # Restart from the same state file: paid ids stay paid.
+            again = _make_plugin(td, deterministic=True)
+            _force_action(again, "scan")
+            again.on_start(None)
+            self.assertEqual(again._seen_flipper, {"ev-1", "ev-2", "ev-3"})
+            self.assertAlmostEqual(again._curiosity_level, 0.81)
+            all_events = events + [{"id": "ev-3", "type": "ir"}]
+            again.on_tick(_flipper_state(events=all_events))
+            again.on_tick(_flipper_state(events=all_events))
+            self.assertEqual(again.state["last_reward"], 0.0)
+            self.assertEqual(again.state["reward_breakdown"]["terms"]["flipper"], 0.0)
+            # A new id with an already seen type pays the event only.
+            again.on_tick(_flipper_state(
+                events=all_events + [{"id": "ev-4", "type": "ir"}]
+            ))
+            terms = again.state["reward_breakdown"]["terms"]
+            self.assertAlmostEqual(terms["flipper"], 2.0)
+            self.assertEqual(terms["curiosity"], 0.0)
+            again.on_stop()
+
+    def test_flipper_counters_synthesise_event_ids_and_types(self):
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(td, deterministic=True)
+            _force_action(plugin, "scan")
+            plugin.on_start(None)
+            plugin.on_tick({"flipper": {"connected": True, "counters": {"subghz": 2, "nfc": 1}}})
+            obs = plugin.state["observation"]
+            self.assertEqual(obs["flipper_events"], 3)
+            self.assertEqual(obs["delta_flipper_events"], 3)
+            self.assertEqual(obs["flipper_new_types"], 2)
+            self.assertIs(obs["targets_present"], True)
+            plugin.on_tick({"flipper": {"connected": True, "counters": {"subghz": 3, "nfc": 1}}})
+            obs = plugin.state["observation"]
+            terms = plugin.state["reward_breakdown"]["terms"]
+            self.assertEqual(obs["flipper_events"], 4)
+            self.assertEqual(obs["delta_flipper_events"], 1)
+            self.assertEqual(obs["flipper_new_types"], 0)
+            self.assertAlmostEqual(terms["flipper"], 2.0)
+            self.assertEqual(terms["curiosity"], 0.0)
+            self.assertAlmostEqual(plugin.state["last_reward"], 2.0)
+            plugin.on_stop()
+
+    def test_flipper_event_container_shapes_and_battery_parsing(self):
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(td, deterministic=True)
+            _force_action(plugin, "scan")
+            plugin.on_start(None)
+            # flipper_events as a dict container with events/total/rate, battery "64%"
+            plugin.on_tick({
+                "flipper": {"connected": True, "battery": "64%"},
+                "flipper_events": {
+                    "events": [{"id": "x1", "type": "rfid"}],
+                    "total": 10,
+                    "rate": 2.5,
+                },
+            })
+            obs = plugin.state["observation"]
+            self.assertEqual(obs["flipper_battery"], 64)
+            self.assertEqual(obs["flipper_events"], 10)
+            self.assertEqual(obs["delta_flipper_events"], 10)
+            self.assertEqual(obs["flipper_new_types"], 1)
+            self.assertEqual(obs["flipper_event_rate"], 2.5)
+            self.assertIs(obs["targets_present"], True)
+
+            # A bare top-level flipper_counters mapping is enough on its own.
+            other = _make_plugin(td, deterministic=True)
+            _force_action(other, "scan")
+            other.on_start(None)
+            other.on_tick({"flipper_counters": {"ir": 2}})
+            obs = other.state["observation"]
+            self.assertEqual(obs["flipper_events"], 2)
+            self.assertEqual(obs["flipper_new_types"], 1)
+            self.assertIs(obs["targets_present"], True)
+            self.assertIs(obs["flipper_connected"], True)
+
+            # Fractional battery is read as a percentage; junk is ignored.
+            frac = _make_plugin(td, deterministic=True)
+            frac.on_start(None)
+            frac.on_tick({"flipper": {"connected": True, "battery": 0.25}})
+            self.assertEqual(frac.state["observation"]["flipper_battery"], 25)
+            frac.on_tick({"flipper": {"connected": True, "battery": "nope"}})
+            self.assertEqual(frac.state["observation"]["flipper_battery"], 0)
+            self.assertIs(frac.state["observation"]["flipper_connected"], True)
+
+    def test_flipper_absent_keeps_zero_terms_and_config_defaults(self):
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(td)
+            plugin.on_start(None)
+            _, metrics = plugin._build_observation({})
+            self.assertIs(metrics["flipper_connected"], False)
+            self.assertEqual(metrics["flipper_battery"], 0)
+            self.assertEqual(metrics["flipper_events"], 0)
+            self.assertEqual(metrics["delta_flipper_events"], 0)
+            self.assertEqual(metrics["flipper_new_types"], 0)
+            self.assertEqual(metrics["flipper_event_rate"], 0.0)
+            self.assertIs(metrics["targets_present"], False)
+            self.assertEqual(metrics["engine_health"], 0.0)
+            terms = plugin._reward_terms(metrics, metrics, "scan")
+            self.assertEqual(terms["flipper"], 0.0)
+            self.assertEqual(terms["curiosity"], 0.0)
+            self.assertEqual(set(terms), set(A2CBrainPlugin.REWARD_TERMS) - {"companion"})
+            self.assertAlmostEqual(plugin._compute_reward(metrics, metrics, "scan"), 0.0)
+            # Malformed flipper blocks never raise and read as absent.
+            for junk in ({"flipper": "broken"},
+                         {"flipper_events": {"events": "nope"}},
+                         {"flipper": {"counters": "nope"}}, {"flipper_counters": [1]}):
+                _, m = plugin._build_observation(junk)
+                self.assertEqual(m["flipper_events"], 0, junk)
+                self.assertIs(m["targets_present"], False, junk)
+            # A bare numeric flipper_events is a total counter.
+            _, counted = plugin._build_observation({"flipper_events": 42})
+            self.assertEqual(counted["flipper_events"], 42)
+            self.assertEqual(counted["delta_flipper_events"], 42)
+            plugin.on_stop()
+
+            # Class defaults.
+            self.assertAlmostEqual(A2CBrainPlugin.DEFAULT_REWARD_WEIGHTS["reward_flipper_event"], 2.0)
+            self.assertAlmostEqual(A2CBrainPlugin.DEFAULT_REWARD_WEIGHTS["reward_flipper_new_type"], 0.5)
+            self.assertAlmostEqual(A2CBrainPlugin.DEFAULT_REWARD_WEIGHTS["reward_curiosity"], 0.02)
+            self.assertAlmostEqual(A2CBrainPlugin.DEFAULT_REWARD_WEIGHTS["penalty_idle_with_targets"], 0.05)
+            self.assertEqual(A2CBrainPlugin.DEFAULT_FLIPPER_SEEN_LIMIT, 512)
+            self.assertAlmostEqual(A2CBrainPlugin.DEFAULT_CURIOSITY_DECAY, 0.9)
+            fresh = _make_plugin(td)
+            self.assertAlmostEqual(fresh.reward_flipper_event, 2.0)
+            self.assertAlmostEqual(fresh.reward_flipper_new_type, 0.5)
+            self.assertAlmostEqual(fresh.reward_curiosity, 0.02)
+            self.assertAlmostEqual(fresh.penalty_idle_with_targets, 0.05)
+            self.assertAlmostEqual(fresh.curiosity_decay, 0.9)
+            self.assertEqual(fresh.flipper_seen_limit, 512)
+            self.assertIs(fresh.mask_idle_when_targets, True)
+            self.assertIs(fresh.mask_cooldown_when_degraded, True)
+            broken = _make_plugin(
+                td, reward_flipper_event="nope", reward_curiosity=float("nan"),
+                curiosity_decay="x", flipper_seen_limit="bad",
+            )
+            self.assertAlmostEqual(broken.reward_flipper_event, 2.0)
+            self.assertAlmostEqual(broken.reward_curiosity, 0.02)
+            self.assertAlmostEqual(broken.curiosity_decay, 0.9)
+            self.assertEqual(broken.flipper_seen_limit, 512)
+
+    def test_flipper_config_defaults_in_both_config_files(self):
+        import tomllib
+
+        expected_flipper = {
+            "enabled": True, "port": "auto", "ignore_ports": [], "baud": 115200, "transport": "auto",
+            "poll_interval": 0.25, "reconnect_seconds": 5.0, "event_limit": 64,
+            "mock": False,
+        }
+        expected_brain = {
+            "reward_flipper_event": 2.0, "reward_flipper_new_type": 0.5,
+            "reward_curiosity": 0.02, "curiosity_decay": 0.9,
+            "penalty_idle_with_targets": 0.05, "mask_idle_when_targets": True,
+            "mask_cooldown_when_degraded": True, "flipper_seen_limit": 512,
+        }
+        expected_companion = {
+            "replay_enabled": True,
+            "replay_path": "~/.local/share/loki/experience_replay.jsonl",
+            "replay_capacity": 5000, "replay_batch": 16,
+            "replay_prioritized": True, "checkpoint_best": True,
+            "rollout_window": 50, "restore_drop_pct": 0.35,
+        }
+        for name in ("config.toml", "config.example.toml"):
+            data = tomllib.loads((ROOT / name).read_text(encoding="utf-8"))
+            flipper = data["plugins"]["flipper"]
+            for key, value in expected_flipper.items():
+                self.assertEqual(flipper.get(key), value, f"{name}: {key}")
+            self.assertEqual(set(flipper), set(expected_flipper), name)
+            brain = data["plugins"]["ai_brain"]
+            for key, value in expected_brain.items():
+                self.assertEqual(brain.get(key), value, f"{name}: {key}")
+            companion = data["plugins"]["companion_brain"]
+            for key, value in expected_companion.items():
+                self.assertEqual(companion.get(key), value, f"{name}: {key}")
+        # The shipped configs stay identical apart from their headers.
+        stock = (ROOT / "config.toml").read_text(encoding="utf-8").split("\n", 1)[1]
+        example = (ROOT / "config.example.toml").read_text(encoding="utf-8")
+        for section in ("[plugins.flipper]", "[plugins.ai_brain]", "[plugins.companion_brain]"):
+            self.assertIn(section, stock)
+            self.assertIn(section, example)
+
+    def test_curiosity_decays_every_tick_and_pays_a_kind_once(self):
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(td, deterministic=True)
+            _force_action(plugin, "scan")
+            plugin.on_start(None)
+            plugin.on_tick(_flipper_state(events=[{"id": "a", "type": "subghz"}]))
+            plugin.on_tick(_flipper_state(events=[
+                {"id": "a", "type": "subghz"}, {"id": "b", "type": "nfc"},
+            ]))
+            terms = plugin.state["reward_breakdown"]["terms"]
+            self.assertAlmostEqual(terms["flipper"], 2.5)
+            self.assertAlmostEqual(terms["curiosity"], 0.02)  # level 1.0
+            self.assertAlmostEqual(plugin._curiosity_level, 0.9)
+
+            plugin.on_tick(_flipper_state(events=[
+                {"id": "a", "type": "subghz"}, {"id": "b", "type": "nfc"},
+                {"id": "c", "type": "ir"},
+            ]))
+            terms = plugin.state["reward_breakdown"]["terms"]
+            self.assertAlmostEqual(terms["flipper"], 2.5)
+            self.assertAlmostEqual(terms["curiosity"], 0.018)  # level 0.9
+            self.assertEqual(plugin.state["observation"]["curiosity"], 0.9)
+            self.assertAlmostEqual(plugin.state["curiosity_level"], 0.81)
+
+            # Seen type again: the id pays, curiosity stays 0 and still decays.
+            plugin.on_tick(_flipper_state(events=[
+                {"id": "a", "type": "subghz"}, {"id": "b", "type": "nfc"},
+                {"id": "c", "type": "ir"}, {"id": "d", "type": "subghz"},
+            ]))
+            terms = plugin.state["reward_breakdown"]["terms"]
+            self.assertAlmostEqual(terms["flipper"], 2.0)
+            self.assertEqual(terms["curiosity"], 0.0)
+            self.assertAlmostEqual(plugin._curiosity_level, 0.729)
+
+            # A tick with no events still decays the level (decay every tick).
+            plugin.on_tick(_flipper_state(events=[]))
+            self.assertAlmostEqual(plugin._curiosity_level, 0.6561)
+            plugin.on_stop()
+
+    def test_ap_and_client_kinds_feed_curiosity(self):
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(td, deterministic=True)
+            _force_action(plugin, "scan")
+            plugin.on_start(None)
+            plugin.on_tick(_ap_state(ap_count=1, client_count=0))
+            plugin.on_tick(_ap_state(ap_count=2, client_count=0))
+            terms = plugin.state["reward_breakdown"]["terms"]
+            self.assertAlmostEqual(terms["discovery"], 0.3)
+            self.assertAlmostEqual(terms["curiosity"], 0.02)  # first new AP kind
+            self.assertEqual(terms["flipper"], 0.0)
+            plugin.on_tick(_ap_state(ap_count=2, client_count=1))
+            terms = plugin.state["reward_breakdown"]["terms"]
+            self.assertAlmostEqual(terms["discovery"], 0.15)
+            self.assertAlmostEqual(terms["curiosity"], 0.02 * 0.9)  # new client kind
+            plugin.on_tick(_ap_state(ap_count=3, client_count=2))
+            terms = plugin.state["reward_breakdown"]["terms"]
+            self.assertEqual(terms["curiosity"], 0.0)  # both kinds already seen
+            plugin.on_stop()
+
+    def test_flipper_weights_and_penalty_are_config_driven(self):
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(
+                td, reward_flipper_event=4.0, reward_flipper_new_type=1.0,
+                reward_curiosity=0.5, curiosity_decay=0.5,
+                penalty_idle_with_targets=0.4,
+            )
+            cur = _full_metrics(
+                new_flipper_ids=["a"], new_flipper_types=["x"],
+                new_event_kinds=["x"], curiosity_level=0.5,
+                targets_present=True,
+            )
+            terms = plugin._reward_terms(_full_metrics(), cur, "idle")
+            self.assertAlmostEqual(terms["flipper"], 5.0)
+            self.assertAlmostEqual(terms["curiosity"], 0.25)
+            self.assertAlmostEqual(terms["passive"], -0.15 - 0.4)
+            # The decay follows the configured curiosity_decay.
+            plugin._score_transition(_full_metrics(), cur, "scan", "scan", {})
+            self.assertAlmostEqual(plugin._curiosity_level, 0.5)
+
+    def test_flipper_payment_counts_as_a_result_and_resets_repeat_streak(self):
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(td)
+            quiet = _full_metrics()
+            for _ in range(4):
+                plugin._score_transition(quiet, quiet, "scan", "scan", {})
+            event = _full_metrics(
+                new_flipper_ids=["z"], new_flipper_types=["ir"],
+                new_event_kinds=["ir"], curiosity_level=1.0,
+                targets_present=True,
+            )
+            _, breakdown = plugin._score_transition(quiet, event, "scan", "scan", {})
+            self.assertEqual(breakdown["terms"]["repeat"], 0.0)
+            self.assertAlmostEqual(breakdown["terms"]["flipper"], 2.5)
+            self.assertAlmostEqual(breakdown["terms"]["curiosity"], 0.02)
+            self.assertEqual(plugin._repeat_streak, 0)
+            # Streak restarted: four quiet scans are free, the fifth pays.
+            paid = []
+            for _ in range(5):
+                _, bd = plugin._score_transition(quiet, quiet, "scan", "scan", {})
+                paid.append(bd["terms"]["repeat"])
+            self.assertEqual(paid[:4], [0.0, 0.0, 0.0, 0.0])
+            self.assertAlmostEqual(paid[4], -0.15)
+
+    def test_flipper_seen_limit_bounds_state_and_legacy_state_loads(self):
+        with tempfile.TemporaryDirectory() as td:
+            state_path = Path(td) / "a2c_state.json"
+            plugin = _make_plugin(td, deterministic=True, flipper_seen_limit=3)
+            _force_action(plugin, "scan")
+            plugin.on_start(None)
+            for count in range(1, 6):
+                events = [
+                    {"id": f"e{i}", "type": "subghz"}
+                    for i in range(max(1, count - 2), count + 1)
+                ]
+                plugin.on_tick({"flipper_events": events})
+            self.assertEqual(plugin._seen_flipper_order, ["e3", "e4", "e5"])
+            plugin.on_stop()
+            payload = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(payload["version"], A2CBrainPlugin.STATE_VERSION)
+            self.assertEqual(payload["seen_flipper"], ["e3", "e4", "e5"])
+            self.assertEqual(payload["seen_kinds"], ["subghz"])
+            self.assertIn("curiosity_level", payload)
+            self.assertLess(payload["curiosity_level"], 1.0)
+
+            legacy_path = Path(td) / "legacy.json"
+            legacy_path.write_text(json.dumps({
+                "version": 3,
+                "actor_weights": [[0.0] * 8 for _ in range(5)],
+                "critic_weights": [0.0] * 8,
+                "total_steps": 7,
+                "seen_cracks": ["a|b"],
+            }), encoding="utf-8")
+            legacy = _make_plugin(td, state_path=str(legacy_path))
+            legacy.on_start(None)
+            self.assertEqual(legacy._total_steps, 7)
+            self.assertEqual(legacy._seen_flipper, set())
+            self.assertEqual(legacy._seen_kinds, set())
+            self.assertEqual(legacy._curiosity_level, 1.0)
+            self.assertEqual(legacy._seen_cracks, {"a|b"})
+            legacy.on_tick(_flipper_state(events=[{"id": "n1", "type": "nfc"}]))
+            legacy.on_tick(_flipper_state(events=[
+                {"id": "n1", "type": "nfc"}, {"id": "n2", "type": "ir"},
+            ]))
+            self.assertAlmostEqual(legacy.state["reward_breakdown"]["terms"]["flipper"], 2.5)
+            legacy.on_stop()
+    def test_flipper_bridge_snapshot_shape_pays_once_per_seq(self):
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(td, deterministic=True)
+            _force_action(plugin, "scan")
+            plugin.on_start(None)
+
+            def snapshot(events, count, types, battery=88):
+                return {
+                    "flipper": {
+                        "connected": True, "transport": "usb", "battery": battery,
+                        "state": "subghz", "events_count": count,
+                        "event_types": dict(types), "queue_len": 0,
+                    },
+                    "flipper_events": [dict(event) for event in events],
+                }
+
+            events = [
+                {"type": "subghz", "ts": 1.0, "seq": 1, "raw": "LOKI|EVENT|subghz"},
+                {"type": "nfc", "ts": 2.0, "seq": 2, "raw": "LOKI|EVENT|nfc"},
+            ]
+            plugin.on_tick(snapshot(events, 2, {"subghz": 1, "nfc": 1}))
+            obs = plugin.state["observation"]
+            self.assertIs(obs["flipper_connected"], True)
+            self.assertEqual(obs["flipper_battery"], 88)
+            self.assertEqual(obs["flipper_events"], 2)   # events_count total
+            self.assertEqual(obs["delta_flipper_events"], 2)
+            self.assertEqual(obs["flipper_new_types"], 2)
+            self.assertIs(obs["targets_present"], True)
+
+            plugin.on_tick(snapshot(events, 2, {"subghz": 1, "nfc": 1}))
+            self.assertEqual(plugin.state["reward_breakdown"]["terms"]["flipper"], 0.0)
+
+            # One new subghz event (seq 3): the event list id pays once and the
+            # event_types counter (subghz 1 -> 2) does not double-count it.
+            events.append({"type": "subghz", "ts": 3.0, "seq": 3})
+            plugin.on_tick(snapshot(events, 3, {"subghz": 2, "nfc": 1}))
+            terms = plugin.state["reward_breakdown"]["terms"]
+            self.assertAlmostEqual(terms["flipper"], 2.0)
+            self.assertEqual(terms["curiosity"], 0.0)
+            obs = plugin.state["observation"]
+            self.assertEqual(obs["flipper_events"], 3)
+            self.assertEqual(obs["delta_flipper_events"], 1)
+            self.assertEqual(obs["flipper_new_types"], 0)
+
+            # Buffer rotated (seq 1 dropped) and a new kind 'ir' lands (seq 4):
+            # only seq 4 is new; curiosity pays 0.02 at the decayed level 0.81.
+            rotated = events[1:] + [{"type": "ir", "ts": 4.0, "seq": 4}]
+            plugin.on_tick(snapshot(rotated, 4, {"subghz": 2, "nfc": 1, "ir": 1}))
+            terms = plugin.state["reward_breakdown"]["terms"]
+            self.assertAlmostEqual(terms["flipper"], 2.5)
+            self.assertAlmostEqual(terms["curiosity"], 0.02 * 0.81)
+            self.assertEqual(plugin.state["observation"]["flipper_new_types"], 1)
+            plugin.on_stop()
+
+
+class ActionMaskingTests(unittest.TestCase):
+    """idle is masked/penalised with targets pending; cooldown with degraded engines."""
+
+    def test_idle_masked_and_penalised_when_targets_present(self):
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(td)
+            probs = [0.2, 0.2, 0.2, 0.2, 0.2]
+            masked_probs, mask, masked = plugin._apply_action_mask(probs, {"targets_present": True})
+            idle_idx = plugin.ACTIONS.index("idle")
+            self.assertEqual(masked_probs[idle_idx], 0.0)
+            self.assertIs(mask["idle"], False)
+            self.assertIs(mask["cooldown"], True)
+            self.assertEqual(masked, ["idle"])
+            self.assertAlmostEqual(sum(masked_probs), 1.0)
+            self.assertGreater(masked_probs[0], 0.2)  # renormalised over the rest
+            # Nothing pending: no mask at all.
+            same, mask2, masked2 = plugin._apply_action_mask(probs, {})
+            self.assertEqual(masked2, [])
+            self.assertAlmostEqual(same[0], 0.2)
+            self.assertIs(mask2["idle"], True)
+
+            # Penalty: the idle penalty plus penalty_idle_with_targets.
+            self.assertAlmostEqual(
+                plugin._reward_terms(_full_metrics(),
+                                     _full_metrics(targets_present=True),
+                                     "idle")["passive"],
+                -0.20,
+            )
+            self.assertAlmostEqual(
+                plugin._reward_terms(_full_metrics(), _full_metrics(), "idle")["passive"],
+                -0.15,
+            )
+            self.assertAlmostEqual(
+                plugin._reward_terms(_full_metrics(),
+                                     _full_metrics(targets_present=True),
+                                     "cooldown")["passive"],
+                0.0,
+            )
+
+            # Pick test: forced idle + pending targets -> idle is never chosen.
+            picker = _make_plugin(td, deterministic=True)
+            _force_action(picker, "idle")
+            picker.on_start(None)
+            picker.on_tick(_ap_state(ap_count=2))
+            self.assertNotEqual(picker.state["current_action"], "idle")
+            self.assertEqual(picker.state["masked_actions"], ["idle"])
+            self.assertEqual(picker.state["action_probs"]["idle"], 0.0)
+            self.assertIs(picker.state["action_mask"]["idle"], False)
+            self.assertIs(picker.state["observation"]["targets_present"], True)
+            picker.on_tick(_ap_state(ap_count=2))
+            self.assertNotEqual(picker.state["current_action"], "idle")
+            # idle was masked away, so the passive penalty never lands.
+            self.assertEqual(picker.state["reward_breakdown"]["terms"]["passive"], 0.0)
+            picker.on_stop()
+
+            # A pending Flipper event is a target too.
+            flipper_picker = _make_plugin(td, deterministic=True)
+            _force_action(flipper_picker, "idle")
+            flipper_picker.on_start(None)
+            flipper_picker.on_tick(_flipper_state(events=[{"id": "f1", "type": "subghz"}]))
+            self.assertNotEqual(flipper_picker.state["current_action"], "idle")
+            self.assertEqual(flipper_picker.state["masked_actions"], ["idle"])
+            flipper_picker.on_stop()
+
+    def test_mask_idle_when_targets_false_still_penalises(self):
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(td, deterministic=True, mask_idle_when_targets=False)
+            _force_action(plugin, "idle")
+            plugin.on_start(None)
+            plugin.on_tick(_ap_state(ap_count=2))
+            self.assertEqual(plugin.state["current_action"], "idle")
+            self.assertEqual(plugin.state["masked_actions"], [])
+            self.assertIs(plugin.state["action_mask"]["idle"], True)
+            plugin.on_tick(_ap_state(ap_count=2))
+            terms = plugin.state["reward_breakdown"]["terms"]
+            # idle 0.15 + idle-with-targets 0.05 + passive streak 0.15
+            self.assertAlmostEqual(terms["passive"], -0.35)
+            plugin.on_stop()
+
+    def test_cooldown_masked_when_engines_degraded(self):
+        with tempfile.TemporaryDirectory() as td:
+            degraded = _engine_summary_state(running=2, total=10, degraded=4, error=1)
+            plugin = _make_plugin(td, deterministic=True)
+            _force_action(plugin, "cooldown")
+            plugin.on_start(None)
+            plugin.on_tick(degraded)
+            self.assertNotEqual(plugin.state["current_action"], "cooldown")
+            self.assertEqual(plugin.state["masked_actions"], ["cooldown"])
+            self.assertEqual(plugin.state["action_probs"]["cooldown"], 0.0)
+            self.assertIs(plugin.state["action_mask"]["cooldown"], False)
+            self.assertAlmostEqual(plugin.state["observation"]["engine_health"], 0.2)
+            plugin.on_stop()
+
+            healthy = _engine_summary_state(running=10, total=10)
+            healthy_plugin = _make_plugin(td, deterministic=True)
+            _force_action(healthy_plugin, "cooldown")
+            healthy_plugin.on_start(None)
+            healthy_plugin.on_tick(healthy)
+            self.assertEqual(healthy_plugin.state["current_action"], "cooldown")
+            self.assertEqual(healthy_plugin.state["masked_actions"], [])
+            self.assertAlmostEqual(healthy_plugin.state["observation"]["engine_health"], 1.0)
+            healthy_plugin.on_stop()
+
+            off = _make_plugin(td, deterministic=True, mask_cooldown_when_degraded=False)
+            _force_action(off, "cooldown")
+            off.on_start(None)
+            off.on_tick(degraded)
+            self.assertEqual(off.state["current_action"], "cooldown")
+            self.assertEqual(off.state["masked_actions"], [])
+            off.on_stop()
+
+    def test_idle_and_cooldown_mask_together_and_renormalise(self):
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(td)
+            probs = [0.1, 0.2, 0.3, 0.25, 0.15]
+            masked_probs, mask, masked = plugin._apply_action_mask(
+                probs, {"targets_present": True, "engines_degraded": True}
+            )
+            self.assertEqual(set(masked), {"idle", "cooldown"})
+            self.assertIs(mask["idle"], False)
+            self.assertIs(mask["cooldown"], False)
+            self.assertIs(mask["scan"], True)
+            self.assertEqual(masked_probs[plugin.ACTIONS.index("idle")], 0.0)
+            self.assertEqual(masked_probs[plugin.ACTIONS.index("cooldown")], 0.0)
+            self.assertAlmostEqual(sum(masked_probs), 1.0)
+            self.assertAlmostEqual(
+                masked_probs[plugin.ACTIONS.index("focus_ap")],
+                0.3 / (0.1 + 0.2 + 0.3),
+            )
+            # Even a zero-probability input yields a valid distribution.
+            zeros, _, _ = plugin._apply_action_mask([0.0] * 5, {"targets_present": True})
+            self.assertAlmostEqual(sum(zeros), 1.0)
+            self.assertEqual(zeros[plugin.ACTIONS.index("idle")], 0.0)
+            self.assertAlmostEqual(zeros[plugin.ACTIONS.index("scan")], 0.25)
+
+    def test_observation_exposes_engine_health_and_flipper_fields(self):
+        with tempfile.TemporaryDirectory() as td:
+            shared = {
+                "capture_engines": {
+                    "summary": {"running": 4, "total": 10, "error": 0, "failed": 0,
+                                "degraded": 0},
+                    "cracks": [],
+                },
+                "flipper": {"connected": True, "battery": 64, "event_rate": 1.5},
+                "flipper_events": [
+                    {"id": "f1", "type": "subghz"}, {"id": "f2", "type": "ir"},
+                ],
+            }
+            plugin = _make_plugin(td, deterministic=True)
+            _force_action(plugin, "scan")
+            plugin.on_start(None)
+            plugin.on_tick(shared)
+            obs = plugin.state["observation"]
+            self.assertIs(obs["flipper_connected"], True)
+            self.assertEqual(obs["flipper_battery"], 64)
+            self.assertEqual(obs["flipper_events"], 2)
+            self.assertEqual(obs["delta_flipper_events"], 2)
+            self.assertEqual(obs["flipper_new_types"], 2)
+            self.assertEqual(obs["flipper_event_rate"], 1.5)
+            self.assertIs(obs["targets_present"], True)
+            self.assertEqual(obs["engine_health"], 0.4)
+            self.assertEqual(obs["curiosity"], 1.0)
+            self.assertIn("flipper", plugin.state["reward_breakdown"]["terms"])
+            self.assertIn("curiosity", plugin.state["reward_breakdown"]["terms"])
+            plugin.on_tick(shared)
+            obs = plugin.state["observation"]
+            self.assertEqual(obs["delta_flipper_events"], 0)
+            self.assertEqual(obs["flipper_new_types"], 0)
+            self.assertIs(obs["targets_present"], False)
+            self.assertAlmostEqual(plugin.state["last_reward"], 0.2)  # 4 running drip
+            self.assertIn("flipper", plugin.state["reward_breakdown"]["terms"])
+            self.assertIn("curiosity", plugin.state["reward_breakdown"]["terms"])
+            self.assertAlmostEqual(
+                sum(plugin.state["reward_breakdown"]["terms"].values()),
+                plugin.state["reward_breakdown"]["pre_clamp"],
+            )
+            plugin.on_stop()
+
+
+
+def _mk_state(run_dir=None, cracks=None, running=0):
+    state = {
+        "capture_engines": {
+            "summary": {"running": running, "error": 0, "failed": 0},
+            "cracks": list(cracks or []),
+        }
+    }
+    if run_dir is not None:
+        state["capture_engines"]["run_dir"] = str(run_dir)
+    return state
+
+
+class SteerRewardTermsTests(unittest.TestCase):
+    """Mimikatz credentials, Krawl honeypot and tools-up-to-speed terms."""
+
+    def test_mimikatz_credentials_from_cracks_and_potfile_pay_once(self):
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = Path(td) / "run"
+            handshakes = run_dir / "handshakes"
+            handshakes.mkdir(parents=True)
+            potfile = handshakes / "mimikatz.potfile"
+            potfile.write_text("CORP\\admin:hunter2\nloki:secret\n", encoding="utf-8")
+
+            plugin = _make_plugin(td, deterministic=True)
+            _force_action(plugin, "scan")
+            plugin.on_start(None)
+            # Baseline adopts the credentials already in mimikatz.potfile.
+            plugin.on_tick(_mk_state(run_dir))
+            self.assertEqual(plugin.state["last_reward"], 0.0)
+            self.assertEqual(plugin.state["reward_breakdown"]["reason"], "baseline")
+            obs = plugin.state["observation"]
+            self.assertEqual(obs["mimikatz_creds"], 2)
+            self.assertEqual(obs["delta_mimikatz_creds"], 2)
+            plugin.on_tick(_mk_state(run_dir))
+            self.assertEqual(plugin.state["last_reward"], 0.0)
+            self.assertEqual(plugin.state["reward_breakdown"]["terms"]["mimikatz"], 0.0)
+
+            # Cracks feed: the mimikatz-sourced entry is the same key as the
+            # potfile line (no double pay); the hashcat crack pays only the
+            # regular cracks term.
+            cracks = [
+                {"ssid": "CORP\\admin", "passwd": "hunter2",
+                 "key": "CORP\\admin|hunter2", "potfile_source": "mimikatz"},
+                {"ssid": "home", "passwd": "pw", "key": "home|pw",
+                 "potfile_source": "hashcat"},
+            ]
+            plugin.on_tick(_mk_state(run_dir, cracks))
+            terms = plugin.state["reward_breakdown"]["terms"]
+            self.assertAlmostEqual(terms["cracks"], 6.0)
+            self.assertEqual(terms["mimikatz"], 0.0)
+            self.assertEqual(plugin.state["observation"]["delta_mimikatz_creds"], 0)
+
+            # A new line in mimikatz.potfile pays reward_mimikatz_cred once.
+            potfile.write_text(
+                "CORP\\admin:hunter2\nloki:secret\nNEW\\user:pw123\n",
+                encoding="utf-8",
+            )
+            plugin.on_tick(_mk_state(run_dir, cracks))
+            terms = plugin.state["reward_breakdown"]["terms"]
+            self.assertAlmostEqual(terms["mimikatz"], 1.5)
+            self.assertEqual(terms["cracks"], 0.0)
+            self.assertEqual(plugin.state["observation"]["delta_mimikatz_creds"], 1)
+            self.assertAlmostEqual(plugin.state["last_reward"], 1.5)
+            plugin.on_stop()
+
+            # Restart: paid mimikatz keys stay paid (persisted seen_mimikatz).
+            again = _make_plugin(td, deterministic=True)
+            _force_action(again, "scan")
+            again.on_start(None)
+            self.assertEqual(len(again._seen_mimikatz), 3)
+            again.on_tick(_mk_state(run_dir, cracks))
+            again.on_tick(_mk_state(run_dir, cracks))
+            self.assertEqual(again.state["reward_breakdown"]["terms"]["mimikatz"], 0.0)
+            # A fresh mimikatz-source crack after restart pays the bonus again.
+            again.on_tick(_mk_state(run_dir, cracks + [
+                {"ssid": "Box", "passwd": "pw", "key": "Box|pw",
+                 "source": "mimikatz.potfile"},
+            ]))
+            terms = again.state["reward_breakdown"]["terms"]
+            self.assertAlmostEqual(terms["mimikatz"], 1.5)
+            self.assertAlmostEqual(terms["cracks"], 3.0)
+            again.on_stop()
+
+    def test_mimikatz_dedupe_bound_and_potfile_source_detection(self):
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(td, deterministic=True, mimikatz_seen_limit=2)
+            _force_action(plugin, "scan")
+            plugin.on_start(None)
+            for index in range(1, 4):
+                plugin.on_tick(_mk_state(cracks=[{
+                    "ssid": f"u{index}", "passwd": "p", "key": f"u{index}|p",
+                    "potfile_source": "mimikatz",
+                }]))
+            self.assertEqual(plugin._seen_mimikatz_order, ["u2|p", "u3|p"])
+            self.assertEqual(plugin._seen_mimikatz, {"u2|p", "u3|p"})
+            # Detection accepts potfile_source / source filename / potfile path.
+            for crack in (
+                {"key": "a|b", "potfile_source": "mimikatz"},
+                {"key": "a|b", "source": "mimikatz.potfile"},
+                {"key": "a|b", "potfile": "/run/handshakes/mimikatz.potfile"},
+                {"key": "a|b", "source": "pypykatz.txt"},
+            ):
+                self.assertTrue(A2CBrainPlugin._is_mimikatz_crack(crack), crack)
+            for crack in (
+                {"key": "a|b", "source": "hashcat.potfile"},
+                {"key": "a|b", "potfile_source": "wpa_sec"},
+                {}, None,
+            ):
+                self.assertFalse(A2CBrainPlugin._is_mimikatz_crack(crack), crack)
+            plugin.on_stop()
+
+    def test_krawl_honeypot_term_pays_hits_and_creds_deltas_once(self):
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(td, deterministic=True)
+            _force_action(plugin, "scan")
+            plugin.on_start(None)
+            plugin.on_tick({"krawl_honeypot": {"hits": 3, "creds": 1}})
+            self.assertEqual(plugin.state["last_reward"], 0.0)  # baseline
+            self.assertEqual(plugin.state["reward_breakdown"]["terms"]["krawl"], 0.0)
+            obs = plugin.state["observation"]
+            self.assertEqual((obs["krawl_hits"], obs["krawl_creds"]), (3, 1))
+            self.assertEqual((obs["delta_krawl_hits"], obs["delta_krawl_creds"]), (3, 1))
+
+            plugin.on_tick({"krawl_honeypot": {"hits": 3, "creds": 1}})
+            self.assertEqual(plugin.state["reward_breakdown"]["terms"]["krawl"], 0.0)
+            self.assertEqual(plugin.state["last_reward"], 0.0)
+
+            plugin.on_tick({"krawl_honeypot": {"hits": 5, "creds": 2}})
+            terms = plugin.state["reward_breakdown"]["terms"]
+            self.assertAlmostEqual(terms["krawl"], 0.2 * 2 + 0.5 * 1)
+            self.assertAlmostEqual(plugin.state["last_reward"], 0.9)
+            obs = plugin.state["observation"]
+            self.assertEqual((obs["delta_krawl_hits"], obs["delta_krawl_creds"]), (2, 1))
+
+            # The krawl plugin's own field names work too (shared_state["krawl"]).
+            plugin.on_tick({"krawl": {"honeypot_triggers": 6, "credentials_captured": 3}})
+            terms = plugin.state["reward_breakdown"]["terms"]
+            self.assertAlmostEqual(terms["krawl"], 0.2 * 1 + 0.5 * 1)
+            self.assertAlmostEqual(plugin.state["last_reward"], 0.7)
+
+            # Missing block carries the counters forward (no double pay).
+            plugin.on_tick({})
+            self.assertEqual(plugin.state["reward_breakdown"]["terms"]["krawl"], 0.0)
+            self.assertEqual(plugin.state["observation"]["krawl_hits"], 6)
+
+            # A counter reset does not pay a negative delta; new hits pay again.
+            plugin.on_tick({"krawl_honeypot": {"hits": 1, "creds": 0}})
+            self.assertEqual(plugin.state["reward_breakdown"]["terms"]["krawl"], 0.0)
+            plugin.on_tick({"krawl_honeypot": {"hits": 2, "creds": 0}})
+            self.assertAlmostEqual(plugin.state["reward_breakdown"]["terms"]["krawl"], 0.2)
+            plugin.on_stop()
+
+            # Malformed blocks are ignored and the root shared_state fallback works.
+            rooted = _make_plugin(td, deterministic=True)
+            _force_action(rooted, "scan")
+            rooted._shared_state = {"krawl_honeypot": {"hits": 10, "creds": 2}}
+            rooted.on_start(None)
+            rooted._shared_state = {"krawl_honeypot": {"hits": 10, "creds": 2}}
+            rooted.on_tick({})
+            self.assertEqual(rooted.state["observation"]["krawl_hits"], 10)
+            rooted._shared_state = {"krawl_honeypot": {"hits": 12, "creds": 3}}
+            rooted.on_tick({})
+            terms = rooted.state["reward_breakdown"]["terms"]
+            self.assertAlmostEqual(terms["krawl"], 0.2 * 2 + 0.5 * 1)
+            for junk in ({"krawl_honeypot": "nope"}, {"krawl": 7}, {"krawl_honeypot": []}):
+                rooted.on_tick(junk)
+                self.assertGreaterEqual(rooted.state["reward_breakdown"]["terms"]["krawl"], 0.0)
+            rooted.on_stop()
+
+    def test_tools_ready_pays_on_crossing_threshold_and_rearms(self):
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(td, deterministic=True)
+            _force_action(plugin, "scan")
+            plugin.on_start(None)
+            plugin.on_tick(_capture_state(2))  # baseline: not ready
+            self.assertIs(plugin.state["observation"]["tools_ready"], False)
+            plugin.on_tick(_capture_state(2))  # steady: still not ready
+            self.assertEqual(plugin.state["reward_breakdown"]["terms"]["tools_ready"], 0.0)
+            self.assertAlmostEqual(plugin.state["last_reward"], 0.10)
+
+            # 2 -> 3 running: +0.5 engine_up + 0.15 drip + 0.75 tools_ready.
+            plugin.on_tick(_capture_state(3))
+            breakdown = plugin.state["reward_breakdown"]
+            self.assertAlmostEqual(breakdown["terms"]["tools_ready"], 0.75)
+            self.assertAlmostEqual(plugin.state["last_reward"], 1.40)
+            self.assertIs(plugin.state["observation"]["tools_ready"], True)
+
+            # Keeping >= 3 running pays the term only once.
+            plugin.on_tick(_capture_state(4))
+            self.assertEqual(plugin.state["reward_breakdown"]["terms"]["tools_ready"], 0.0)
+            # Dropping below re-arms it; crossing again pays again.
+            plugin.on_tick(_capture_state(1))
+            self.assertEqual(plugin.state["reward_breakdown"]["terms"]["tools_ready"], 0.0)
+            plugin.on_tick(_capture_state(3))
+            self.assertAlmostEqual(
+                plugin.state["reward_breakdown"]["terms"]["tools_ready"], 0.75
+            )
+            plugin.on_stop()
+
+            # A stack that is already ready at boot never "newly reaches" it.
+            boot = _make_plugin(td, deterministic=True)
+            _force_action(boot, "scan")
+            boot.on_start(None)
+            boot.on_tick(_capture_state(4))
+            boot.on_tick(_capture_state(4))
+            self.assertEqual(boot.state["reward_breakdown"]["terms"]["tools_ready"], 0.0)
+            boot.on_stop()
+
+            # Threshold and reward are config-driven.
+            custom = _make_plugin(
+                td, deterministic=True, tools_ready_threshold=1, reward_tools_ready=2.0
+            )
+            _force_action(custom, "scan")
+            custom.on_start(None)
+            custom.on_tick(_capture_state(0))
+            custom.on_tick(_capture_state(1))
+            terms = custom.state["reward_breakdown"]["terms"]
+            self.assertAlmostEqual(terms["tools_ready"], 2.0)
+            self.assertAlmostEqual(custom.state["last_reward"], 0.5 + 0.05 + 2.0)
+            custom.on_stop()
+
+    def test_tools_ready_counts_as_a_result_for_the_repeat_streak(self):
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(td)
+            quiet = _full_metrics(running_count=2, tools_ready=False)
+            for _ in range(4):
+                plugin._score_transition(quiet, quiet, "scan", "scan", {})
+            ready = _full_metrics(running_count=3, tools_ready=True)
+            _, breakdown = plugin._score_transition(quiet, ready, "scan", "scan", {})
+            self.assertEqual(breakdown["terms"]["repeat"], 0.0)
+            self.assertAlmostEqual(breakdown["terms"]["tools_ready"], 0.75)
+            self.assertEqual(plugin._repeat_streak, 0)
+
+
+class AdaptiveLearningTests(unittest.TestCase):
+    """Faster learning: annealed LR, EMA reward normalization, entropy floor."""
+
+    def test_learning_config_defaults_and_fallbacks(self):
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(td)
+            self.assertIs(plugin.adaptive_lr, True)
+            self.assertAlmostEqual(plugin.lr_decay, 0.999)
+            self.assertAlmostEqual(plugin.lr_min_scale, 0.25)
+            self.assertIs(plugin.reward_norm, True)
+            self.assertAlmostEqual(plugin.reward_norm_alpha, 0.01)
+            self.assertAlmostEqual(plugin.reward_norm_floor, 0.05)
+            self.assertAlmostEqual(plugin.entropy_decay, 0.9999)
+            self.assertAlmostEqual(plugin.entropy_min, 0.002)
+            self.assertAlmostEqual(plugin.entropy_beta, 0.01)
+            broken = _make_plugin(
+                td, lr_decay="x", lr_min_scale=float("nan"), reward_norm_alpha="y",
+                reward_norm_floor=-3, entropy_decay="z", entropy_min="q",
+            )
+            self.assertAlmostEqual(broken.lr_decay, 0.999)
+            self.assertAlmostEqual(broken.lr_min_scale, 0.25)
+            self.assertAlmostEqual(broken.reward_norm_alpha, 0.01)
+            self.assertAlmostEqual(broken.reward_norm_floor, 0.05)
+            self.assertAlmostEqual(broken.entropy_decay, 0.9999)
+            self.assertAlmostEqual(broken.entropy_min, 0.002)
+
+    def test_effective_learning_scales_lr_and_floors_entropy(self):
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(td)
+            actor_lr, critic_lr, beta = plugin._effective_learning()
+            self.assertAlmostEqual(actor_lr, 0.05)
+            self.assertAlmostEqual(critic_lr, 0.10)
+            self.assertAlmostEqual(beta, 0.01)
+            plugin._lr_scale = 0.5
+            actor_lr, critic_lr, beta = plugin._effective_learning()
+            self.assertAlmostEqual(actor_lr, 0.025)
+            self.assertAlmostEqual(critic_lr, 0.05)
+            plugin._entropy_scale = 0.5
+            self.assertAlmostEqual(plugin._effective_learning()[2], 0.005)
+            plugin._entropy_scale = 0.01
+            self.assertAlmostEqual(plugin._effective_learning()[2], 0.002)  # floor
+            # adaptive_lr = false leaves the LR scale alone.
+            fixed = _make_plugin(td, adaptive_lr=False)
+            fixed._lr_scale = 0.5
+            self.assertAlmostEqual(fixed._effective_learning()[0], 0.05)
+            # A configured entropy_beta of 0 stays 0 (floor never raises it).
+            zero = _make_plugin(td, entropy_beta=0.0)
+            self.assertEqual(zero._effective_learning()[2], 0.0)
+
+    def test_normalized_reward_tracks_ema_and_can_be_switched_off(self):
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(td)
+            self.assertEqual(plugin._reward_mean, 1.0)
+            self.assertAlmostEqual(plugin._normalized_reward(1.0), 1.0)
+            self.assertAlmostEqual(plugin._reward_mean, 1.0)
+            value = plugin._normalized_reward(3.0)
+            self.assertAlmostEqual(plugin._reward_mean, 0.99 * 1.0 + 0.01 * 3.0)
+            self.assertAlmostEqual(value, 3.0 / plugin._reward_mean)
+            # Floor: a long run of tiny rewards never divides by ~0.
+            plugin._reward_mean = 0.0
+            tiny = plugin._normalized_reward(0.001)
+            self.assertAlmostEqual(tiny, 0.001 / plugin.reward_norm_floor)
+            # Switched off: reward passes through and the EMA is untouched.
+            off = _make_plugin(td, reward_norm=False)
+            self.assertEqual(off._normalized_reward(2.5), 2.5)
+            self.assertEqual(off._reward_mean, 1.0)
+            custom = _make_plugin(td, reward_norm_alpha=0.5, reward_norm_floor=0.2)
+            self.assertAlmostEqual(custom._normalized_reward(2.0), 2.0 / 1.5)
+            self.assertAlmostEqual(custom._normalized_reward(2.0), 2.0 / 1.75)
+
+    def test_update_anneals_lr_entropy_and_persists_scales(self):
+        with tempfile.TemporaryDirectory() as td:
+            state_path = Path(td) / "a2c_state.json"
+            plugin = _make_plugin(td, learning=True, state_path=str(state_path))
+            plugin.on_start(None)
+            prev_obs = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+            probs = [0.2] * 5
+            plugin._update_a2c(prev_obs, 0, probs, 0.0, 0.5, 0.0)
+            self.assertAlmostEqual(plugin._lr_scale, 0.999)
+            self.assertAlmostEqual(plugin._reward_mean, 0.995)
+            self.assertAlmostEqual(plugin._entropy_scale, 0.9999)
+            self.assertTrue(any(value != 0.0 for value in plugin._critic_weights))
+            self.assertTrue(any(
+                value != 0.0 for row in plugin._actor_weights for value in row
+            ))
+            # An advantage spike past the clip anneals the LR a second time.
+            plugin._lr_scale = 1.0
+            plugin._update_a2c(prev_obs, 0, probs, -100.0, 0.5, 0.0)
+            self.assertAlmostEqual(plugin._lr_scale, 0.999 * 0.999)
+            # The LR scale never drops below lr_min_scale.
+            plugin._lr_scale = 0.25
+            plugin._update_a2c(prev_obs, 0, probs, 0.0, 0.5, 0.0)
+            self.assertAlmostEqual(plugin._lr_scale, 0.25)
+            plugin.on_stop()
+
+            payload = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertIn("lr_scale", payload)
+            self.assertIn("reward_mean", payload)
+            self.assertIn("entropy_scale", payload)
+            self.assertIn("seen_mimikatz", payload)
+            reloaded = _make_plugin(td, learning=False, state_path=str(state_path))
+            reloaded.on_start(None)
+            self.assertAlmostEqual(reloaded._lr_scale, 0.25)
+            self.assertAlmostEqual(
+                reloaded._reward_mean, round(plugin._reward_mean, 6)
+            )
+            self.assertAlmostEqual(reloaded._entropy_scale, plugin._entropy_scale)
+
+            # A learning on_tick publishes the scales on state and observation.
+            live = _make_plugin(
+                td, learning=True, state_path=str(Path(td) / "live_state.json")
+            )
+            _force_action(live, "scan")
+            live.on_start(None)
+            live.on_tick(_capture_state(2))
+            live.on_tick(_capture_state(2))
+            self.assertAlmostEqual(live.state["lr_scale"], 0.999)
+            self.assertIn("lr_scale", live.state["observation"])
+            self.assertIn("reward_mean", live.state["observation"])
+            live.on_stop()
+
+            # Switched off: no annealing and no normalization.
+            fixed = _make_plugin(
+                td, learning=True, adaptive_lr=False, reward_norm=False,
+                state_path=str(Path(td) / "fixed_state.json"),
+            )
+            fixed.on_start(None)
+            fixed._update_a2c(prev_obs, 0, probs, 0.0, 0.5, 0.0)
+            self.assertAlmostEqual(fixed._lr_scale, 1.0)
+            self.assertEqual(fixed._reward_mean, 1.0)
+            fixed.on_stop()
 
 
 if __name__ == "__main__":

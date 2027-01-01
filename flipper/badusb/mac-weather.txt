@@ -1,0 +1,12 @@
+REM TITLE: Shows the terminal weather report from wttr.in
+REM OS: macOS
+REM RISK: low - no lasting change
+REM REQUIRES: macOS Terminal, curl
+REM USAGE: arm + run on the target
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN curl -s wttr.in

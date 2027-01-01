@@ -2,7 +2,10 @@
 
 import io
 import json
+import re
 import tempfile
+import time
+import types
 import unittest
 from http import HTTPStatus
 from unittest import mock
@@ -234,6 +237,25 @@ class TestConfigWebUI(unittest.TestCase):
         self.assertEqual(brain["summary"], "A3C upd 12 · best feed · top Snack 21%")
         ui.shared_state["companion_brain"] = "not a dict"
         self.assertEqual(ui._status_snapshot()["companion_brain"], {})
+
+    def test_status_snapshot_includes_h4x_tools(self):
+        ui = ConfigWebUI("config.toml")
+        ui.shared_state["h4x_tools"] = {
+            "available": True, "path": "/opt/loki/h4x-tools", "tools": 18,
+            "last_result": "tools: 18 listed",
+            "auto": {"enabled": True, "queue_len": 1, "baseline_done": True,
+                     "actions": ["tools", "ip"]},
+        }
+        snap = ui._status_snapshot()["h4x_tools"]
+        self.assertTrue(snap["available"])
+        self.assertEqual(snap["tools"], 18)
+        self.assertEqual(snap["auto"]["queue_len"], 1)
+        ui.shared_state["h4x_tools"] = "junk"
+        self.assertEqual(ui._status_snapshot()["h4x_tools"], {})
+        ui.shared_state["h4x_tools"] = {"available": True, "bad": float("nan"), "s": {1, 2}}
+        clean = ui._status_snapshot()["h4x_tools"]
+        json.dumps(clean, allow_nan=False)
+        self.assertIsNone(clean["bad"])
 
     def test_status_snapshot_exposes_the_mimikatz_clone(self):
         ui = ConfigWebUI("config.toml")
@@ -1041,6 +1063,399 @@ enabled = false
         self.assertIn("/api/plugins/toggle", dashboard)
         self.assertIn("/config?q=", dashboard)
         self.assertIn('id="plugin-search"', dashboard)
+
+class FlipperApiTests(unittest.TestCase):
+    """GET /api/flipper + POST /api/flipper/action + snapshot passthrough."""
+
+    def _start(self, shared_state=None):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        config_path = Path(directory.name) / "config.toml"
+        config_path.write_text("enabled = true\n")
+        ui = ConfigWebUI(config_path, port=0, shared_state=shared_state if shared_state is not None else {})
+        ui.start()
+        self.addCleanup(ui.stop)
+        return ui, ui.server.server_address[1]
+
+    def _get(self, port, path):
+        with urlopen(f"http://127.0.0.1:{port}{path}") as response:
+            return response.status, json.loads(response.read().decode("utf-8"))
+
+    def _post(self, port, path, body):
+        request = Request(
+            f"http://127.0.0.1:{port}{path}",
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urlopen(request) as response:
+                return response.status, json.loads(response.read().decode("utf-8"))
+        except HTTPError as error:
+            with error:
+                return error.code, json.loads(error.read().decode("utf-8"))
+
+    def _flipper(self):
+        return {
+            "enabled": True,
+            "connected": True,
+            "transport": "usb",
+            "port": "/dev/ttyACM0",
+            "battery": 87,
+            "events": 12,
+            "last_event": "NFC read",
+        }
+
+    def test_status_state_and_stats_pass_flipper_and_events_through(self):
+        shared = {"flipper": self._flipper(), "flipper_events": ["boot", {"name": "nfc read"}]}
+        ui, port = self._start(shared)
+        for path in ("/api/status", "/api/state"):
+            status, body = self._get(port, path)
+            self.assertEqual(status, HTTPStatus.OK, path)
+            self.assertEqual(body["flipper"]["battery"], 87, path)
+            self.assertEqual(body["flipper"]["transport"], "usb", path)
+            self.assertEqual(body["flipper_events"], ["boot", {"name": "nfc read"}], path)
+        status, stats = self._get(port, "/api/stats")
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertEqual(stats["flipper"]["connected"], True)
+        self.assertEqual(stats["flipper_events"], ["boot", {"name": "nfc read"}])
+
+        # absent or junk blocks degrade to {} / [] (never raise)
+        ui.shared_state["flipper"] = "junk"
+        ui.shared_state["flipper_events"] = {"not": "a list"}
+        snapshot = ui._status_snapshot()
+        self.assertEqual(snapshot["flipper"], {})
+        self.assertEqual(snapshot["flipper_events"], [])
+        self.assertEqual(ui._status_snapshot()["ui"]["flipper"] if ui._status_snapshot().get("ui") else None, None)
+        stats = ui._stats_snapshot()
+        self.assertIn("flipper", stats)
+        self.assertIn("flipper_events", stats)
+
+        # llm-safe: NaN / objects are dropped by the JSON-safe copy
+        ui.shared_state["flipper"] = {"connected": True, "battery": float("nan"), "junk": object()}
+        snapshot = ui._status_snapshot()
+        self.assertIsNone(snapshot["flipper"]["battery"])
+        self.assertIsNone(snapshot["flipper"]["junk"])
+        json.dumps(snapshot, allow_nan=False)
+
+    def test_ui_snapshot_passes_flipper_overlay_state_and_last_action(self):
+        shared = {
+            "flipper": self._flipper(),
+            "ui": {
+                "page": "tools",
+                "flipper": {
+                    "open": True, "connected": True, "battery": "87%",
+                    "actions": [{"id": "scan", "label": "SCAN", "enabled": True}],
+                    "buttons": {"scan": [4, 281, 54, 299]},
+                },
+                "last_flipper_action": {"action": "scan", "ok": True, "message": "SCAN sent"},
+            },
+        }
+        ui, port = self._start(shared)
+        _, body = self._get(port, "/api/state")
+        self.assertTrue(body["ui"]["flipper"]["open"])
+        self.assertEqual(body["ui"]["flipper"]["actions"][0]["id"], "scan")
+        self.assertEqual(body["ui"]["last_flipper_action"]["action"], "scan")
+        _, stats = self._get(port, "/api/stats")
+        self.assertTrue(stats["ui"]["flipper"]["open"])
+        self.assertEqual(stats["ui"]["last_flipper_action"]["message"], "SCAN sent")
+
+    def test_get_api_flipper_returns_snapshot_actions_and_queue(self):
+        shared = {"flipper": self._flipper(), "flipper_events": ["boot"], "flipper_queue": [{"action": "nfc"}]}
+        ui, port = self._start(shared)
+        status, body = self._get(port, "/api/flipper")
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["flipper"]["battery"], 87)
+        self.assertEqual(body["events"], ["boot"])
+        self.assertFalse(body["hook"])
+        self.assertEqual(body["via"], "queue")
+        self.assertEqual(body["queue"], [{"action": "nfc"}])
+        self.assertEqual(body["queue_len"], 1)
+        self.assertEqual(
+            body["actions"],
+            [
+                {"id": "scan", "label": "SCAN"},
+                {"id": "subghz", "label": "SUBGHZ"},
+                {"id": "nfc", "label": "NFC"},
+                {"id": "ir", "label": "IR"},
+                {"id": "rfid", "label": "RFID"},
+                {"id": "feed", "label": "FEED"},
+                {"id": "play", "label": "PLAY"},
+                {"id": "sync", "label": "SYNC"},
+            ],
+        )
+        # parity with the device overlay buttons
+        from loki_ui import FLIPPER_ACTIONS, FLIPPER_LABELS
+        self.assertEqual([item["id"] for item in body["actions"]], list(FLIPPER_ACTIONS))
+        self.assertEqual([item["label"] for item in body["actions"]], [FLIPPER_LABELS[a] for a in FLIPPER_ACTIONS])
+
+        # empty shared state still answers 200 with the action catalog
+        ui2, port2 = self._start({})
+        status, empty = self._get(port2, "/api/flipper")
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertEqual(empty["flipper"], {})
+        self.assertEqual(empty["events"], [])
+        self.assertEqual(len(empty["actions"]), 8)
+        self.assertFalse(empty["connected"])
+
+    def test_post_api_flipper_action_calls_hook_with_action_payload_and_source(self):
+        calls = []
+
+        def hook(action, payload=None, source="api"):
+            calls.append({"action": action, "payload": payload, "source": source})
+            return {"ok": True, "message": "%s done" % action, "extra": 1}
+
+        shared = {"flipper": self._flipper(), "flipper_action": hook}
+        ui, port = self._start(shared)
+        status, body = self._post(port, "/api/flipper/action", {"action": "scan"})
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["via"], "hook")
+        self.assertEqual(body["action"], "scan")
+        self.assertEqual(body["source"], "api")
+        self.assertEqual(body["message"], "scan done")
+        self.assertEqual(body["extra"], 1)
+        self.assertEqual(calls[-1], {"action": "scan", "payload": None, "source": "api"})
+
+        status, body = self._post(port, "/api/flipper/action", {"action": "SUBGHZ", "payload": {"slot": 2}})
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertEqual(body["action"], "subghz")
+        self.assertEqual(calls[-1], {"action": "subghz", "payload": {"slot": 2}, "source": "api"})
+
+        # hook error -> 500, ok False
+        def boom(action, source="api"):
+            raise RuntimeError("flipper down")
+
+        ui.shared_state["flipper_action"] = boom
+        status, body = self._post(port, "/api/flipper/action", {"action": "nfc"})
+        self.assertEqual(status, HTTPStatus.INTERNAL_SERVER_ERROR)
+        self.assertFalse(body["ok"])
+        self.assertEqual(body["action"], "nfc")
+
+        # hook answering ok=False -> 400
+        ui.shared_state["flipper_action"] = lambda action, source="api": {"ok": False, "error": "busy", "message": "flipper busy"}
+        status, body = self._post(port, "/api/flipper/action", {"action": "ir"})
+        self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+        self.assertFalse(body["ok"])
+        self.assertEqual(body["message"], "flipper busy")
+
+        # a single-argument hook and a string reply are accepted
+        ui.shared_state["flipper_action"] = lambda action: "queued " + action
+        status, body = self._post(port, "/api/flipper/action", {"action": "rfid"})
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertEqual(body["message"], "queued rfid")
+
+    def test_post_api_flipper_action_queues_with_202_when_hook_absent(self):
+        shared = {"flipper": self._flipper()}
+        ui, port = self._start(shared)
+        status, body = self._post(port, "/api/flipper/action", {"action": "feed"})
+        self.assertEqual(status, HTTPStatus.ACCEPTED)
+        self.assertTrue(body["ok"])
+        self.assertTrue(body["queued"])
+        self.assertEqual(body["via"], "queue")
+        self.assertEqual(body["action"], "feed")
+        self.assertEqual(body["queue_len"], 1)
+        self.assertEqual(body["message"], "feed queued")
+        queue = shared["flipper_queue"]
+        self.assertEqual(len(queue), 1)
+        self.assertEqual(queue[0]["action"], "feed")
+        self.assertEqual(queue[0]["source"], "api")
+        self.assertIsInstance(queue[0]["ts"], float)
+
+        status, body = self._post(port, "/api/flipper/action", {"action": "play", "payload": {"x": 1}})
+        self.assertEqual(status, HTTPStatus.ACCEPTED)
+        self.assertEqual(queue[-1]["action"], "play")
+        self.assertEqual(queue[-1]["payload"], {"x": 1})
+        status, listing = self._get(port, "/api/flipper")
+        self.assertEqual(listing["queue_len"], 2)
+        self.assertEqual([item["action"] for item in listing["queue"]], ["feed", "play"])
+
+        # malformed bodies never reach the queue
+        status, body = self._post(port, "/api/flipper/action", {})
+        self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+        self.assertIn("action is required", body["error"])
+        status, body = self._post(port, "/api/flipper/action", {"action": "  "})
+        self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+        status, body = self._post(port, "/api/flipper/action", {"action": "x" * 40})
+        self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+        self.assertEqual(len(shared["flipper_queue"]), 2)
+        self.assertEqual(shared["flipper_queue"], queue)
+
+    def test_dashboard_tools_pane_has_flipper_card_controls_and_js(self):
+        ui, port = self._start({})
+        _, _, body = self._respond(port, "/")
+        page = body
+        tools_pane = page[page.index('id="pane-tools"'):page.index('id="pane-krawl"')]
+        self.assertIn('id="flipper-card"', tools_pane)
+        self.assertIn('id="flipper-status"', tools_pane)
+        self.assertIn('id="flipper-detail"', tools_pane)
+        self.assertIn('id="flipper-controls"', tools_pane)
+        self.assertIn('id="flipper-action-status"', tools_pane)
+        for action, label in (
+            ("scan", "SCAN"), ("subghz", "SUBGHZ"), ("nfc", "NFC"), ("ir", "IR"),
+            ("rfid", "RFID"), ("feed", "FEED"), ("play", "PLAY"), ("sync", "SYNC"),
+        ):
+            needle = 'class="flipper-action'
+            self.assertIn('data-action="%s"' % action, tools_pane)
+            self.assertIn(">%s</button>" % label, tools_pane)
+        self.assertGreaterEqual(tools_pane.count(needle), 8)
+        self.assertIn("/api/flipper/action", page)
+        self.assertIn("refreshFlipper", page)
+        self.assertIn("flipperSummary", page)
+        self.assertIn("href=\"/api/flipper\"", tools_pane)
+        # the card sits before the plugins list and logs inside the tools pane
+        self.assertLess(tools_pane.index('id="flipper-card"'), tools_pane.index('id="plugins-list"'))
+        self.assertLess(tools_pane.index('id="flipper-card"'), tools_pane.index('id="terminal-log"'))
+        # HTML ids stay unique and the inline script parses under node
+        ids = re.findall(r'id="([^"]+)"', page)
+        self.assertEqual(sorted({item for item in ids if ids.count(item) > 1}), [])
+        self._assert_inline_script_syntax(page)
+
+    def _respond(self, port, path):
+        with urlopen(f"http://127.0.0.1:{port}{path}") as response:
+            return response.status, dict(response.headers), response.read().decode("utf-8")
+
+    def _assert_inline_script_syntax(self, page):
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if not node:
+            return
+        blocks = re.findall(r"<script>(.*?)</script>", page, flags=re.S)
+        self.assertTrue(blocks)
+        script = "\n".join(blocks).replace("</" + "script>", "")
+        with tempfile.TemporaryDirectory() as directory:
+            script_path = Path(directory) / "index-inline.js"
+            script_path.write_text(script, encoding="utf-8")
+            completed = subprocess.run(
+                [node, "--check", str(script_path)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=30,
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr.decode("utf-8", "replace"))
+
+    def test_repo_has_no_js_static_drift_for_the_dashboard(self):
+        page = (Path(__file__).resolve().parent.parent / "templates" / "index.html").read_text(encoding="utf-8")
+        # Keep the card's button order in step with the API and the device overlay.
+        from loki_ui import FLIPPER_ACTIONS
+        from web_ui import FLIPPER_ACTIONS as API_ACTIONS
+
+        self.assertEqual(tuple(name for name, _label in API_ACTIONS), tuple(FLIPPER_ACTIONS))
+        for action in FLIPPER_ACTIONS:
+            self.assertIn('data-action="%s"' % action, page)
+
+
+class FlipperRealPluginApiTests(unittest.TestCase):
+    """GET /api/flipper and POST /api/flipper/action against the real bridge plugin."""
+
+    class _Ctx:
+        def __init__(self, shared):
+            self.shared_state = shared
+            self.config = {}
+            self.ui = None
+            self.display = None
+            self.web_ui = None
+
+    @staticmethod
+    def _wait_until(predicate, timeout=5.0):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            try:
+                if predicate():
+                    return True
+            except Exception:
+                pass
+            time.sleep(0.02)
+        return False
+
+    def _boot(self):
+        from plugins.flipper import FlipperPlugin
+
+        shared = {}
+        plugin = FlipperPlugin({"mock": True, "poll_interval": 0.02})
+        plugin.on_start(self._Ctx(shared))
+        self.addCleanup(plugin.on_stop)
+        self.assertTrue(self._wait_until(lambda: plugin.snapshot().get("connected") is True))
+        plugin.on_tick(shared)
+        plugin.on_tick(shared)
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        config_path = Path(directory.name) / "config.toml"
+        config_path.write_text("enabled = true\n")
+        ui = ConfigWebUI(config_path, port=0, shared_state=shared)
+        ui.start()
+        self.addCleanup(ui.stop)
+        return plugin, shared, ui, ui.server.server_address[1]
+
+    def _get(self, port, path):
+        with urlopen(f"http://127.0.0.1:{port}{path}") as response:
+            return response.status, json.loads(response.read().decode("utf-8"))
+
+    def _post(self, port, path, body):
+        request = Request(
+            f"http://127.0.0.1:{port}{path}",
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urlopen(request) as response:
+                return response.status, json.loads(response.read().decode("utf-8"))
+        except HTTPError as error:
+            with error:
+                return error.code, json.loads(error.read().decode("utf-8"))
+
+    def test_real_plugin_flipper_api_and_snapshot_passthrough(self):
+        plugin, shared, ui, port = self._boot()
+        status, body = self._get(port, "/api/flipper")
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertTrue(body["ok"])
+        self.assertTrue(body["hook"])
+        self.assertEqual(body["via"], "hook")
+        self.assertTrue(body["connected"])
+        self.assertEqual(body["flipper"]["transport"], "mock")
+        self.assertEqual(body["flipper"]["battery"], 87)
+        self.assertEqual(
+            [item["id"] for item in body["actions"]],
+            ["scan", "subghz", "nfc", "ir", "rfid", "feed", "play", "sync"],
+        )
+
+        # POST goes through the real plugin.action hook with source="api".
+        status, body = self._post(port, "/api/flipper/action", {"action": "nfc", "payload": {"uid": "04A1B2"}})
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertTrue(body["ok"])
+        self.assertEqual((body["action"], body["via"], body["source"]), ("nfc", "hook", "api"))
+        last = plugin.snapshot()["last_action"]
+        self.assertEqual((last["action"], last["source"], last["ok"]), ("nfc", "api", True))
+        self.assertEqual(body["result"]["id"], last["id"])
+
+        # A device event lands in the live snapshot and the events list.
+        plugin.handle_line("LOKI|EVENT|ir|proto=nec|code=0x20DF")
+        plugin.on_tick(shared)
+        for path in ("/api/status", "/api/state"):
+            status, snap = self._get(port, path)
+            self.assertEqual(status, HTTPStatus.OK, path)
+            self.assertEqual(snap["flipper"]["transport"], "mock")
+            self.assertEqual(snap["flipper"]["battery"], 87)
+            self.assertEqual(snap["flipper"]["last_action"]["action"], "nfc")
+            self.assertGreaterEqual(snap["flipper"]["events_count"], 1)
+            self.assertEqual(snap["flipper"]["last_event"]["type"], "ir")
+            self.assertTrue(any(ev.get("type") == "ir" for ev in snap["flipper_events"]))
+        status, stats = self._get(port, "/api/stats")
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertTrue(stats["flipper"]["connected"])
+        self.assertEqual(stats["flipper"]["last_action"]["action"], "nfc")
+        self.assertTrue(any(ev.get("type") == "ir" for ev in stats["flipper_events"]))
+
+        # An action the bridge does not know -> 400 (still answered by the hook).
+        status, body = self._post(port, "/api/flipper/action", {"action": "bogus"})
+        self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+        self.assertFalse(body["ok"])
+        self.assertEqual(body["via"], "hook")
+
 
 if __name__ == "__main__":
     unittest.main()

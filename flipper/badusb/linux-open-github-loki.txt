@@ -1,0 +1,9 @@
+REM TITLE: Opens the Loki GitHub page in the default browser
+REM OS: Linux
+REM RISK: low - no lasting change
+REM REQUIRES: Linux terminal
+REM USAGE: arm + run on the target
+DELAY 500
+CTRL ALT t
+DELAY 1000
+STRINGLN xdg-open https://github.com/Fomorianshifter/Loki >/dev/null 2>&1 &

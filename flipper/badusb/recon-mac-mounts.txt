@@ -1,0 +1,15 @@
+REM TITLE: Lists mounted volumes and disk usage to ~/Desktop/loki-recon/disks.txt and opens it
+REM OS: macOS
+REM RISK: low - read only
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN mkdir -p ~/Desktop/loki-recon
+STRINGLN df -h > ~/Desktop/loki-recon/disks.txt
+STRINGLN mount >> ~/Desktop/loki-recon/disks.txt
+STRINGLN open -a TextEdit ~/Desktop/loki-recon/disks.txt

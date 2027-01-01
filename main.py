@@ -16,6 +16,7 @@ import threading
 import time
 import traceback
 import os
+import subprocess
 from pathlib import Path
 
 import loki_recovery
@@ -600,6 +601,108 @@ def _system_stats():
     return stats
 
 
+def project_venv_python(repo=None):
+    """Path to the project's .venv interpreter, or None when absent."""
+    root = Path(repo) if repo is not None else Path(__file__).resolve().parent
+    rels = ("Scripts/python.exe",) if os.name == "nt" else ("bin/python3", "bin/python")
+    for rel in rels:
+        candidate = root / ".venv" / rel
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def interpreter_has_pillow(executable=None):
+    """True when *executable* (default: this interpreter) can import Pillow."""
+    if executable is None:
+        try:
+            import PIL  # noqa: F401
+            return True
+        except Exception:
+            return False
+    try:
+        completed = subprocess.run(
+            [str(executable), "-c", "import PIL"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=False,
+        )
+        return completed.returncode == 0
+    except Exception:
+        return False
+
+
+def prepare_launch_environment(argv=None, env=None, executable=None, repo=None,
+                               has_pillow=None, execve=None):
+    """Make sudo / system-python launches behave like the venv service run.
+
+    * under sudo, keep the invoking user's state directory (HOME) and record
+      SUDO_UID/SUDO_GID so lock/state files are chowned back afterwards;
+    * when this interpreter has no Pillow but the project .venv does, re-exec
+      into .venv's python once (LOKI_REEXEC=1 prevents loops).
+
+    Returns a small summary dict; calls os.execve (replaced in tests) when it
+    re-execs and never returns in that case.
+    """
+    env = os.environ if env is None else env
+    exe = sys.executable if executable is None else str(executable)
+    args = list(sys.argv if argv is None else argv)
+    check = interpreter_has_pillow if has_pillow is None else has_pillow
+    info = {
+        "home": str(env.get("HOME", "")),
+        "sudo_home_redirected": False,
+        "venv_python": "",
+        "reexeced": False,
+    }
+
+    is_root = os.name != "nt" and hasattr(os, "geteuid") and os.geteuid() == 0
+    sudo_user = str(env.get("SUDO_USER") or "").strip()
+    if is_root and sudo_user and sudo_user != "root" and not env.get("LOKI_STATE_DIR") and not env.get("XDG_DATA_HOME"):
+        home = ""
+        uid = env.get("SUDO_UID")
+        gid = env.get("SUDO_GID")
+        try:
+            import pwd
+            entry = pwd.getpwnam(sudo_user)
+            home = entry.pw_dir
+            uid = str(entry.pw_uid)
+            gid = str(entry.pw_gid)
+        except Exception:
+            home = "/home/" + sudo_user
+        root_home = "/root"
+        try:
+            import pwd as _pwd
+            root_home = _pwd.getpwuid(0).pw_dir or root_home
+        except Exception:
+            pass
+        current = str(env.get("HOME") or "").rstrip("/\\")
+        if home and (not current or current == root_home.rstrip("/\\")):
+            env["HOME"] = home
+            env["LOKI_SUDO_HOME"] = home
+            info["home"] = home
+            info["sudo_home_redirected"] = True
+        if uid:
+            env["LOKI_SUDO_UID"] = str(uid)
+        if gid:
+            env["LOKI_SUDO_GID"] = str(gid)
+
+    current_has_pillow = check(None if (executable is None or exe == sys.executable) else exe)
+    if not current_has_pillow and env.get("LOKI_REEXEC") != "1":
+        venv_py = project_venv_python(repo)
+        if venv_py is not None:
+            info["venv_python"] = str(venv_py)
+            if str(venv_py) != exe and check(str(venv_py)):
+                env["LOKI_REEXEC"] = "1"
+                env["LOKI_LAUNCH_PYTHON"] = exe
+                env["VIRTUAL_ENV"] = str(venv_py.parent.parent)
+                info["reexeced"] = True
+                runner = os.execve if execve is None else execve
+                runner(str(venv_py), [str(venv_py), *args], env)
+                return info
+    return info
+
+
 @loki_recovery.guarded_main
 def main():
     from loki_config import load_config
@@ -675,13 +778,21 @@ def main():
     # Paint the boot splash now so a slow/failed plugin start never leaves the
     # TFT white; the same session paints a crash frame or enters safe mode.
     loki_recovery.display_ready(display, config, config_path=config_file)
+    if importlib.util.find_spec("PIL") is None:
+        # loki_recovery paints this with its Pillow-free raw frame; without
+        # this check the loop would spin silently and leave the TFT white.
+        raise RuntimeError(
+            "Pillow is not installed for %s - run .venv/bin/python3 main.py "
+            "(main.py re-execs into .venv automatically) or ./loki-setup"
+            % sys.executable
+        )
     try:
         from loki_ui import LokiUI
 
         ui = LokiUI(display, config=config)
     except Exception:
         logger.exception("Failed to create shared UI compositor")
-        ui = None
+        raise
     if web_ui is not None and ui is not None:
         web_ui.set_screen_source(ui)
         set_scene = getattr(ui, "set_scene", None)
@@ -794,6 +905,7 @@ def main():
             for name, plugin in plugins.items():
                 safe_call("on_tick", name, plugin, frame_state)
 
+            rendered = False
             if ui is not None:
                 # Render one composited frame (highest-priority renderer +
                 # widgets + status bar) into the shared display, before the
@@ -804,10 +916,12 @@ def main():
                 except Exception:
                     rendered = False
                     logger.exception("Shared UI render failed")
-                # A UI that keeps failing to compose/write gets an on-TFT
-                # error frame instead of a frozen or white screen; a working
-                # one stops the boot splash and marks this boot healthy.
-                loki_recovery.watch_render(ui, rendered)
+            # A UI that keeps failing to compose/write gets an on-TFT error
+            # frame instead of a frozen or white screen; a working one stops
+            # the boot splash and marks this boot healthy.  Also runs when no
+            # UI exists so a headless loop still reports NO SCREEN FRAME.
+            loki_recovery.watch_render(ui, rendered)
+            if ui is not None:
                 publish_scene_state(frame_state, ui)
 
             publish_web_state(frame_state, plugins, log_buffer)
@@ -842,4 +956,6 @@ def main():
         logger.info("Shutdown complete")
 
 if __name__ == "__main__":
+    prepare_launch_environment()
     main()
+

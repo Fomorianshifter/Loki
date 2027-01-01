@@ -1,0 +1,15 @@
+REM TITLE: Creates a System Restore checkpoint named Loki as admin
+REM OS: Windows 10/11
+REM RISK: medium - changes the system
+REM REQUIRES: admin: click Yes on UAC, PowerShell
+REM USAGE: arm + run on the target; click Yes on UAC
+DELAY 700
+GUI r
+DELAY 800
+STRING powershell -NoP
+CTRL SHIFT ENTER
+DELAY 1600
+LEFT
+ENTER
+DELAY 2600
+STRINGLN Checkpoint-Computer -Description Loki -RestorePointType MODIFY_SETTINGS

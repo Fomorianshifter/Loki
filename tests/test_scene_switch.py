@@ -153,7 +153,10 @@ SHARED = {
 
 class SceneSwitchTests(unittest.TestCase):
     def test_stock_config_boots_on_dragon_scene_without_page_cycling(self):
-        config = tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8"))
+        config_path = ROOT / "config.toml"
+        if not config_path.exists():
+            config_path = ROOT / "config.example.toml"
+        config = tomllib.loads(config_path.read_text(encoding="utf-8"))
         display_cfg = config["plugins"]["display"]
         self.assertEqual(display_cfg["scene"], "both")
         self.assertEqual(display_cfg["rotate_seconds"], 0)
@@ -1811,6 +1814,410 @@ class KrawlPageTests(unittest.TestCase):
         lines = ui.page_lines("krawl")
         self.assertTrue(lines[0].startswith("KRAWL"))
         self.assertIn("1.2.3.4 Berlin DE 5req 12s", "\n".join(lines))
+
+
+class FlipperOverlayTests(unittest.TestCase):
+    """Tools-page Flipper controls: FLIPPER tile -> overlay -> SCAN..SYNC buttons."""
+
+    class _Display:
+        def __init__(self):
+            self.frames = []
+            self.fb = object()
+            self.available = True
+
+        def draw_frame(self, image):
+            self.frames.append(image)
+            return True
+
+        def close(self):
+            pass
+
+    def _setup(self, shared=None, start="tools"):
+        display = self._Display()
+        cfg = {
+            "plugins": {
+                "display": {
+                    "scene": "theme",
+                    "pages": ["scene", "brain", "tools", "krawl"],
+                    "start_page": start,
+                }
+            }
+        }
+        ui = LokiUI(display, config=cfg, width=480, height=320)
+        self.shared = shared if shared is not None else {
+            "plugins": [{"name": "flipper", "status": "active"}],
+            "flipper": {
+                "enabled": True,
+                "connected": True,
+                "transport": "usb",
+                "battery": 87,
+                "events": 12,
+                "last_event": "NFC read",
+            },
+            "flipper_events": ["boot", "nfc read"],
+        }
+        ui.set_shared_state(self.shared)
+        ui.render(now=1.0, force=True)
+        return display, ui
+
+    def _tile(self, ui, tile_id="flipper"):
+        return [tile for tile in ui.state["tiles"] if tile["id"] == tile_id][0]
+
+    @staticmethod
+    def _center(rect):
+        return ((rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0)
+
+    def _open(self, ui):
+        tile = self._tile(ui)
+        result = ui.tap_at(tile["x"] + tile["w"] / 2.0, tile["y"] + tile["h"] / 2.0)
+        ui.render(now=2.0, force=True)
+        return result
+
+    def test_flipper_tile_opens_controls_overlay_and_publishes_state(self):
+        display, ui = self._setup()
+        tile = self._tile(ui)
+        self.assertEqual(tile["title"], "FLIPPER")
+        self.assertEqual(tile["tag"], "RUN")
+        self.assertTrue(any("FLIPPER: USB connected · 87% 12 ev · NFC read" in line for line in ui.page_lines("tools")))
+        self.assertIn("flipper", ui.state)
+        self.assertIn("last_flipper_action", ui.state)
+        self.assertIsNone(ui.state["last_flipper_action"])
+        self.assertFalse(ui.state["flipper"]["open"])
+        self.assertEqual(
+            [item["id"] for item in ui.state["flipper"]["actions"]],
+            ["scan", "subghz", "nfc", "ir", "rfid", "feed", "play", "sync"],
+        )
+        self.assertEqual(ui.state["flipper"]["buttons"], {})
+
+        self.assertEqual(self._open(ui), "flipper:open")
+        state = ui.state["flipper"]
+        self.assertTrue(state["open"])
+        self.assertEqual(ui.state["page"], "tools")
+        self.assertTrue(state["connected"])
+        self.assertEqual(state["transport"], "usb")
+        self.assertEqual(state["battery"], "87%")
+        self.assertEqual(state["events"], 12)
+        self.assertEqual(state["last_event"], "NFC read")
+        self.assertEqual(state["events_list"], ["boot", "nfc read"])
+        self.assertEqual(state["tag"], "RUN")
+        self.assertEqual(
+            sorted(state["buttons"]),
+            ["close", "feed", "ir", "nfc", "play", "rfid", "scan", "subghz", "sync"],
+        )
+        for rect in state["buttons"].values():
+            self.assertGreaterEqual(rect[0], 0)
+            self.assertGreaterEqual(rect[1], 0)
+            self.assertLessEqual(rect[2], 480)
+            self.assertLessEqual(rect[3], 320)
+        json.dumps(state)
+        # the tiles grid is still published; the overlay paints over the page
+        self.assertTrue(ui.state["tiles"])
+        frame = display.frames[-1]
+        self.assertEqual(frame.getpixel((2, 2)), (8, 12, 22))
+        # a bare tap inside keeps the overlay open; the strip arrow leaves
+        self.assertEqual(ui.tap_at(240, 150), "flipper")
+        self.assertTrue(ui.state["flipper"]["open"])
+        self.assertEqual(ui.tap_at(6, 320 - 8), "brain")
+        self.assertEqual(ui.state["page"], "brain")
+        self.assertFalse(ui.state["flipper"]["open"])
+        ui.render(now=3.0, force=True)
+        self.assertEqual(ui.state["flipper"]["buttons"], {})
+
+    def test_every_flipper_button_calls_the_hook_with_source_screen(self):
+        calls = []
+
+        def hook(action, source="api", payload=None):
+            calls.append({"action": action, "source": source, "payload": payload})
+            return {"ok": True, "message": "%s ok" % action}
+
+        shared = {
+            "plugins": [{"name": "flipper", "status": "active"}],
+            "flipper": {"connected": True, "transport": "usb", "battery": 87, "events": 12, "last_event": "NFC read"},
+            "flipper_action": hook,
+        }
+        _, ui = self._setup(shared)
+        self.assertEqual(self._open(ui), "flipper:open")
+        for action in ("scan", "subghz", "nfc", "ir", "rfid", "feed", "play", "sync"):
+            rect = ui.state["flipper"]["buttons"][action]
+            result = ui.tap_at(*self._center(rect))
+            self.assertEqual(result, "flipper:%s" % action)
+            last = ui.state["last_flipper_action"]
+            self.assertEqual(last["action"], action)
+            self.assertTrue(last["ok"])
+            self.assertEqual(last["message"], "%s ok" % action)
+            self.assertFalse(last["queued"])
+            self.assertEqual(ui.state["flipper"]["flipper_action"], last)
+            ui.render(now=2.0, force=True)
+        self.assertEqual([entry["action"] for entry in calls],
+                         ["scan", "subghz", "nfc", "ir", "rfid", "feed", "play", "sync"])
+        self.assertTrue(all(entry["source"] == "screen" for entry in calls))
+        self.assertTrue(all(entry["payload"] is None for entry in calls))
+
+        # a single-argument hook still works and string replies become messages
+        ui.set_shared_state({"flipper": {"connected": True}, "flipper_action": lambda action: action + " one"})
+        self.assertEqual(ui.press_flipper_action("scan"), "flipper:scan")
+        self.assertEqual(ui.state["last_flipper_action"]["message"], "scan one")
+        self.assertTrue(ui.state["last_flipper_action"]["ok"])
+
+        # a hook that takes payload positionally receives an empty payload dict
+        seen = []
+        def payload_hook(action, payload, source="api"):
+            seen.append((action, payload, source))
+            return {"ok": True}
+
+        ui.set_shared_state({"flipper": {}, "flipper_action": payload_hook})
+        self.assertEqual(ui.press_flipper_action("sync"), "flipper:sync")
+        self.assertEqual(seen, [("sync", {}, "screen")])
+
+    def test_buttons_queue_when_the_hook_is_missing_and_empty_shared_state_is_safe(self):
+        shared = {"plugins": [{"name": "flipper", "status": "active"}], "flipper": {"transport": "mock", "battery": 50}}
+        _, ui = self._setup(shared)
+        self.assertEqual(self._open(ui), "flipper:open")
+        self.assertEqual(ui.state["flipper"]["tag"], "FB")
+        rect = ui.state["flipper"]["buttons"]["nfc"]
+        self.assertEqual(ui.tap_at(*self._center(rect)), "flipper:nfc")
+        queue = shared["flipper_queue"]
+        self.assertEqual(len(queue), 1)
+        self.assertEqual(queue[0]["action"], "nfc")
+        self.assertEqual(queue[0]["source"], "screen")
+        self.assertIsInstance(queue[0]["ts"], float)
+        last = ui.state["last_flipper_action"]
+        self.assertTrue(last["queued"])
+        self.assertTrue(last["ok"])
+        self.assertEqual(last["message"], "NFC queued")
+        self.assertEqual(ui.state["flipper"]["message"], "NFC queued")
+
+        # no shared state at all: controls still open, report OPT and queue taps
+        empty = {}
+        display, ui = self._setup(empty)
+        ui.set_page("tools")
+        self.assertEqual(ui.open_flipper(), "flipper:open")
+        ui.render(now=2.0, force=True)
+        self.assertEqual(ui.state["flipper"]["tag"], "OPT")
+        self.assertEqual(ui.state["flipper"]["line"], "not reporting")
+        self.assertEqual(ui.state["flipper"]["event_line"], "tap for controls")
+        self.assertEqual(ui.tap_at(*self._center(ui.state["flipper"]["buttons"]["feed"])), "flipper:feed")
+        self.assertEqual(empty["flipper_queue"][0]["action"], "feed")
+        self.assertEqual(empty["flipper_queue"][0]["source"], "screen")
+        self.assertIsNone(ui.press_flipper_action("bogus"))
+        self.assertEqual(ui.press_flipper_action("close"), "flipper:close")
+        self.assertFalse(ui.state["flipper"]["open"])
+        self.assertTrue(display.frames)
+
+    def test_flipper_overlay_keeps_badusb_overlay_and_page_arrows_working(self):
+        shared = {
+            "plugins": [{"name": "flipper", "status": "active"}, {"name": "badusb", "status": "active"}],
+            "flipper": {"connected": True, "transport": "usb", "battery": 87, "events": 1, "last_event": "scan"},
+            "badusb": {
+                "enabled": True, "armed": False, "armed_until": None, "arm_remaining": 0.0,
+                "backend": "simulation", "running": False, "current": None, "queue": [],
+                "queue_len": 0, "queue_active": False, "max_queue": 16, "total_payloads": 1,
+                "payloads": [{"id": "hello", "name": "Hello", "category": "demo"}],
+                "categories": [{"name": "demo", "count": 1}],
+            },
+        }
+        _, ui = self._setup(shared)
+        badusb_tile = self._tile(ui, "badusb")
+        self.assertEqual(ui.tap_at(badusb_tile["x"] + badusb_tile["w"] / 2.0, badusb_tile["y"] + badusb_tile["h"] / 2.0), "badusb:open")
+        ui.render(now=2.0, force=True)
+        self.assertTrue(ui.state["badusb"]["open"])
+        self.assertFalse(ui.state["flipper"]["open"])
+        # only one overlay can be open: opening the Flipper closes BadUSB
+        self.assertEqual(ui.open_flipper(), "flipper:open")
+        ui.render(now=3.0, force=True)
+        self.assertTrue(ui.state["flipper"]["open"])
+        self.assertFalse(ui.state["badusb"]["open"])
+        # the flipper overlay eats bare taps and keeps the page strip arrows
+        self.assertEqual(ui.tap_at(240, 150), "flipper")
+        self.assertEqual(ui.tap_at(480 - 6, 320 - 8), "krawl")
+        ui.render(now=4.0, force=True)
+        self.assertFalse(ui.state["flipper"]["open"])
+
+    def test_flipper_overlay_renders_mock_disabled_and_hook_errors(self):
+        shared = {"flipper": {"transport": "mock", "battery": 42, "event_count": 2, "last_event": "subghz"}}
+        display, ui = self._setup(shared)
+        self.assertEqual(self._open(ui), "flipper:open")
+        self.assertTrue(display.frames[-1])
+        state = ui.state["flipper"]
+        self.assertEqual(state["tag"], "FB")
+        self.assertEqual(state["line"], "mock · standby · 42%")
+        self.assertEqual(state["event_line"], "2 ev · subghz")
+
+        def boom(action, source="api"):
+            raise RuntimeError("flipper down")
+
+        ui.set_shared_state({"flipper": {"connected": True}, "flipper_action": boom})
+        self.assertEqual(ui.press_flipper_action("scan"), "flipper:scan:error")
+        last = ui.state["last_flipper_action"]
+        self.assertFalse(last["ok"])
+        self.assertEqual(last["message"], "SCAN failed")
+        self.assertFalse(last["queued"])
+        ui.render(now=5.0, force=True)
+        self.assertTrue(ui.state["flipper"]["buttons"])
+
+        disabled = {"flipper": {"enabled": False}}
+        display, ui = self._setup(disabled)
+        self.assertEqual(self._tile(ui)["tag"], "OPT")
+        self.assertEqual(ui.state["flipper"]["tag"], "OPT")
+        self.assertEqual(ui.state["flipper"]["line"], "disabled in config")
+
+    def test_flipper_snapshot_accepts_status_and_online_aliases(self):
+        from loki_ui import flipper_snapshot
+
+        view = flipper_snapshot({"flipper": {"status": "connected", "transport": "serial", "battery": "77%"}})
+        self.assertEqual((view["tag"], view["connected"]), ("RUN", True))
+        self.assertEqual(view["line"], "serial connected · 77%")
+        view = flipper_snapshot({"flipper": {"online": True, "transport": "usb"}})
+        self.assertEqual((view["tag"], view["connected"]), ("RUN", True))
+        view = flipper_snapshot({"flipper": {"online": False, "transport": "usb"}})
+        self.assertEqual((view["tag"], view["connected"]), ("FB", False))
+        view = flipper_snapshot({"flipper": {"connected": True, "status": "disconnected"}})
+        self.assertEqual((view["tag"], view["connected"]), ("FB", False))
+        self.assertEqual(flipper_snapshot(None)["tag"], "OPT")
+        self.assertEqual(flipper_snapshot({"flipper": 5})["tag"], "OPT")
+
+
+class FlipperRealPluginTests(unittest.TestCase):
+    """FLIPPER tile + overlay driven by the real plugins/flipper.py bridge."""
+
+    _CFG = {
+        "plugins": {
+            "display": {
+                "scene": "theme",
+                "pages": ["scene", "brain", "tools", "krawl"],
+                "start_page": "tools",
+            }
+        }
+    }
+
+    class _Display:
+        def __init__(self):
+            self.frames = []
+            self.fb = object()
+            self.available = True
+
+        def draw_frame(self, image):
+            self.frames.append(image)
+            return True
+
+        def close(self):
+            pass
+
+    @staticmethod
+    def _wait_until(predicate, timeout=5.0):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            try:
+                if predicate():
+                    return True
+            except Exception:
+                pass
+            time.sleep(0.02)
+        return False
+
+    def _boot(self):
+        from plugins.flipper import FlipperPlugin
+
+        display = self._Display()
+        ui = LokiUI(display, config=self._CFG, width=480, height=320)
+        root = {}
+        plugin = FlipperPlugin({"mock": True, "poll_interval": 0.02})
+        ctx = types.SimpleNamespace(shared_state=root, config={}, ui=ui, display=display, web_ui=None)
+        plugin.on_start(ctx)
+        self.addCleanup(plugin.on_stop)
+        self.assertTrue(self._wait_until(lambda: plugin.snapshot().get("connected") is True))
+        plugin.on_tick(root)
+        plugin.on_tick(root)
+        ui.set_shared_state(root)
+        ui.render(now=1.0, force=True)
+        return display, ui, plugin, root
+
+    @staticmethod
+    def _tile(ui):
+        return [tile for tile in ui.state["tiles"] if tile["id"] == "flipper"][0]
+
+    @staticmethod
+    def _center(rect):
+        return ((rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0)
+
+    def test_real_plugin_mock_drives_tile_overlay_and_screen_action(self):
+        display, ui, plugin, root = self._boot()
+        tile = self._tile(ui)
+        # Mock transport is a live simulated link: FB (standby) with the real snapshot fields.
+        self.assertEqual((tile["title"], tile["tag"]), ("FLIPPER", "FB"))
+        self.assertEqual(tile["lines"][0], "mock \u00b7 standby \u00b7 87%")
+        self.assertEqual(tile["lines"][1], "0 ev \u00b7 idle")
+        self.assertIn("FLIPPER: mock \u00b7 standby \u00b7 87% 0 ev \u00b7 idle", ui.page_lines("tools"))
+
+        # Tap the tile: controls overlay with the 8 actions + X.
+        result = ui.tap_at(tile["x"] + tile["w"] / 2.0, tile["y"] + tile["h"] / 2.0)
+        self.assertEqual(result, "flipper:open")
+        ui.render(now=1.1, force=True)
+        self.assertTrue(ui.state["flipper"]["open"])
+        self.assertEqual(
+            [item["id"] for item in ui.state["flipper"]["actions"]],
+            ["scan", "subghz", "nfc", "ir", "rfid", "feed", "play", "sync"],
+        )
+        self.assertIn("close", ui.state["flipper"]["buttons"])
+
+        # SCAN through the real hook: the bridge records source="screen".
+        result = ui.tap_at(*self._center(ui.state["flipper"]["buttons"]["scan"]))
+        self.assertEqual(result, "flipper:scan")
+        last = plugin.snapshot()["last_action"]
+        self.assertEqual((last["action"], last["source"], last["ok"]), ("scan", "screen", True))
+        self.assertEqual(ui.state["last_flipper_action"]["action"], "scan")
+        self.assertTrue(ui.state["last_flipper_action"]["ok"])
+        self.assertEqual(ui.state["flipper"]["message"], last["message"])
+
+        # A device event updates the tile's count and last-event text.
+        plugin.handle_line("LOKI|EVENT|nfc|uid=04A1B2|kind=mifare")
+        plugin.on_tick(root)
+        ui.set_shared_state(root)
+        ui.render(now=1.2, force=True)
+        count = root["flipper"]["events_count"]
+        self.assertGreaterEqual(count, 1)
+        tile = self._tile(ui)
+        self.assertEqual(tile["lines"][1], "%d ev \u00b7 nfc" % count)
+
+    def test_real_plugin_snapshot_flips_run_for_usb_fb_offline_and_opt_disabled(self):
+        display, ui, plugin, root = self._boot()
+        plugin.on_stop()  # quiesce the bridge thread; the snapshot fields are driven directly
+
+        plugin.mock = False
+        plugin._connected = True
+        plugin._transport_kind = "usb"
+        plugin._battery = 87
+        plugin._state = "idle"
+        plugin._events_count = 12
+        plugin._last_event = {"type": "nfc", "ts": time.time(), "seq": 12, "payload": {}, "data": [], "raw": ""}
+        plugin._publish(None, root)
+        ui.set_shared_state(root)
+        ui.render(now=2.0, force=True)
+        tile = self._tile(ui)
+        self.assertEqual((tile["title"], tile["tag"]), ("FLIPPER", "RUN"))
+        self.assertEqual(tile["lines"], ["USB connected \u00b7 87%", "12 ev \u00b7 nfc"])
+
+        # Offline: FB standby, no crash on the error/state fields of the real snapshot.
+        plugin._connected = False
+        plugin._state = "offline"
+        plugin._error = "cannot open COM3"
+        plugin._battery = None
+        plugin._events_count = 0
+        plugin._last_event = None
+        plugin._publish(None, root)
+        ui.set_shared_state(root)
+        ui.render(now=2.1, force=True)
+        tile = self._tile(ui)
+        self.assertEqual(tile["tag"], "FB")
+        self.assertEqual(tile["lines"], ["USB standby", "0 ev \u00b7 idle"])
+
+        # Disabled in config: OPT.
+        plugin.enabled = False
+        plugin._publish(None, root)
+        ui.set_shared_state(root)
+        ui.render(now=2.2, force=True)
+        tile = self._tile(ui)
+        self.assertEqual((tile["tag"], tile["lines"][0]), ("OPT", "disabled in config"))
 
 
 class ReadmeKeyTests(unittest.TestCase):

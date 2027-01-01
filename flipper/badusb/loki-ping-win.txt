@@ -1,0 +1,10 @@
+REM TITLE: Pings loki-rpi.local four times and leaves the window open
+REM OS: Windows 10/11
+REM RISK: low - opens or queries Loki
+REM REQUIRES: Run dialog + cmd, Loki Pi reachable as loki-rpi.local:8082
+REM USAGE: arm + run on the target
+DELAY 500
+GUI r
+DELAY 700
+STRING cmd /k ping -n 4 loki-rpi.local
+ENTER

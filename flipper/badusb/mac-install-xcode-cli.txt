@@ -1,0 +1,12 @@
+REM TITLE: Installs the Xcode Command Line Tools (git, make, clang)
+REM OS: macOS
+REM RISK: medium - installs software
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN xcode-select --install

@@ -1,0 +1,282 @@
+{
+  "fetched": "2027-01-01",
+  "collection": "Loki caplets bundle",
+  "notes": "Official bettercap/caplets tree is at caplets/ root; community repos are under caplets/community/<owner>--<repo>/; loki-*.cap are Loki-written.",
+  "total_cap_files": 140,
+  "sources": [
+    {
+      "repo": "bettercap/caplets",
+      "url": "https://github.com/bettercap/caplets",
+      "commit": "eb626871ad99ea8c4f9771f216caa2290e06a058",
+      "stars": 534,
+      "caplets": 135,
+      "files": 182,
+      "path": ".",
+      "role": "official (root of caplets/, names resolve as in bettercap docs)"
+    },
+    {
+      "repo": "androidmalware/bettercap_caplets",
+      "url": "https://github.com/androidmalware/bettercap_caplets",
+      "branch": "",
+      "commit": "3e534cce17108872e90695ec131a7302eebda9bb",
+      "stars": 33,
+      "caplets": 1,
+      "files": 2,
+      "path": "community/androidmalware__bettercap_caplets",
+      "license": ""
+    },
+    {
+      "repo": "Samsar4/Caplets",
+      "url": "https://github.com/Samsar4/Caplets",
+      "branch": "",
+      "commit": "667694df7f36641a308fd2cbe4528ed60ad2ab4a",
+      "stars": 8,
+      "caplets": 2,
+      "files": 8,
+      "path": "community/Samsar4__Caplets",
+      "license": ""
+    },
+    {
+      "repo": "Beef4104/Bettercap-HSTS-Hijack",
+      "url": "https://github.com/Beef4104/Bettercap-HSTS-Hijack",
+      "branch": "",
+      "commit": "032bcdf29ea635f474b8f6348ebb1c4ccac8a887",
+      "stars": 8,
+      "caplets": 2,
+      "files": 18,
+      "path": "community/Beef4104__Bettercap-HSTS-Hijack",
+      "license": ""
+    },
+    {
+      "repo": "warecrer/Bettercap-caplets",
+      "url": "https://github.com/warecrer/Bettercap-caplets",
+      "branch": "",
+      "commit": "5fe595c13327ab553344dabb4b68c428b004400d",
+      "stars": 7,
+      "caplets": 26,
+      "files": 125,
+      "path": "community/warecrer__Bettercap-caplets",
+      "license": ""
+    },
+    {
+      "repo": "XingSc29/hstshijack",
+      "url": "https://github.com/XingSc29/hstshijack",
+      "branch": "",
+      "commit": "3547b93739f1ac57732c29fe6d657d0f38ace129",
+      "stars": 5,
+      "caplets": 1,
+      "files": 8,
+      "path": "community/XingSc29__hstshijack",
+      "license": ""
+    },
+    {
+      "repo": "MBHudson/bettercap-apex",
+      "url": "https://github.com/MBHudson/bettercap-apex",
+      "branch": "",
+      "commit": "75da18a09eda9f420440afc8dfbbf60e9ae20130",
+      "stars": 4,
+      "caplets": 18,
+      "files": 42,
+      "path": "community/MBHudson__bettercap-apex",
+      "license": ""
+    },
+    {
+      "repo": "ac3lives/Bettercap2-Caplets",
+      "url": "https://github.com/ac3lives/Bettercap2-Caplets",
+      "branch": "",
+      "commit": "2240b24a7c6476bade119fac38abf692a77cbb4e",
+      "stars": 3,
+      "caplets": 1,
+      "files": 3,
+      "path": "community/ac3lives__Bettercap2-Caplets",
+      "license": ""
+    },
+    {
+      "repo": "vernonthedev/drule-https-downgrader",
+      "url": "https://github.com/vernonthedev/drule-https-downgrader",
+      "branch": "",
+      "commit": "6aab88e78d9bb2fa834749250a1a2bb3eb9923cc",
+      "stars": 3,
+      "caplets": 1,
+      "files": 12,
+      "path": "community/vernonthedev__drule-https-downgrader",
+      "license": ""
+    },
+    {
+      "repo": "gnebbia/bettercap_caplets",
+      "url": "https://github.com/gnebbia/bettercap_caplets",
+      "branch": "",
+      "commit": "b93ca95e79abed5d1aa879dee87843e1ccb70a6b",
+      "stars": 2,
+      "caplets": 2,
+      "files": 10,
+      "path": "community/gnebbia__bettercap_caplets",
+      "license": ""
+    },
+    {
+      "repo": "fugitivus/bettercap-caplets",
+      "url": "https://github.com/fugitivus/bettercap-caplets",
+      "branch": "",
+      "commit": "2b8dd3efb2e7d2600b134583f26168a70253ea7b",
+      "stars": 2,
+      "caplets": 3,
+      "files": 6,
+      "path": "community/fugitivus__bettercap-caplets",
+      "license": ""
+    },
+    {
+      "repo": "amesysia/mitm-automation-bettercap",
+      "url": "https://github.com/amesysia/mitm-automation-bettercap",
+      "branch": "",
+      "commit": "e7364fa9c3b4670eba571f50b6c0aa63fea0496e",
+      "stars": 2,
+      "caplets": 1,
+      "files": 2,
+      "path": "community/amesysia__mitm-automation-bettercap",
+      "license": ""
+    },
+    {
+      "repo": "kaisenlinux/bettercap-caplets",
+      "url": "https://github.com/kaisenlinux/bettercap-caplets",
+      "branch": "",
+      "commit": "7e7c15091c4ee0f47392e1411d591155a487bc8b",
+      "stars": 1,
+      "caplets": 29,
+      "files": 158,
+      "path": "community/kaisenlinux__bettercap-caplets",
+      "license": ""
+    },
+    {
+      "repo": "Achraf-Bouharkat/Bettercap-Caplet-Script-for-arp-spoofing",
+      "url": "https://github.com/Achraf-Bouharkat/Bettercap-Caplet-Script-for-arp-spoofing",
+      "branch": "",
+      "commit": "629822d70de4afbe880d205d68415b496f34ba83",
+      "stars": 1,
+      "caplets": 1,
+      "files": 2,
+      "path": "community/Achraf-Bouharkat__Bettercap-Caplet-Script-for-arp-spoofing",
+      "license": ""
+    },
+    {
+      "repo": "Achraf-Bouharkat/Bettercap-Caplet-Script-for-arp-dns-spoofing",
+      "url": "https://github.com/Achraf-Bouharkat/Bettercap-Caplet-Script-for-arp-dns-spoofing",
+      "branch": "",
+      "commit": "cb9797ebba76afe4a8416ec136934c2a3b4dd2a3",
+      "stars": 1,
+      "caplets": 1,
+      "files": 2,
+      "path": "community/Achraf-Bouharkat__Bettercap-Caplet-Script-for-arp-dns-spoofing",
+      "license": ""
+    },
+    {
+      "repo": "m4rv4x/caplets",
+      "url": "https://github.com/m4rv4x/caplets",
+      "branch": "",
+      "commit": "486b096245044cacd5caeb2fef678b5197d318c6",
+      "stars": 0,
+      "caplets": 3,
+      "files": 5,
+      "path": "community/m4rv4x__caplets",
+      "license": ""
+    },
+    {
+      "repo": "saccharide/bettercap-caplets",
+      "url": "https://github.com/saccharide/bettercap-caplets",
+      "branch": "",
+      "commit": "a1d3b895934e5d592de48434f8c934b688cbb5fe",
+      "stars": 0,
+      "caplets": 2,
+      "files": 10,
+      "path": "community/saccharide__bettercap-caplets",
+      "license": ""
+    },
+    {
+      "repo": "emirhangungormez/bettercap_caplets_hstshijack_update",
+      "url": "https://github.com/emirhangungormez/bettercap_caplets_hstshijack_update",
+      "branch": "",
+      "commit": "a1001c4ad02a043eccd4ccee7f895a05b719e1ba",
+      "stars": 0,
+      "caplets": 1,
+      "files": 8,
+      "path": "community/emirhangungormez__bettercap_caplets_hstshijack_update",
+      "license": ""
+    },
+    {
+      "repo": "Beef4104/Bettercap-Spoof-Caplet",
+      "url": "https://github.com/Beef4104/Bettercap-Spoof-Caplet",
+      "branch": "",
+      "commit": "ff51e6749fc1f4cb12a297903235c116e6054f08",
+      "stars": 0,
+      "caplets": 1,
+      "files": 2,
+      "path": "community/Beef4104__Bettercap-Spoof-Caplet",
+      "license": ""
+    },
+    {
+      "repo": "b3tt3rfun/caplets-bugs",
+      "url": "https://github.com/b3tt3rfun/caplets-bugs",
+      "branch": "",
+      "commit": "8659e543c10022fa56dc15968f1c324c3c92194a",
+      "stars": 0,
+      "caplets": 2,
+      "files": 4,
+      "path": "community/b3tt3rfun__caplets-bugs",
+      "license": ""
+    },
+    {
+      "repo": "favian-jpt/MITM-Caplet",
+      "url": "https://github.com/favian-jpt/MITM-Caplet",
+      "branch": "",
+      "commit": "ca8780f2f9b827c29a0cb49cd86ae3af2a066895",
+      "stars": 0,
+      "caplets": 1,
+      "files": 4,
+      "path": "community/favian-jpt__MITM-Caplet",
+      "license": ""
+    },
+    {
+      "repo": "griffin-sh/bettercap-mitm-automation",
+      "url": "https://github.com/griffin-sh/bettercap-mitm-automation",
+      "branch": "",
+      "commit": "6c8ed4ef77190daa043a9eefe7bb32c68ddfbd04",
+      "stars": 0,
+      "caplets": 1,
+      "files": 2,
+      "path": "community/griffin-sh__bettercap-mitm-automation",
+      "license": ""
+    },
+    {
+      "repo": "paarthkaringula2004/Ultimate-Spoof-Caplet",
+      "url": "https://github.com/paarthkaringula2004/Ultimate-Spoof-Caplet",
+      "branch": "",
+      "commit": "202b1ef99c19baab5c92fb7615fdfbe51e65229c",
+      "stars": 0,
+      "caplets": 3,
+      "files": 7,
+      "path": "community/paarthkaringula2004__Ultimate-Spoof-Caplet",
+      "license": ""
+    },
+    {
+      "repo": "favian-jpt/hsthijack-caplet",
+      "url": "https://github.com/favian-jpt/hsthijack-caplet",
+      "branch": "",
+      "commit": "7099906218b6581caea7b4955284bf10314864af",
+      "stars": 0,
+      "caplets": 1,
+      "files": 12,
+      "path": "community/favian-jpt__hsthijack-caplet",
+      "license": ""
+    },
+    {
+      "repo": "xscriptt13/bettercap-caplet-for-beef",
+      "url": "https://github.com/xscriptt13/bettercap-caplet-for-beef",
+      "branch": "",
+      "commit": "f900d8a5ea0de3031b3571d8b7d7bfc5bd7c80dc",
+      "stars": 0,
+      "caplets": 1,
+      "files": 2,
+      "path": "community/xscriptt13__bettercap-caplet-for-beef",
+      "license": ""
+    }
+  ]
+}

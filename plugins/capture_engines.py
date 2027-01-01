@@ -5,7 +5,8 @@ Every capture engine from the Loki / pwnagotchi stack is registered here:
     daemons   bettercap, kismet, wifite2, airgeddon, airodump, metasploit,
               marauder, gps
     periodic  hcxtools (pcapng -> 22000), hashcat (22000 -> potfile),
-              mimikatz (LSASS dump / SAM+SYSTEM hives -> mimikatz.potfile)
+              mimikatz (LSASS dump / SAM+SYSTEM hives -> mimikatz.potfile),
+              h4x_tools (vil/H4X-Tools OSINT kit: tool catalog + direct CLI runs)
     helpers   wpa-sec upload/queue, onlinehashcrack upload/queue, wigle
               export/upload, webgpsmap (GPS + handshake map)
 
@@ -21,7 +22,7 @@ one-step fix command, an unattached ESP32 reads `hardware`, and the cloud
 helpers run a local queue marked `cloud-optional` until a key is configured.
 On first start the supervisor also self-heals (re-checks PATH and runs
 tools/install_capture_engines.sh in a background thread when a binary is
-absent) and publishes a unified `shared_state["tools"]` list (15 engines plus
+absent) and publishes a unified `shared_state["tools"]` list (16 engines plus
 every loaded plugin, each with state, reason and one-step fix) for the web
 stats/tools pages and the TFT pages.
 """
@@ -126,11 +127,17 @@ def serial_ports() -> list[str]:
         except Exception:
             list_ports = None
         if list_ports is not None:
-            return sorted({
+            found = list(list_ports.comports())
+            matched = sorted({
                 str(port.device)
-                for port in list_ports.comports()
+                for port in found
                 if port.device and getattr(port, "vid", None) in ESP32_USB_SERIAL_VIDS
             })
+            if matched:
+                return matched
+            # No ESP32 bridge VID (a clone board, another CDC device): fall
+            # back to every COM port so a real port is still tried, not none.
+            return sorted(str(port.device) for port in found if getattr(port, "device", None))
         ports: list[str] = []
         try:
             import winreg  # type: ignore
@@ -175,13 +182,42 @@ def bettercap_pcap_path(paths: dict) -> Path:
     return Path(paths["handshakes"]) / "bettercap.pcap"
 
 
+def bettercap_caplets_dir(cfg: dict | None = None) -> Path:
+    """Folder holding the bundled bettercap caplets (official + community)."""
+    raw = str((cfg or {}).get("caplets_dir") or "").strip()
+    if raw:
+        path = Path(raw).expanduser()
+        return path if path.is_absolute() else (Path(__file__).resolve().parent.parent / path)
+    return Path(__file__).resolve().parent.parent / "caplets"
+
+
+def bettercap_env(cfg: dict | None, base: dict | None = None) -> dict:
+    """Environment for bettercap with CAPSPATH including Loki's caplets/."""
+    env = dict(os.environ if base is None else base)
+    root = bettercap_caplets_dir(cfg)
+    paths = [part for part in str(env.get("CAPSPATH") or "").split(os.pathsep) if part]
+    if root.is_dir():
+        entry = str(root)
+        if entry not in paths:
+            paths.insert(0, entry)
+    if paths:
+        env["CAPSPATH"] = os.pathsep.join(paths)
+    return env
+
+
 def build_bettercap(cfg: dict, env: dict) -> list[str]:
     iface = _iface(cfg, env)
     script = cfg.get("eval") or (
         f'set wifi.handshakes.file "{bettercap_pcap_path(env["paths"])}"; '
         "wifi.recon on; net.probe on; events.stream off; ticker on"
     )
-    return [env["binary"], "-iface", iface, "-eval", script]
+    argv = [env["binary"], "-iface", iface, "-eval", script]
+    caplet = cfg.get("caplet")
+    if isinstance(caplet, (list, tuple)):
+        caplet = next((str(item) for item in caplet if str(item).strip()), "")
+    if isinstance(caplet, str) and caplet.strip():
+        argv.extend(["-caplet", caplet.strip()])
+    return argv
 
 
 def build_kismet(cfg: dict, env: dict) -> list[str]:
@@ -788,6 +824,577 @@ def mimikatz_clone_fix(clone: dict | None) -> str:
 
 
 
+# H4X-Tools (https://github.com/vil/H4X-Tools): modular OSINT / recon /
+# scraping toolkit (GPL-3.0, Python 3.10+).  Clone it into the Loki checkout
+# (the Pi keeps it in /opt/loki, so it lands in /opt/loki/h4x-tools).  The
+# entry point is h4xtools.py: `--list-tools --no-internet-check` prints the
+# tool catalog and exits, and direct flags (--ip HOST, --whois DOMAIN,
+# --port HOST --port-range N, --wifi-finder, --local-users, ...) run one tool.
+
+H4X_TOOLS_REPO = "https://github.com/vil/H4X-Tools"
+H4X_TOOLS_CLONE_DEFAULT_ROOTS = ("/opt/loki", "/opt")
+H4X_TOOLS_ENTRY = "h4xtools.py"
+H4X_TOOLS_SUBDIRS = ("tools", "src", "vendor", "third_party", "external", "opt", "local", "repos", "loki-engines")
+H4X_TOOLS_SKIP_DIRS = frozenset({".git", ".venv", "venv", "node_modules", "__pycache__", "docs", ".tox"})
+H4X_TOOLS_VENV_PYTHONS = (
+    ".venv/bin/python", ".venv/bin/python3", ".venv/Scripts/python.exe",
+    "venv/bin/python", "venv/Scripts/python.exe",
+)
+H4X_TOOLS_OUT_DIR = "h4x"
+H4X_TOOLS_STANDIN_FILE = "h4x-standin.json"
+H4X_TOOLS_CATALOG_FILE = "h4x_tools_catalog.json"
+H4X_TOOLS_LAST_FILE = "h4x_tools_last.txt"
+H4X_TOOLS_DEFAULT_ARGS = ("--list-tools", "--no-internet-check")
+H4X_TOOLS_INTERVAL = 600.0
+H4X_TOOLS_DEPS_CACHE: dict = {}
+H4X_TOOLS_DEPS_TTL = 30.0
+
+
+def h4x_tools_out_dir(cfg: dict | None, paths: dict) -> Path:
+    """Directory for H4X-Tools output (<run_dir>/h4x; config out_dir overrides)."""
+    raw = str((cfg or {}).get("out_dir") or "").strip()
+    if raw:
+        return Path(raw).expanduser()
+    return Path(paths["run_dir"]) / H4X_TOOLS_OUT_DIR
+
+
+def h4x_tools_clone_roots(cfg: dict | None = None) -> list[tuple[Path, str]]:
+    """Directories searched for a vil/H4X-Tools git clone, with a source label.
+
+    Explicit config first (clone_dir / clone_dirs), then /opt/loki and /opt,
+    the home directory (and Downloads / Desktop / Documents) and the checkout
+    this module lives in.  clone_discovery = false turns the search off.
+    """
+    cfg = cfg if isinstance(cfg, dict) else {}
+    if cfg.get("clone_discovery") is False:
+        return []
+    roots: list[tuple[Path, str]] = []
+
+    def add(raw: Any, source: str) -> None:
+        if isinstance(raw, str) and raw.strip():
+            roots.append((Path(raw.strip()).expanduser(), source))
+        elif isinstance(raw, (list, tuple)):
+            for item in raw:
+                if isinstance(item, str) and item.strip():
+                    roots.append((Path(item.strip()).expanduser(), source))
+
+    add(cfg.get("clone_dir") or cfg.get("clone_path"), "config")
+    add(cfg.get("clone_dirs"), "config")
+    for item in H4X_TOOLS_CLONE_DEFAULT_ROOTS:
+        roots.append((Path(item), "opt"))
+    try:
+        home = Path.home()
+        roots.append((home, "home"))
+        for sub in ("Downloads", "Desktop", "Documents"):
+            roots.append((home / sub, "home"))
+    except (RuntimeError, OSError):
+        pass
+    try:
+        roots.append((Path(__file__).resolve().parent.parent, "repo"))
+    except OSError:
+        pass
+    seen: set[str] = set()
+    unique: list[tuple[Path, str]] = []
+    for path, source in roots:
+        key = os.path.normcase(str(path))
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append((path, source))
+    return unique
+
+
+def _is_h4x_tools_clone_dir(path: Path) -> bool:
+    """True when *path* looks like a vil/H4X-Tools checkout."""
+    try:
+        if not path.is_dir():
+            return False
+    except OSError:
+        return False
+    entry = path / H4X_TOOLS_ENTRY
+    try:
+        if entry.is_file() and (path / "tools" / "base.py").is_file():
+            return True
+        git_config = path / ".git" / "config"
+        if git_config.is_file():
+            try:
+                text = git_config.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                text = ""
+            low = text.lower()
+            if "h4x-tools" in low or "vil/h4x" in low:
+                return True
+        named = "h4x" in path.name.lower()
+        if named and entry.is_file():
+            return True
+        if named and (path / ".git").exists() and (path / "tools").is_dir():
+            return True
+    except OSError:
+        return False
+    return False
+
+
+def h4x_tools_clone_entry(clone_dir: Path | str) -> Path | None:
+    """The h4xtools.py entry point inside a clone, or None."""
+    candidate = Path(clone_dir) / H4X_TOOLS_ENTRY
+    try:
+        return candidate if candidate.is_file() else None
+    except OSError:
+        return None
+
+
+def h4x_tools_python(clone_dir: Path | str | None = None, cfg: dict | None = None) -> str | None:
+    """Interpreter for h4xtools.py: clone .venv, then config python, then PATH."""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    explicit = cfg.get("python") or cfg.get("python_bin")
+    if isinstance(explicit, str) and explicit.strip():
+        return explicit.strip()
+    if clone_dir:
+        base = Path(clone_dir)
+        for rel in H4X_TOOLS_VENV_PYTHONS:
+            candidate = base / rel
+            try:
+                if candidate.is_file():
+                    return str(candidate)
+            except OSError:
+                continue
+    for name in ("python", "python3"):
+        found = shutil.which(name)
+        # Windows ships a "python3.exe" Store alias that only opens the Store.
+        if found and "windowsapps" not in str(found).lower():
+            return found
+    try:
+        if sys.executable and Path(sys.executable).is_file():
+            return sys.executable
+    except OSError:
+        pass
+    return None
+
+
+def _git_short_hash(repo_dir: Path) -> str:
+    """Short git commit of *repo_dir* read from .git without spawning git."""
+    try:
+        git_dir = Path(repo_dir) / ".git"
+        if not git_dir.exists():
+            return ""
+        if git_dir.is_file():
+            text = git_dir.read_text(encoding="utf-8", errors="replace").strip()
+            if text.startswith("gitdir:"):
+                target = Path(text.split(":", 1)[1].strip())
+                git_dir = target if target.is_absolute() else (Path(repo_dir) / target)
+        head = (git_dir / "HEAD").read_text(encoding="utf-8", errors="replace").strip()
+        if head.startswith("ref:"):
+            ref = head.split(":", 1)[1].strip()
+            ref_file = git_dir / ref
+            if ref_file.is_file():
+                sha = ref_file.read_text(encoding="utf-8", errors="replace").strip()
+                if sha:
+                    return sha[:7]
+            packed = git_dir / "packed-refs"
+            if packed.is_file():
+                for line in packed.read_text(encoding="utf-8", errors="replace").splitlines():
+                    if not line.strip() or line.startswith("#"):
+                        continue
+                    parts = line.split()
+                    if len(parts) >= 2 and parts[1] == ref:
+                        return parts[0][:7]
+            return ""
+        if re.fullmatch(r"[0-9a-fA-F]{7,40}", head):
+            return head[:7]
+    except OSError:
+        return ""
+    return ""
+
+
+def _h4x_meta_str(text: str, field: str) -> str:
+    match = re.search(r"^[ \t]+" + field + r"\s*=\s*[\"']([^\"'\n]+)[\"']", text, re.M)
+    return match.group(1).strip() if match else ""
+
+
+def _h4x_meta_aliases(text: str) -> list[str]:
+    match = re.search(r"^[ \t]+aliases\s*=\s*\(([^)]*)\)", text, re.M)
+    if not match:
+        return []
+    return re.findall(r"[\"']([^\"']+)[\"']", match.group(1))
+
+
+def h4x_tools_catalog(clone_dir: Path | str) -> list[dict]:
+    """Static scan of tools/*.py for BaseTool metadata (id, name, aliases, order).
+
+    Needs no Python run: it reads the same class attributes H4X-Tools'
+    discover_tools() uses, so the tile and health probe work before the
+    requirements are installed.  Full descriptions come from `--list-tools`.
+    """
+    base = Path(clone_dir) / "tools"
+    found: list[dict] = []
+    try:
+        files = sorted(base.glob("*.py"))
+    except OSError:
+        return found
+    for path in files:
+        stem = path.stem
+        if stem.startswith("_") or stem == "base":
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        tool_id = _h4x_meta_str(text, "id")
+        name = _h4x_meta_str(text, "name")
+        if not tool_id or not name:
+            continue
+        order_match = re.search(r"^[ \t]+order\s*=\s*(\d+)", text, re.M)
+        found.append({
+            "id": tool_id,
+            "name": name,
+            "aliases": _h4x_meta_aliases(text),
+            "order": int(order_match.group(1)) if order_match else 999,
+            "module": stem,
+        })
+    found.sort(key=lambda item: (item["order"], item["name"].lower()))
+    return found
+
+
+def _h4x_tools_clone_candidates(root: Path) -> list[Path]:
+    """Clone dirs at *root*, one level below it (and under common sub-dirs)."""
+    found: list[Path] = []
+    if _is_h4x_tools_clone_dir(root):
+        return [root]
+    try:
+        children = sorted(root.iterdir(), key=lambda item: item.name.lower())
+    except OSError:
+        return found
+    for child in children:
+        name = child.name
+        if name.startswith(".") or name in H4X_TOOLS_SKIP_DIRS:
+            continue
+        try:
+            if not child.is_dir():
+                continue
+        except OSError:
+            continue
+        if _is_h4x_tools_clone_dir(child):
+            found.append(child)
+            continue
+        if "h4x" in name.lower() and (child / ".git").exists():
+            found.append(child)
+            continue
+        if name.lower() in H4X_TOOLS_SUBDIRS:
+            try:
+                nested = sorted(child.iterdir(), key=lambda item: item.name.lower())
+            except OSError:
+                continue
+            for grand in nested:
+                if grand.name.startswith(".") or grand.name in H4X_TOOLS_SKIP_DIRS:
+                    continue
+                if _is_h4x_tools_clone_dir(grand):
+                    found.append(grand)
+    return found
+
+
+def find_h4x_tools_clone(cfg: dict | None = None) -> dict | None:
+    """Locate the vil/H4X-Tools git clone (default roots: /opt/loki, /opt, ~, repo).
+
+    Returns {"path", "source", "entry", "entry_rel", "git"} or None.  When
+    several clones exist the one with a launchable interpreter wins.
+    """
+    ranked: list[tuple[int, str, Path, str, Path | None]] = []
+    seen: set[str] = set()
+    for root, source in h4x_tools_clone_roots(cfg):
+        for path in _h4x_tools_clone_candidates(root):
+            try:
+                key = os.path.normcase(str(path.resolve()))
+            except OSError:
+                key = os.path.normcase(str(path))
+            if key in seen:
+                continue
+            seen.add(key)
+            entry = h4x_tools_clone_entry(path)
+            python = h4x_tools_python(path, cfg)
+            ranked.append((0 if (entry and python) else 1, str(path).lower(), path, source, entry))
+    if not ranked:
+        return None
+    ranked.sort(key=lambda item: (item[0], item[1]))
+    _rank, _name, path, source, entry = ranked[0]
+    return {
+        "path": str(path),
+        "source": source,
+        "entry": str(entry) if entry is not None else "",
+        "entry_rel": H4X_TOOLS_ENTRY if entry is not None else "",
+        "git": (path / ".git").exists(),
+    }
+
+
+def h4x_tools_clone_info(cfg: dict | None = None) -> dict:
+    """JSON-safe record of the H4X-Tools clone: found, path, python, version, tools."""
+    clone = find_h4x_tools_clone(cfg)
+    if not clone:
+        return {"found": False}
+    path = str(clone["path"])
+    python = h4x_tools_python(path, cfg) or ""
+    venv = bool(python) and any(_same_path(python, Path(path) / rel) for rel in H4X_TOOLS_VENV_PYTHONS)
+    catalog = h4x_tools_catalog(path)
+    entry = str(clone.get("entry") or "")
+    return {
+        "found": True,
+        "path": path,
+        "source": clone["source"],
+        "entry": entry,
+        "entry_rel": str(clone.get("entry_rel") or ""),
+        "python": python,
+        "venv": venv,
+        "git": bool(clone.get("git")),
+        "version": _git_short_hash(Path(path)) or "26",
+        "tools": len(catalog),
+        "tool_ids": [item["id"] for item in catalog][:32],
+        "launchable": bool(entry and python),
+        "via": "venv" if venv else ("python" if python else "none"),
+    }
+
+
+def h4x_tools_clone_binary(cfg: dict | None = None) -> str | None:
+    """The clone's h4xtools.py when it can launch here (python found).
+
+    Wired as EngineSpec.discover, so a clone in the checkout wins over PATH
+    binaries (the h4x-tools launcher); otherwise the stand-in reports why.
+    """
+    info = h4x_tools_clone_info(cfg)
+    if not info.get("found"):
+        return None
+    if not info.get("entry") or not info.get("python"):
+        return None
+    return str(info["entry"])
+
+
+def h4x_tools_clone_line(clone: dict | None) -> str:
+    """One-line tools-list description of a discovered H4X-Tools clone."""
+    info = clone if isinstance(clone, dict) else {}
+    path = str(info.get("path") or "")
+    if not path:
+        return ""
+    version = str(info.get("version") or "26")
+    tools_n = int(info.get("tools") or 0)
+    if info.get("entry") and info.get("python"):
+        return f"{path} · {H4X_TOOLS_ENTRY} · build {version} · {tools_n} tools"
+    if info.get("entry"):
+        return f"{path} · {H4X_TOOLS_ENTRY} · no python interpreter"
+    return f"{path} · no {H4X_TOOLS_ENTRY}"
+
+
+def h4x_tools_clone_fix(clone: dict | None) -> str:
+    """One-step hint for a clone that cannot launch h4xtools.py yet."""
+    info = clone if isinstance(clone, dict) else {}
+    if info.get("launchable"):
+        return "none — running"
+    if not info.get("found"):
+        return f"git clone {H4X_TOOLS_REPO}.git /opt/loki/h4x-tools && bash tools/install_capture_engines.sh"
+    path = str(info.get("path") or "/opt/loki/h4x-tools")
+    return (
+        f"sudo apt-get install -y python3-venv python3-pip && cd {path} && "
+        "python3 -m venv .venv && .venv/bin/pip install -r requirements.txt"
+    )
+
+
+def h4x_tools_deps_ok(python: str | None, clone_dir: Path | str | None = None) -> bool:
+    """True when *python* can import colorama (h4xtools.py imports it on start)."""
+    if not python:
+        return False
+    key = (str(python), str(clone_dir or ""))
+    now = time.monotonic()
+    cached = H4X_TOOLS_DEPS_CACHE.get(key)
+    if cached and (now - cached[0]) < H4X_TOOLS_DEPS_TTL:
+        return cached[1]
+    ok = False
+    if clone_dir:
+        base = Path(clone_dir)
+        try:
+            if (base / ".venv" / "requirements.loki-ok").exists():
+                ok = True
+            elif any(base.glob(".venv/lib/python*/site-packages/colorama")):
+                ok = True
+            elif (base / ".venv" / "Lib" / "site-packages" / "colorama").is_dir():
+                ok = True
+        except OSError:
+            ok = False
+    if not ok:
+        env = dict(os.environ)
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        try:
+            proc = subprocess.run(
+                [str(python), "-c", "import colorama"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, timeout=8, env=env,
+            )
+            ok = proc.returncode == 0
+        except Exception:
+            ok = False
+    H4X_TOOLS_DEPS_CACHE[key] = (now, ok)
+    return ok
+
+
+def _h4x_tools_args(cfg: dict) -> list[str]:
+    raw = (cfg or {}).get("args")
+    if isinstance(raw, (list, tuple)):
+        return [str(part) for part in raw if str(part)]
+    if isinstance(raw, str) and raw.strip():
+        import shlex
+
+        return shlex.split(raw)
+    return list(H4X_TOOLS_DEFAULT_ARGS)
+
+
+def build_h4x_tools(cfg: dict, env: dict) -> list[str] | None:
+    """One H4X-Tools run: `h4xtools.py --list-tools --no-internet-check` by default.
+
+    [plugins.capture_engines.engines.h4x_tools] args = [...] replaces the flags
+    (e.g. ["--wifi-finder", "--no-internet-check"] or ["--local-users"]).
+    """
+    binary = str(env.get("binary") or H4X_TOOLS_ENTRY)
+    args = _h4x_tools_args(cfg)
+    if binary.lower().endswith(".py"):
+        clone_dir = Path(binary).resolve().parent
+        python = h4x_tools_python(str(clone_dir), cfg) or sys.executable
+        if not python:
+            return None
+        return [str(python), binary, *args]
+    return [binary, *args]
+
+
+_H4X_TOOLS_LINE = re.compile(r"^\*\s*(\d{1,3})\.\s+(.+?)\s+\(([^)]*)\)\s+-\s+(.*)$")
+_H4X_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def _h4x_strip_ansi(text: Any) -> str:
+    return _H4X_ANSI.sub("", str(text or ""))
+
+
+def parse_h4x_tools_listing(text: str) -> list[dict]:
+    """Parse the `Available Tools:` block printed by `h4xtools.py --list-tools`."""
+    tools: list[dict] = []
+    in_tools = False
+    for raw in str(text or "").splitlines():
+        line = raw.rstrip("\r")
+        stripped = line.strip()
+        if not stripped:
+            if in_tools and tools:
+                break
+            continue
+        if stripped.lower().startswith("available tools"):
+            in_tools = True
+            continue
+        if not in_tools:
+            continue
+        if set(stripped) <= {"-"}:
+            continue
+        if stripped.endswith(":") and not stripped.startswith("*"):
+            break
+        match = _H4X_TOOLS_LINE.match(stripped)
+        if match:
+            tools.append({
+                "index": int(match.group(1)),
+                "name": match.group(2).strip(),
+                "aliases": [part.strip() for part in match.group(3).split(",") if part.strip()],
+                "description": match.group(4).strip(),
+            })
+            continue
+        if tools and (line.startswith(" ") or line.startswith("\t")):
+            tools[-1]["description"] += " " + stripped
+    return tools
+
+
+def _h4x_first_error(text: str, limit: int = 100) -> str:
+    lines = [line.strip() for line in str(text or "").splitlines() if line.strip()]
+    for tokens in (("error", "no module", "not found", "exception"), ("traceback",)):
+        for line in lines:
+            low = line.lower()
+            if any(tok in low for tok in tokens):
+                return _shorten(line, limit)
+    return _shorten(lines[-1], limit) if lines else ""
+
+
+def _after_h4x_tools(cfg: dict, env: dict) -> dict:
+    """Store the run output + parsed catalog under <run_dir>/h4x and report it."""
+    paths = env["paths"]
+    out_dir = h4x_tools_out_dir(cfg, paths)
+    try:
+        text = Path(str(env.get("log_path") or "")).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        text = ""
+    # The supervisor appends to logs/h4x_tools.log; only the last run counts.
+    idx = text.rfind("H4X-Tools build:")
+    chunk = _h4x_strip_ansi(text[idx:] if idx >= 0 else text[-65536:])
+    build_match = re.search(r"H4X-Tools build:\s*([^\s-]+)", chunk)
+    build = build_match.group(1) if build_match else ""
+    tools = parse_h4x_tools_listing(chunk)
+    rc = env.get("rc")
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / H4X_TOOLS_LAST_FILE).write_text(chunk[-32768:], encoding="utf-8")
+        (out_dir / H4X_TOOLS_CATALOG_FILE).write_text(
+            json.dumps({
+                "updated": time.time(),
+                "rc": rc,
+                "ok": rc in (0, None),
+                "build": build,
+                "count": len(tools),
+                "tools": tools,
+            }, indent=2),
+            encoding="utf-8",
+        )
+    except OSError:
+        logger.debug("Could not write H4X-Tools output to %s", out_dir, exc_info=True)
+    if rc not in (0, None):
+        err = _h4x_first_error(chunk)
+        suffix = f": {err}" if err else ""
+        return {"detail": f"H4X-Tools exited {rc}{suffix} — see logs/h4x_tools.log"}
+    if tools:
+        return {"detail": f"H4X-Tools {build or 'run'}: {len(tools)} tools -> h4x/{H4X_TOOLS_CATALOG_FILE}"}
+    if build:
+        return {"detail": f"H4X-Tools {build}: ran ok (no tool list in output)"}
+    return {"detail": "H4X-Tools ran ok"}
+
+
+def _standin_h4x_tools(cfg: dict, env: dict) -> dict:
+    paths = env["paths"]
+    info = h4x_tools_clone_info(cfg)
+    tools_n = int(info.get("tools") or 0) if info.get("found") else 0
+    if not info.get("found"):
+        detail = (
+            "Python stand-in (not h4xtools): no H4X-Tools clone found — "
+            f"git clone {H4X_TOOLS_REPO} /opt/loki/h4x-tools"
+        )
+    elif not info.get("entry"):
+        detail = f"Python stand-in (not h4xtools): clone {info['path']} has no {H4X_TOOLS_ENTRY}"
+    elif not info.get("python"):
+        detail = (
+            f"Python stand-in (not h4xtools): clone {info['path']} has {tools_n} tools but no "
+            "python interpreter — install python3"
+        )
+    else:
+        detail = (
+            f"Python stand-in (not h4xtools): clone {info['path']} ({tools_n} tools, "
+            f"build {info.get('version') or '26'}) is not launching"
+        )
+    try:
+        run_dir = Path(paths["run_dir"])
+        run_dir.mkdir(parents=True, exist_ok=True)
+        (run_dir / H4X_TOOLS_STANDIN_FILE).write_text(
+            json.dumps({
+                "updated": time.time(),
+                "found": bool(info.get("found")),
+                "path": str(info.get("path") or ""),
+                "version": str(info.get("version") or ""),
+                "tools": tools_n,
+                "python": str(info.get("python") or ""),
+                "detail": detail,
+            }),
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+    return {"detail": detail}
+
+
 def mimikatz_loot_dir(cfg: dict, paths: dict) -> Path:
     """Directory where Windows credential loot is dropped (<run_dir>/loot)."""
     raw = str((cfg or {}).get("loot_dir") or "").strip()
@@ -1072,25 +1679,28 @@ def _standin_mimikatz(cfg: dict, env: dict) -> dict:
         )
     except OSError:
         pass
+    clone = mimikatz_clone_info(cfg)
+    # The clone note leads so it survives the 140-char tools-row reason clip:
+    # the engine row must say why the clone is not the one running.
+    prefix = "Python stand-in (not mimikatz)"
+    if clone.get("found"):
+        if clone.get("exe_rel"):
+            if clone.get("wine"):
+                prefix += f": clone {clone['path']} has {clone['exe_rel']} (wine {clone['wine']})"
+            else:
+                prefix += f": clone {clone['path']} has {clone['exe_rel']} but wine is missing"
+        else:
+            prefix += f": clone {clone['path']} is source only (add x64/mimikatz.exe from a release)"
     if items:
         detail = (
-            f"Python stand-in (not mimikatz): {len(items)} loot item(s) waiting in {loot} "
+            f"{prefix}; {len(items)} loot item(s) waiting in {loot} "
             f"(install mimikatz or pypykatz) — {saved} credential(s) already in {potfile.name}"
         )
     else:
         detail = (
-            f"Python stand-in (not mimikatz): no new loot — drop an LSASS .dmp or "
-            f"SAM+SYSTEM hives in {loot}; {saved} credential(s) in {potfile.name}"
+            f"{prefix}; no new loot — drop an LSASS .dmp or SAM+SYSTEM hives in {loot}; "
+            f"{saved} credential(s) in {potfile.name}"
         )
-    clone = mimikatz_clone_info(cfg)
-    if clone.get("found"):
-        if clone.get("exe_rel"):
-            if clone.get("wine"):
-                detail += f" — clone {clone['path']} has {clone['exe_rel']} (wine {clone['wine']})"
-            else:
-                detail += f" — clone {clone['path']} has {clone['exe_rel']} but wine is missing"
-        else:
-            detail += f" — clone {clone['path']} is source only (add x64/mimikatz.exe from a release)"
     return {"detail": detail}
 
 
@@ -1700,6 +2310,8 @@ class EngineSpec:
     after: Callable[[dict, dict], dict] | None = None  # periodic post-run step
     waiting_hint: str = ""  # last_result shown when build() has no input yet
     discover: Callable[[dict], str | None] | None = None  # extra binary lookup before PATH
+    boot_due: bool = False  # due at once on start + first tick; drains queued input at boot
+    boot_drain: bool = True  # keep re-arming while draining queued boot input (mimikatz); False = one boot slot
 
 
 ENGINES: tuple[EngineSpec, ...] = (
@@ -1762,7 +2374,7 @@ ENGINES: tuple[EngineSpec, ...] = (
             "https://github.com/gentilkiwi/mimikatz/releases (Linux: pip install pypykatz)"
         ),
         build=build_mimikatz, after=_after_mimikatz, discover=mimikatz_clone_binary,
-        standin=_standin_mimikatz, standin_interval=30.0,
+        boot_due=True, standin=_standin_mimikatz, standin_interval=30.0,
         waiting_hint="waiting for loot: drop an LSASS .dmp or SAM+SYSTEM hives in captures/loot",
         fix_cmd=(
             "sudo apt-get install -y mimikatz || python3 -m pip install --user "
@@ -1814,6 +2426,21 @@ ENGINES: tuple[EngineSpec, ...] = (
     EngineSpec(
         "wigle", "Export/upload WiGLE wardriving CSV",
         (), "helper", interval=600.0, handler=_helper_wigle, kind="helper",
+    ),
+    EngineSpec(
+        "h4x_tools", "H4X-Tools OSINT kit (IP/WHOIS/port/username/email/leak, Wi-Fi, local users, git scrape)",
+        ("h4x-tools", "h4xtools.py"), "periodic", interval=H4X_TOOLS_INTERVAL,
+        install=(
+            f"git clone {H4X_TOOLS_REPO}.git /opt/loki/h4x-tools && cd /opt/loki/h4x-tools && "
+            "python3 -m venv .venv && .venv/bin/pip install -r requirements.txt"
+        ),
+        build=build_h4x_tools, after=_after_h4x_tools, discover=h4x_tools_clone_binary,
+        standin=_standin_h4x_tools, standin_interval=30.0, boot_due=True, boot_drain=False,
+        fix_cmd=(
+            f"sudo git clone --depth 1 {H4X_TOOLS_REPO}.git /opt/loki/h4x-tools && "
+            "sudo python3 -m venv /opt/loki/h4x-tools/.venv && "
+            "sudo /opt/loki/h4x-tools/.venv/bin/pip install -r /opt/loki/h4x-tools/requirements.txt"
+        ),
     ),
 )
 
@@ -1889,6 +2516,12 @@ class CaptureEngineSupervisor:
         self._msf_signature: tuple | None = None
         # mimikatz /opt/loki clone discovery (1 s cache for the published state).
         self._clone_cache: dict = {"at": 0.0, "key": None, "value": None}
+        # Boot slot for boot_due engines (mimikatz): due at once on start and on
+        # the first tick, then re-armed at once while the boot drain lasts.
+        self._boot_first_tick = True
+        self._boot_drain: set[str] = set()
+        # h4x_tools clone discovery (same 1 s cache).
+        self._h4x_cache: dict = {"at": 0.0, "key": None, "value": None}
 
     @staticmethod
     def _blank(spec: EngineSpec) -> dict:
@@ -1947,6 +2580,29 @@ class CaptureEngineSupervisor:
         self._clone_cache = {"at": now, "key": key, "value": value}
         return dict(value)
 
+    def _h4x_tools_clone(self) -> dict:
+        """Clone discovery for the h4x_tools row (1 s cache for published state)."""
+        cfg = self._engine_cfg("h4x_tools")
+        try:
+            key = tuple(str(path) for path, _source in h4x_tools_clone_roots(cfg))
+        except Exception:
+            key = ()
+        now = time.monotonic()
+        cache = self._h4x_cache
+        if (
+            cache.get("key") == key
+            and cache.get("value") is not None
+            and (now - float(cache.get("at") or 0.0)) < 1.0
+        ):
+            return dict(cache["value"])
+        try:
+            value = h4x_tools_clone_info(cfg)
+        except Exception:
+            logger.debug("h4x_tools clone discovery failed", exc_info=True)
+            value = {"found": False}
+        self._h4x_cache = {"at": now, "key": key, "value": value}
+        return dict(value)
+
     def _env(self, spec: EngineSpec, cfg: dict, binary: str) -> dict:
         return {
             "binary": binary,
@@ -1971,6 +2627,9 @@ class CaptureEngineSupervisor:
                 logger.debug("Binary discovery for %s failed", spec.name, exc_info=True)
                 found = None
             if found:
+                # Freshly discovered clone binary: drop the clone info cache
+                # so the published state names the clone source right away.
+                self._clone_cache = {"at": 0.0, "key": None, "value": None}
                 return str(found)
         for candidate in spec.binaries:
             found = self._which(candidate)
@@ -2022,6 +2681,9 @@ class CaptureEngineSupervisor:
         except OSError:
             logger.debug("Could not create handshakes dir %s", self.paths["handshakes"], exc_info=True)
         with self._lock:
+            self._boot_first_tick = True
+            self._boot_drain = set()
+            self._clone_cache = {"at": 0.0, "key": None, "value": None}
             for spec in self.specs:
                 st = self._status[spec.name]
                 st["retry_count"] = 0
@@ -2073,7 +2735,32 @@ class CaptureEngineSupervisor:
                     continue
                 if not self._launch(spec, cfg, binary, now) and st["status"] == "waiting":
                     st["next_run"] = now + self._retry_delay(spec, cfg)
+            self._arm_boot_due(now)
         self._maybe_self_heal(missing_binaries)
+
+    def _arm_boot_due(self, now: float) -> None:
+        """Give boot_due engines (mimikatz) a slot at once: next_run = now.
+
+        start() and the first tick both treat them as due -- the periodic
+        interval never delays the boot run -- and a finished run re-arms at
+        once while the boot drain lasts, so queued loot is parsed on the way
+        up.  A due attempt that finds no input ends the drain.
+        """
+        for spec in self.specs:
+            if not spec.boot_due:
+                continue
+            st = self._status.get(spec.name)
+            if st is None or st.get("status") in ("disabled", "stopped", "hardware"):
+                continue
+            cfg = self._engine_cfg(spec.name)
+            if not self._auto_start(spec, cfg):
+                continue
+            if spec.boot_drain:
+                self._boot_drain.add(spec.name)
+            if st.get("status") in ("waiting", "idle", "restarting", "degraded"):
+                due = st.get("next_run")
+                if due is None or float(due) > now:
+                    st["next_run"] = now
 
     def _retry_delay(self, spec: EngineSpec, cfg: dict) -> float:
         try:
@@ -2104,11 +2791,24 @@ class CaptureEngineSupervisor:
     def tick(self, now: float | None = None) -> None:
         now = self._clock() if now is None else now
         with self._lock:
+            first_tick = self._boot_first_tick
+            self._boot_first_tick = False
             for spec in self.specs:
                 st = self._status[spec.name]
                 if st["status"] in ("disabled", "stopped"):
                     continue
                 cfg = self._engine_cfg(spec.name)
+                if (
+                    first_tick
+                    and spec.boot_due
+                    and spec.name in self._boot_drain
+                    and st["status"] in ("waiting", "idle", "restarting", "degraded")
+                ):
+                    # The first tick after start() is the boot slot: due at
+                    # once even if something pushed next_run past now.
+                    due = st.get("next_run")
+                    if due is None or float(due) > now:
+                        st["next_run"] = now
                 if spec.mode == "helper":
                     due = st.get("next_run")
                     if due is not None and now >= due:
@@ -2149,16 +2849,20 @@ class CaptureEngineSupervisor:
                             self._stop_standin(spec.name)
                             st["binary"] = binary
                             if not self._launch(spec, cfg, binary, now):
+                                self._boot_drain.discard(spec.name)
                                 self._activate_standin(spec, cfg, st, now)
                         elif spec.standin is not None:
+                            self._boot_drain.discard(spec.name)
                             self._activate_standin(spec, cfg, st, now)
                         else:
+                            self._boot_drain.discard(spec.name)
                             st["next_run"] = now + spec.standin_interval
                     continue
                 due = st.get("next_run")
                 if due is not None and now >= due and st["status"] in ("restarting", "idle", "waiting"):
                     binary = st.get("binary") or self._resolve_binary(spec, cfg)
                     if not binary:
+                        self._boot_drain.discard(spec.name)
                         if spec.standin is not None:
                             self._activate_standin(spec, cfg, st, now)
                         else:
@@ -2166,6 +2870,8 @@ class CaptureEngineSupervisor:
                             st["next_run"] = now + spec.standin_interval
                         continue
                     launched = self._launch(spec, cfg, binary, now)
+                    if not launched:
+                        self._boot_drain.discard(spec.name)
                     if not launched and st["status"] == "waiting":
                         st["next_run"] = now + self._retry_delay(spec, cfg)
 
@@ -2197,6 +2903,8 @@ class CaptureEngineSupervisor:
                 st["status"] = "stopped"
                 st["pid"] = None
                 st["next_run"] = None
+            self._boot_drain.clear()
+            self._boot_first_tick = False
 
     # launching
 
@@ -2238,6 +2946,10 @@ class CaptureEngineSupervisor:
                 # omnibus msfconsole launched as ruby.exe directly: replicate
                 # the .bat wrapper's cleared GEM_*/RUBY_* and embedded bin PATH.
                 popen_kwargs["env"] = env
+            if spec.name == "bettercap":
+                # Let -caplet NAME / caplets.show find the bundled caplets/
+                # folder regardless of the process working directory.
+                popen_kwargs["env"] = bettercap_env(cfg, popen_kwargs.get("env"))
             proc = self._proc_factory(command, **popen_kwargs)
         except Exception as exc:
             if log_handle is not None:
@@ -2326,6 +3038,17 @@ class CaptureEngineSupervisor:
                 st["last_result"] = detail
         interval = float(cfg.get("interval", spec.interval or 60))
         st["next_run"] = now + interval if interval > 0 else None
+        if (
+            spec.boot_due
+            and spec.name in self._boot_drain
+            and rc in (0, None)
+            and st["next_run"] is not None
+        ):
+            # Boot drain: a clean run stays due at once until an attempt finds
+            # no input, so every queued loot item is parsed on the way up.  A
+            # failed run keeps its loot and waits out the normal retry cadence
+            # instead of relaunching in a loop.
+            st["next_run"] = now
 
     def _activate_standin(self, spec: EngineSpec, cfg: dict, st: dict, now: float) -> None:
         env = self._env(spec, cfg, st.get("binary") or "")
@@ -2659,6 +3382,22 @@ class CaptureEngineSupervisor:
                     mim_view["binary_source"] = "standin"
                 if clone_info.get("found"):
                     mim_view["clone"] = clone_info
+            h4x_cfg = self._engine_cfg("h4x_tools")
+            h4x_info = self._h4x_tools_clone() if "h4x_tools" in engines else {"found": False}
+            h4x_view = engines.get("h4x_tools")
+            if isinstance(h4x_view, dict):
+                binary = str(h4x_view.get("binary") or "")
+                explicit = str(h4x_cfg.get("bin") or "").strip()
+                if binary and h4x_info.get("found") and _same_path(binary, h4x_info.get("entry")):
+                    h4x_view["binary_source"] = "clone"
+                elif binary and explicit and _same_path(binary, explicit):
+                    h4x_view["binary_source"] = "config"
+                elif binary:
+                    h4x_view["binary_source"] = "path"
+                else:
+                    h4x_view["binary_source"] = "standin"
+                if h4x_info.get("found"):
+                    h4x_view["clone"] = h4x_info
             return {
                 "summary": summary,
                 "engines": engines,
@@ -2668,6 +3407,7 @@ class CaptureEngineSupervisor:
                 "metasploit_queue": queue,
                 "metasploit_queue_file": str(self.paths["handshakes"] / METASPLOIT_QUEUE_FILE),
                 "mimikatz_clone": clone_info,
+                "h4x_tools_clone": h4x_info,
                 "self_heal": dict(self._heal_report),
                 "self_heal_pending": heal_pending,
             }
@@ -2896,13 +3636,43 @@ def plugin_tool_rows(shared_state: dict | None) -> list[dict]:
                     "theme plugin has no active theme yet",
                     "check [plugins.themes] enabled = true",
                 ))
+        elif name == "h4x_tools":
+            h4x = shared.get("h4x_tools")
+            if isinstance(h4x, dict) and h4x:
+                version = str(h4x.get("version") or "")
+                tools_n = h4x.get("tools", 0)
+                detail = str(h4x.get("last_result") or "").strip() or "ready"
+                reason = f"H4X-Tools {version} — {tools_n} tools · {detail}"
+                if h4x.get("enabled") is False:
+                    rows.append(_plugin_row(name, "disabled", "OFF", "disabled in config",
+                                            "set enabled = true under [plugins.h4x_tools]"))
+                elif h4x.get("available") and h4x.get("deps") is False:
+                    rows.append(_plugin_row(name, "degraded", "DEGR", reason + " · deps missing",
+                                            "install requirements: bash tools/install_capture_engines.sh",
+                                            "bash tools/install_capture_engines.sh"))
+                elif h4x.get("available"):
+                    rows.append(_plugin_row(name, "running", "RUN", reason, "none — running"))
+                elif h4x.get("found"):
+                    rows.append(_plugin_row(name, "degraded", "DEGR",
+                                            f"H4X-Tools clone at {h4x.get('path')} is not launchable",
+                                            "install python3 + venv: bash tools/install_capture_engines.sh",
+                                            "bash tools/install_capture_engines.sh"))
+                else:
+                    rows.append(_plugin_row(name, "degraded", "DEGR",
+                                            "H4X-Tools stand-in — no clone found",
+                                            f"git clone {H4X_TOOLS_REPO} /opt/loki/h4x-tools",
+                                            f"git clone {H4X_TOOLS_REPO} /opt/loki/h4x-tools"))
+            else:
+                rows.append(_plugin_row(name, "degraded", "DEGR",
+                                        "h4x_tools plugin loaded but has not published state yet",
+                                        "check [plugins.h4x_tools] enabled = true and restart Loki"))
         else:
             rows.append(_plugin_row(name, "ok", "RUN", f"{name} plugin loaded", "none — running"))
     return rows
 
 
 def build_tools_snapshot(shared_state: dict | None = None, capture_state: dict | None = None) -> dict:
-    """Unified tools view: 15 engines + every plugin, each with state/reason/fix."""
+    """Unified tools view: 16 engines + every plugin, each with state/reason/fix."""
     shared = shared_state if isinstance(shared_state, dict) else {}
     capture = capture_state if isinstance(capture_state, dict) else shared.get("capture_engines")
     if not isinstance(capture, dict):
@@ -2953,6 +3723,30 @@ def build_tools_snapshot(shared_state: dict | None = None, capture_state: dict |
             "detail": _shorten(clone_line),
             "install": "",
             "clone": dict(clone),
+        })
+    h4x_clone = capture.get("h4x_tools_clone")
+    if not (isinstance(h4x_clone, dict) and h4x_clone.get("found")) and isinstance(engines, dict):
+        h4x_engine = engines.get("h4x_tools")
+        if isinstance(h4x_engine, dict) and isinstance(h4x_engine.get("clone"), dict):
+            h4x_clone = h4x_engine.get("clone")
+    if isinstance(h4x_clone, dict) and h4x_clone.get("found"):
+        launchable = bool(h4x_clone.get("launchable"))
+        h4x_line = h4x_tools_clone_line(h4x_clone)
+        items.append({
+            "id": "h4x_tools:clone",
+            "name": "h4x-tools clone",
+            "kind": "engine",
+            "category": "native",
+            "mode": "periodic",
+            "status": "ok" if launchable else "degraded",
+            "state": "RUN" if launchable else "FB",
+            "state_short": "RUN" if launchable else "FB",
+            "reason": _shorten(h4x_line),
+            "fix": _shorten(h4x_tools_clone_fix(h4x_clone)),
+            "fix_command": "" if launchable else _shorten(h4x_tools_clone_fix(h4x_clone)),
+            "detail": _shorten(h4x_line),
+            "install": "",
+            "clone": dict(h4x_clone),
         })
     plugin_rows = plugin_tool_rows(shared)
     items.extend(plugin_rows)
@@ -3133,13 +3927,28 @@ __all__ = [
     "CaptureEngineSupervisor",
     "CaptureEnginesPlugin",
     "EngineSpec",
+    "bettercap_caplets_dir",
+    "bettercap_env",
     "bettercap_pcap_path",
     "build_mimikatz",
     "build_tools_snapshot",
     "build_wifite2",
     "collect_metasploit_events",
     "metasploit_script",
+    "build_h4x_tools",
+    "find_h4x_tools_clone",
     "find_mimikatz_clone",
+    "h4x_tools_catalog",
+    "h4x_tools_clone_binary",
+    "h4x_tools_clone_entry",
+    "h4x_tools_clone_fix",
+    "h4x_tools_clone_info",
+    "h4x_tools_clone_line",
+    "h4x_tools_clone_roots",
+    "h4x_tools_deps_ok",
+    "h4x_tools_out_dir",
+    "h4x_tools_python",
+    "parse_h4x_tools_listing",
     "mimikatz_clone_binary",
     "mimikatz_clone_exe",
     "mimikatz_clone_fix",

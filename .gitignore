@@ -103,6 +103,11 @@ deploy/krawl/backups/
 handshakes/
 captures/
 potfiles/
+vault/
+creds.jsonl
+LOOT.md
+index.json
+*.jsonl
 backups/
 logs/
 state/
@@ -142,3 +147,12 @@ desktop.ini
 ._*
 *.swp
 *~
+
+# Engine source clones provisioned into the checkout (mimikatz / H4X-Tools)
+mimikatz/
+h4x-tools/
+
+# bettercap caplets are tracked (the *.cap capture ignore above must not hide them)
+!caplets/
+!caplets/**
+.local/

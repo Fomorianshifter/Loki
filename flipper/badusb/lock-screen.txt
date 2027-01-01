@@ -1,0 +1,7 @@
+REM TITLE: Locks a Windows workstation (Win+L)
+REM OS: Windows 10/11
+REM RISK: low - no lasting change
+REM REQUIRES: Run dialog
+REM USAGE: arm + run on the target
+DELAY 250
+GUI l

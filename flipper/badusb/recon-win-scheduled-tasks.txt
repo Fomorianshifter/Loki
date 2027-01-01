@@ -1,0 +1,14 @@
+REM TITLE: Writes all scheduled tasks (verbose) to Desktop\loki-recon\scheduled-tasks.txt and opens it
+REM OS: Windows 10/11
+REM RISK: low - read only
+REM REQUIRES: Run dialog + cmd
+REM USAGE: arm + run on the target
+DELAY 700
+GUI r
+DELAY 800
+STRING cmd
+ENTER
+DELAY 1200
+STRINGLN if not exist "%USERPROFILE%\Desktop\loki-recon" mkdir "%USERPROFILE%\Desktop\loki-recon"
+STRINGLN schtasks /query /fo LIST /v > "%USERPROFILE%\Desktop\loki-recon\scheduled-tasks.txt"
+STRINGLN notepad "%USERPROFILE%\Desktop\loki-recon\scheduled-tasks.txt"

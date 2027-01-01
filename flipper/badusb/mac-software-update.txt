@@ -1,0 +1,12 @@
+REM TITLE: Installs all available macOS software updates
+REM OS: macOS
+REM RISK: medium - installs software
+REM REQUIRES: macOS Terminal, sudo password
+REM USAGE: arm + run on the target; type your password when prompted
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN sudo softwareupdate -ia

@@ -1,0 +1,14 @@
+REM TITLE: Opens the Rickroll (autoplay) and toggles fullscreen in the browser
+REM OS: macOS
+REM RISK: low - harmless fun
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN open "https://youtu.be/dQw4w9WgXcQ?autoplay=1"
+DELAY 5000
+CTRL GUI f

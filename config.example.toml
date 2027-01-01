@@ -263,6 +263,11 @@ band = "abg"
 write_interval = 30
 output_format = "pcap"
 
+# ESP32 Marauder over USB serial: the host CLI 'marauder' (tools/marauder_cli.py,
+# wrapper written by install_capture_engines.sh) sends 'command' to the board;
+# firmware repo clone: ~/.local/src/loki-engines/ESP32Marauder (Release Bins).
+# Linux: /dev/ttyUSB0. Windows: a COM port such as COM3; when no ESP32
+# USB-serial VID (1a86/10c4/303a/0403/067b) is found the first COM port is used.
 [plugins.capture_engines.engines.marauder]
 port = "/dev/ttyUSB0"
 command = "scanall"
@@ -287,9 +292,49 @@ command = "scanall"
 # loot_dir = "/home/loki/loot"
 # interval = 120
 
+# bettercap caplets: the bundled caplets/ folder (official bettercap/caplets
+# tree + community repos + loki-*.cap presets) is placed on CAPSPATH when the
+# bettercap engine starts, so any name resolves with -caplet / caplets.show.
+# caplet = "hstshijack/hstshijack"   # optional extra caplet loaded after eval
+# caplets_dir = "caplets"            # default: <repo>/caplets
+# eval = 'set wifi.handshakes.file "HANDSHAKES/bettercap.pcap"; wifi.recon on; net.probe on; events.stream off; ticker on'
+
 [plugins.capture_engines.engines.wifite2]
 # runs: wifite --interface <iface> --kill --no-crack; extra flags go in args.
 # args = "--wpa --wps --dict /home/loki/wordlists/my_custom_wordlist.txt"
+
+# Flipper Zero bridge (plugins/flipper.py): talks to a Flipper Zero over USB
+# serial (or the mock transport) and publishes shared_state["flipper"]
+# (connected, battery, counters) and shared_state["flipper_events"]. Each new
+# event id pays the AI brain reward_flipper_event once (seen_flipper is
+# persisted); the curious-brain bonus adds reward_curiosity x curiosity
+# decay for a kind of Flipper/AP event not seen before. transport "auto"
+# picks USB CDC / serial when a Flipper answers and falls back to mock when
+# mock = true; port "auto" scans for the device. Every key is optional;
+# these values are the defaults.
+[plugins.flipper]
+enabled = true
+port = "auto"
+ignore_ports = []        # serial ports auto-detect must never open, e.g. ["COM3"]
+baud = 115200
+transport = "auto"
+poll_interval = 0.25
+reconnect_seconds = 5.0
+event_limit = 64
+mock = false
+# [plugins.capture_engines.engines.h4x_tools]
+# H4X-Tools (https://github.com/vil/H4X-Tools): periodic (600 s) run of
+# h4xtools.py --list-tools --no-internet-check refreshes the tool catalog
+# into <run_dir>/h4x/h4x_tools_catalog.json (+ raw output in
+# h4x_tools_last.txt).  A git clone in the Loki checkout (/opt/loki/h4x-tools
+# on the Pi) is found automatically; args replaces the flags, e.g.
+# ["--wifi-finder", "--no-internet-check"].
+# enabled = true
+# interval = 600
+# args = ["--list-tools", "--no-internet-check"]
+# out_dir = "/home/loki/.local/share/loki/captures/h4x"
+# clone_dir = "/opt/loki/h4x-tools"
+# clone_discovery = true
 
 # On-device A2C AI brain (plugins/ai_brain.py): observes Bettercap telemetry
 # (or capture_engines as a fallback), picks an action and learns from the
@@ -333,10 +378,38 @@ repeat_no_result = 5           # repeated same-action ticks before penalty_repea
 reward_pet_fed = 0.5           # per new shared_state["pet"]["fed"] increment
 reward_pet_plays = 0.1         # per new shared_state["pet"]["plays"] increment
 reward_companion = 0.3         # per new shared_state["companion"]["useful"] increment
+reward_flipper_event = 2.0      # per new unique Flipper event id (paid once, deduped across restarts)
+reward_flipper_new_type = 0.5   # per Flipper event type seen for the first time
+reward_curiosity = 0.02         # novelty bonus per new Flipper/AP event kind, x the decay level
+curiosity_decay = 0.9           # curiosity level is multiplied by this every reward tick
+penalty_idle_with_targets = 0.05  # extra idle penalty while an AP / client / Flipper event is pending
+reward_mimikatz_cred = 1.5      # per new mimikatz/pypykatz credential (deduped, once ever)
+reward_krawl_hit = 0.2          # per new Krawl honeypot hit (shared_state["krawl_honeypot"] / ["krawl"])
+reward_krawl_cred = 0.5         # per new Krawl captured credential
+reward_tools_ready = 0.75       # once when engines newly reach tools_ready_threshold running
 seen_cracks_limit = 1024       # remembered crack keys (dedupe survives restarts)
+flipper_seen_limit = 512        # remembered Flipper event ids (dedupe survives restarts)
+mimikatz_seen_limit = 512       # remembered mimikatz credential keys (dedupe survives restarts)
+tools_ready_threshold = 3       # "tools up to speed" = this many engines running
+mask_idle_when_targets = true   # never pick idle while an AP / client / Flipper event is pending
+mask_cooldown_when_degraded = true  # never pick cooldown while engines are degraded / erroring
 show_overlay = true
 panel = true
 render_priority = 4
+# Faster learning (A2C update only; the published reward/breakdown stay the
+# same). adaptive_lr anneals actor_lr/critic_lr by an LR scale that starts at
+# 1.0 and multiplies by lr_decay every update (again on an advantage spike),
+# floored at lr_min_scale; reward_norm trains on reward / max(floor, EMA
+# |reward|); the entropy bonus is entropy_beta x a scale that fades by
+# entropy_decay per update, floored at entropy_min.
+adaptive_lr = true
+lr_decay = 0.999
+lr_min_scale = 0.25
+reward_norm = true
+reward_norm_alpha = 0.01
+reward_norm_floor = 0.05
+entropy_decay = 0.9999
+entropy_min = 0.002
 
 # Automated Metasploit dispatch (optional plugins/metasploit_auto.py module).
 # ai_brain imports that module if present, calls drain(shared_state) on each
@@ -366,6 +439,18 @@ gamma = 0.97
 actors = 3
 epsilon = 0.2
 reward_scale = 1.0
+# Experience replay + best-brain checkpoints (plugins/companion_brain.py):
+# save (state, action, reward, next_state) rows to replay_path, train on
+# prioritized batches, keep the best checkpoint and restore it when the
+# rolling reward drops by more than restore_drop_pct over rollout_window.
+replay_enabled = true
+replay_path = "~/.local/share/loki/experience_replay.jsonl"
+replay_capacity = 5000
+replay_batch = 16
+replay_prioritized = true
+checkpoint_best = true
+rollout_window = 50
+restore_drop_pct = 0.35
 
 # FEED / PLAY actions (plugins/pet_actions.py). The scene-page buttons, the
 # dashboard Feed/Play buttons (POST /api/interact) and POST /api/pet/feed|play
@@ -441,6 +526,54 @@ interkey_delay_ms = 18
 default_delay_ms = 0
 max_script_bytes = 16384
 max_queue = 16
+
+
+# Loot vault (plugins/loot_vault.py): files everything Loki collects into one
+# plain directory tree under `root` - captures, potfiles, cracked Wi-Fi and
+# mimikatz creds, usernames, networks, GPS, krawl/flipper/h4x events - plus
+# index.json and LOOT.md. `sources` picks the shared_state blocks to read
+# (aliases: capture, h4x, krawl_honeypot, display_password); `index` and
+# `report` write the two summary files atomically; max_index bounds the
+# dedupe ids kept in memory; keep_days is unset = keep everything (set e.g.
+# 30 to prune, checked hourly); scan_interval = seconds between run-dir scans;
+# link = symlink captures/potfiles instead of copying; max_report_rows = rows
+# per LOOT.md section (older rows stay in the jsonl files, or use the CLI:
+# python3 tools/loot_vault.py tree|index|report|export|prune). docs/VAULT.md.
+[plugins.loot_vault]
+enabled = true
+root = "~/.local/share/loki/vault"
+sources = ["capture_engines", "display-password", "bettercap", "flipper", "krawl", "h4x_tools", "gps", "place"]
+index = true
+report = true
+max_index = 50000
+# keep_days = 30
+scan_interval = 1.0
+link = false
+max_report_rows = 40
+
+
+# H4X-Tools plugin (plugins/h4x_tools.py): publishes shared_state["h4x_tools"]
+# for the H4X-TOOLS tools tile, the tools roster row and the callable
+# shared_state["h4x_tools_action"](name, payload) that runs one real tool:
+# tools, ip, whois, port, wifi, wifi_vault, local_users, fake_info.
+# On by default; see docs/H4X_TOOLS.md.
+# [plugins.h4x_tools]
+# enabled = true
+# clone_dir = ""            # explicit clone dir (default: auto-discovery)
+# clone_dirs = []           # extra roots to scan
+# clone_discovery = true    # false turns the clone search off
+# python = ""               # interpreter override (default: clone .venv)
+# out_dir = ""              # default <run_dir>/h4x
+# refresh_interval = 5.0
+# action_timeout = 25.0
+# keep_outputs = 12
+# auto_run = true                    # run baseline + attacker-IP actions in the background
+# auto_actions = ["tools", "local_users", "wifi", "wifi_vault", "fake_info", "ip"]
+# auto_target_actions = ["ip"]       # per new public IP Krawl maps
+# auto_target = ""                   # target for the baseline ip action (default: system ip)
+# auto_target_cooldown = 20.0
+# persist = true
+# state_path = ""                    # default <state_dir>/h4x_tools_state.json
 
 
 # Build-time hardware config for Raspberry Pi Zero 2 W and Raspberry Pi 4 Model B.

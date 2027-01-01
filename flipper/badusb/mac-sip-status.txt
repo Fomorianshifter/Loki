@@ -1,0 +1,12 @@
+REM TITLE: Shows whether System Integrity Protection is enabled
+REM OS: macOS
+REM RISK: low - no lasting change
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN csrutil status

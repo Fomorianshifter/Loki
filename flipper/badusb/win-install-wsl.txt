@@ -1,0 +1,15 @@
+REM TITLE: Installs WSL with the default Linux distro as admin
+REM OS: Windows 10/11
+REM RISK: medium - installs software
+REM REQUIRES: admin: click Yes on UAC, PowerShell
+REM USAGE: arm + run on the target; click Yes on UAC
+DELAY 700
+GUI r
+DELAY 800
+STRING powershell -NoP
+CTRL SHIFT ENTER
+DELAY 1600
+LEFT
+ENTER
+DELAY 2600
+STRINGLN wsl --install

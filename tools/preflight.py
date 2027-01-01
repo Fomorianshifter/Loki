@@ -227,6 +227,13 @@ ENGINE_TABLE = (
         "install": "built-in helper (stdlib only; api_name + api_token enable uploads)",
         "fallback": "built-in helper: exports wigle.csv; upload needs api_name + api_token",
     },
+    {
+        "name": "h4x_tools",
+        "mode": "periodic",
+        "binaries": ("h4x-tools", "h4xtools.py"),
+        "install": "git clone https://github.com/vil/H4X-Tools /opt/loki/h4x-tools + python3 -m venv .venv + pip install -r requirements.txt (or bash tools/install_capture_engines.sh)",
+        "fallback": "Python stand-in reports the clone state; git clone https://github.com/vil/H4X-Tools /opt/loki/h4x-tools (./loki-setup tools)",
+    },
 )
 
 # Extra binaries worth listing under "tools" even though no single engine owns them.
@@ -273,13 +280,17 @@ def _apply_local_overlay(data: dict, cfg_path: Path) -> dict:
     """Deep-merge the gitignored config.local.toml overlay (loki_config.py)."""
     try:
         root = str(REPO_ROOT)
-        if root not in sys.path:
+        added = root not in sys.path
+        if added:
             sys.path.insert(0, root)
         try:
             from loki_config import merge_local_config
         finally:
-            if root in sys.path:
-                sys.path.remove(root)
+            if added:
+                try:
+                    sys.path.remove(root)
+                except ValueError:
+                    pass
         return merge_local_config(data, cfg_path)
     except Exception:
         return data
@@ -630,6 +641,10 @@ def check_engines(which, config, esp32, deps, table=None) -> list:
                     note = _mimikatz_clone_detail(eng_cfg)
                     if note:
                         entry["detail"] = f"{meta['fallback']} ({note})"
+                elif name == "h4x_tools":
+                    note = _h4x_tools_clone_detail(eng_cfg)
+                    if note:
+                        entry["detail"] = f"{meta['fallback']} ({note})"
         elif name == "wpa_sec":
             if not config["wpa_sec_api_key"]:
                 entry["status"] = "unconfigured"
@@ -656,6 +671,23 @@ def check_engines(which, config, esp32, deps, table=None) -> list:
             entry["detail"] = meta["fallback"] or "built-in helper"
         engines.append(entry)
     return engines
+
+
+def _h4x_tools_clone_detail(eng_cfg) -> str:
+    """Clone note for the h4x_tools row when a clone exists but cannot launch yet."""
+    try:
+        import plugins.capture_engines as ce
+    except Exception:
+        return ""
+    try:
+        info = ce.h4x_tools_clone_info(eng_cfg if isinstance(eng_cfg, dict) else {})
+    except Exception:
+        return ""
+    if not isinstance(info, dict) or not info.get("found"):
+        return ""
+    if info.get("launchable"):
+        return f"clone {info['path']} ({info.get('tools', 0)} tools, build {info.get('version') or '26'})"
+    return f"clone {info['path']} has no python interpreter"
 
 
 def _mimikatz_clone_detail(eng_cfg) -> str:

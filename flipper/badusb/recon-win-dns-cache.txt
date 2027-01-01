@@ -1,0 +1,14 @@
+REM TITLE: Dumps the DNS cache to Desktop\loki-recon\dns-cache.txt and opens it
+REM OS: Windows 10/11
+REM RISK: low - read only
+REM REQUIRES: Run dialog + cmd
+REM USAGE: arm + run on the target
+DELAY 700
+GUI r
+DELAY 800
+STRING cmd
+ENTER
+DELAY 1200
+STRINGLN if not exist "%USERPROFILE%\Desktop\loki-recon" mkdir "%USERPROFILE%\Desktop\loki-recon"
+STRINGLN ipconfig /displaydns > "%USERPROFILE%\Desktop\loki-recon\dns-cache.txt"
+STRINGLN notepad "%USERPROFILE%\Desktop\loki-recon\dns-cache.txt"

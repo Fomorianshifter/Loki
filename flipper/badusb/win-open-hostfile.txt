@@ -1,0 +1,14 @@
+REM TITLE: Opens the hosts file in Notepad as admin
+REM OS: Windows 10/11
+REM RISK: low - no lasting change
+REM REQUIRES: admin: click Yes on UAC, Run dialog
+REM USAGE: arm + run on the target; click Yes on UAC
+DELAY 600
+GUI r
+DELAY 700
+STRING notepad C:\Windows\System32\drivers\etc\hosts
+CTRL SHIFT ENTER
+DELAY 1600
+LEFT
+ENTER
+DELAY 1800

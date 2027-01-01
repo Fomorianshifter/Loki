@@ -5,6 +5,9 @@
 # tools/loki_setup.py with your arguments.
 #
 #   ./loki-setup              full install (dirs, venv, config, engines, BadUSB, service, verify)
+#   ./loki-setup --game-only  game screen first: dirs, venv, config, service, verify only
+#                             (no engines, BadUSB or krawl deploy - the TFT boots the dragon game)
+#   ./loki-setup tools        install the capture engines on demand later (engines + verify)
 #   ./loki-setup --list       list the steps
 #   ./loki-setup --dry-run    show every command without changing anything
 #   ./loki-setup --help       all flags

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import random
 import tempfile
 import threading
 import types
@@ -229,6 +230,46 @@ class SnapshotTests(_BrainTestCase):
         tile = loki_tiles._tile_extra("companion_brain", {"companion_brain": plugin.state})
         self.assertEqual(tile["title"], "COMPANION BRAIN")
         self.assertEqual(tile["lines"][0], plugin.state["summary"])
+
+    def test_snapshot_carries_replay_rollout_and_best_checkpoint_blocks(self):
+        plugin = self._plugin()
+        snap = plugin.state
+        replay = snap["replay"]
+        self.assertEqual(set(replay), {
+            "enabled", "size", "capacity", "recorded", "replayed",
+            "best_reward", "rolling_reward", "restored", "last_batch", "path",
+        })
+        self.assertTrue(replay["enabled"])
+        self.assertEqual(replay["size"], 0)
+        self.assertEqual(replay["recorded"], 0)
+        self.assertEqual(replay["replayed"], 0)
+        self.assertEqual(replay["restored"], 0)
+        self.assertIsNone(replay["last_batch"])
+        self.assertEqual(snap["rollout"]["window"], 20)
+        self.assertEqual(snap["rollout"]["count"], 0)
+        self.assertEqual(snap["rollout"]["rewards"], [])
+        self.assertFalse(snap["best_checkpoint"]["available"])
+        self.assertEqual(snap["best_checkpoint"]["reward"], 0.0)
+        self.assertEqual(snap["best_checkpoint"]["restored"], 0)
+        json.dumps(plugin.state, allow_nan=False)
+        self.assertTrue(_all_finite(plugin.state))
+
+    def test_learning_records_replay_transitions_and_publishes_shared_block(self):
+        plugin = self._plugin(seed=5)
+        shared = {}
+        plugin.observe(shared, _signal(1.0, 0.3, {"engines_running": 0.3}))
+        plugin.observe(shared, _signal(2.0, 3.0, {"cracks": 3.0}))
+        self.assertEqual(plugin.state["replay"]["recorded"], 2)
+        self.assertEqual(plugin.state["replay"]["size"], 2)
+        self.assertEqual(shared["experience_replay"], plugin.state["replay"])
+        self.assertIs(shared["experience_replay"], plugin.state["replay"])
+        self.assertEqual(shared["experience_replay"]["recorded"], 2)
+        records = plugin._replay.records
+        self.assertEqual(len(records), 2)
+        self.assertEqual(records[1]["reward"], 3.0)
+        self.assertIn("cracks", records[1]["rare"])
+        self.assertIn(records[1]["action"], MOVES)
+        self.assertEqual(len(records[1]["context"]), N_FEATURES)
 
 
 class LearningTests(_BrainTestCase):
@@ -1014,7 +1055,7 @@ class PluginIntegrationTests(_BrainTestCase):
             main.safe_call("on_start", name, plugin, ctx)
         return shared
 
-    def _frames(self, plugins, shared, count, cracks=()):
+    def _frames(self, plugins, shared, count, cracks=(), extra=None):
         """Run the main.py frame loop: plugin states -> on_tick -> swap."""
         pending = shared.get("pet_actions")
         if not isinstance(pending, list):
@@ -1029,6 +1070,8 @@ class PluginIntegrationTests(_BrainTestCase):
                 },
                 "pet_actions": pending,
             }
+            if isinstance(extra, dict):
+                frame.update(extra)
             for name, plugin in plugins.items():
                 state = getattr(plugin, "state", None)
                 if state is not None:
@@ -1065,6 +1108,89 @@ class PluginIntegrationTests(_BrainTestCase):
                 self.assertGreaterEqual(comp["brain"]["updates"], 1)
                 for name in order:
                     main.safe_call("on_stop", name, plugins[name])
+
+    def test_full_stack_publishes_experience_replay_without_changing_updates(self):
+        plugins = self._stack()
+        shared = self._start(plugins)
+        self._frames(plugins, shared, 5)
+        learner = plugins["companion_brain"]
+        brain = plugins["ai_brain"]
+        block = shared["experience_replay"]
+        self.assertEqual(set(block), {
+            "enabled", "size", "capacity", "recorded", "replayed",
+            "best_reward", "rolling_reward", "restored", "last_batch", "path",
+        })
+        self.assertTrue(block["enabled"])
+        self.assertEqual(learner.state["updates"], brain.state["steps"])
+        self.assertEqual(block["recorded"], learner.state["updates"])
+        self.assertEqual(block["size"], learner.state["updates"])
+        self.assertEqual(block["replayed"], 0)
+        self.assertEqual(block["restored"], 0)
+        self.assertIs(block, learner.state["replay"])
+        self.assertIn("rollout", learner.state)
+        self.assertIn("best_checkpoint", learner.state)
+        self.assertEqual(len(learner.state["replay"]["path"]) > 0, True)
+        json.dumps(learner.state, allow_nan=False)
+        for name in plugins:
+            main.safe_call("on_stop", name, plugins[name])
+
+    def test_full_stack_real_ai_brain_rare_terms_drive_replay_priorities(self):
+        import plugins.ai_brain as ai_brain_module
+        plugins = self._stack()
+        shared = self._start(plugins)
+        self._frames(plugins, shared, 2)
+        learner = plugins["companion_brain"]
+        brain = plugins["ai_brain"]
+        routine_signal = shared["reward_signal"]
+        routine = dict(learner._replay.records[-1])
+        self.assertEqual(routine["rare"], [])
+        self.assertLess(routine["priority"], 5.0)
+        self.assertEqual(
+            routine["reward"], round(routine_signal["total"] * learner.reward_scale, 6)
+        )
+
+        crack = {"ssid": "CorpNet", "passwd": "hunter2", "key": "CorpNet|hunter2",
+                 "potfile_source": "mimikatz", "rssi": -52}
+        extra = {
+            "flipper": {"connected": True, "events_count": 1,
+                        "event_types": {"rfid": 1}},
+            "flipper_events": [{"type": "rfid", "seq": 1, "ts": 100.0}],
+            "krawl_honeypot": {"hits": 3, "creds": 1},
+            "capture_engines": {
+                "summary": {"running": 6, "total": 15, "degraded": 0},
+                "cracks": [crack],
+            },
+        }
+        self._frames(plugins, shared, 1, extra=extra)
+        signal = shared["reward_signal"]
+        terms = signal["terms"]
+        self.assertLessEqual(set(terms), set(ai_brain_module.A2CBrainPlugin.REWARD_TERMS))
+        self.assertEqual(terms["cracks"], 3.0)
+        self.assertGreaterEqual(terms["flipper"], 2.0)
+        self.assertGreaterEqual(terms["mimikatz"], 1.5)
+        self.assertGreater(terms["krawl"], 0.0)
+        self.assertGreater(terms["curiosity"], 0.0)
+        self.assertGreater(signal["total"], 5.0)
+
+        record = learner._replay.records[-1]
+        self.assertEqual(record["reward"], round(signal["total"] * learner.reward_scale, 6))
+        self.assertEqual(
+            record["terms"], {str(k)[:48]: round(float(v), 6) for k, v in terms.items()}
+        )
+        for name in ("cracks", "flipper", "mimikatz", "reward"):
+            self.assertIn(name, record["rare"])
+        self.assertNotIn("curiosity", record["rare"])
+        self.assertNotIn("krawl", record["rare"])
+        self.assertGreater(record["priority"], routine["priority"] * 10.0)
+        self.assertEqual(learner.state["updates"], brain.state["steps"])
+
+        rng = random.Random(5)
+        picks = [learner._replay.sample(1, rng)[0]["id"] for _ in range(100)]
+        self.assertGreater(picks.count(record["id"]), 60)
+        self.assertEqual(shared["experience_replay"]["size"], learner.state["replay"]["size"])
+        json.dumps(learner.state, allow_nan=False)
+        for name in plugins:
+            main.safe_call("on_stop", name, plugins[name])
 
     def test_full_stack_top_bot_fires_real_control_and_pet_hooks(self):
         plugins = self._stack()

@@ -1,0 +1,16 @@
+REM TITLE: Terminal captures a pangram plus every symbol row to ~/Desktop/loki-typing-test.txt and opens it
+REM OS: macOS
+REM RISK: low - types text only
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN cat > ~/Desktop/loki-typing-test.txt
+STRINGLN The quick brown fox jumps over 13 lazy dogs! 0123456789 !@#$%^&*()_+-=[]{};:\"|,./<>?
+CTRL d
+DELAY 300
+STRINGLN open -a TextEdit ~/Desktop/loki-typing-test.txt

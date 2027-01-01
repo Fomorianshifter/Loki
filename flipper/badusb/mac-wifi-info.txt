@@ -1,0 +1,12 @@
+REM TITLE: Shows the current Wi-Fi network details with airport -I
+REM OS: macOS
+REM RISK: low - no lasting change
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN /System/Library/PrivateFrameworks/Apple80211.framework/Versions/Current/Resources/airport -I

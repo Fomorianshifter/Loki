@@ -19,3 +19,4 @@ wpa_sec	-	helper	cloud-optional
 onlinehashcrack	-	helper	cloud-optional
 webgpsmap	-	helper	helper
 wigle	-	helper	helper
+h4x_tools	h4x-tools,h4xtools.py	periodic	native

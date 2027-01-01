@@ -1,0 +1,15 @@
+REM TITLE: Takes five screenshots to the Desktop in a row (Cmd+Shift+3)
+REM OS: macOS
+REM RISK: low - harmless fun
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 400
+GUI SHIFT 3
+DELAY 800
+GUI SHIFT 3
+DELAY 800
+GUI SHIFT 3
+DELAY 800
+GUI SHIFT 3
+DELAY 800
+GUI SHIFT 3

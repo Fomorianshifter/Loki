@@ -1,0 +1,14 @@
+REM TITLE: Opens the Rickroll and hits F11 for fullscreen
+REM OS: Windows 10/11
+REM RISK: low - harmless fun
+REM REQUIRES: Run dialog + cmd
+REM USAGE: arm + run on the target
+DELAY 700
+GUI r
+DELAY 800
+STRING cmd
+ENTER
+DELAY 1200
+STRINGLN start https://youtu.be/dQw4w9WgXcQ?autoplay=1
+DELAY 4500
+F11

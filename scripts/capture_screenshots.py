@@ -133,7 +133,7 @@ KRAWL_ENTRIES = [
 ]
 
 #: capture-engine states for the demo: (status, fields).  summary.running
-#: counts status in running/ok/idle/waiting -> 10 running of 15.
+#: counts status in running/ok/idle/waiting -> 11 running of 16.
 #: wifite2's one-step fix, mirrored from plugins/capture_engines.py so the
 #: tools roster shows the same command the web fix button runs.
 WIFITE2_FIX = (
@@ -200,13 +200,15 @@ ENGINES_DEMO = {
     "wigle": ("ok", {
         "last_result": "exported 6 rows -> handshakes/wigle.csv",
     }),
+    "h4x_tools": ("running", {
+        "last_result": "H4X-Tools d1d62d8: 18 tools -> h4x/h4x_tools_catalog.json",
+    }),
 }
 
-#: If this tree's engine registry still carries a pre-swap name, the demo
-#: state aliases the entry and renames the row (see _rename_demo_engines) so
-#: the shots always read mimikatz / wifite2, once each, 15 engines total.
+#: A tree whose engine registry still carries the pre-swap wifite key gets
+#: the demo state's entry aliased and its row renamed (see _rename_demo_engines)
+#: so the shots always read wifite2, once each, 16 engines total.
 ENGINE_ALIASES = {
-    "mimikatz": ("hcxdumptool", "hcxdump"),
     "wifite2": ("wifite",),
 }
 
@@ -578,11 +580,11 @@ class Studio:
         return None
 
     def _rename_demo_engines(self):
-        """Show the swapped names (mimikatz, wifite2) in the demo snapshot.
+        """Show the swapped wifite2 name in the demo snapshot.
 
-        The registry rename is its own change; until it is in this tree the
-        snapshot's engine rows are renamed in place (same record, same
-        count: 15 engines), so the shots never show the old names twice.
+        A tree whose registry still carries the pre-swap wifite key gets the
+        snapshot's engine row renamed in place (same record, same count:
+        16 engines), so the shots never show the old name twice.
         """
         state = self._capture._cached_state
         engines = state.get("engines") if isinstance(state, dict) else None
@@ -795,7 +797,7 @@ class Studio:
 
     def settle_scene(self):
         """Let the scene bubble fall back to the live control line
-        ("doing - N/15 engines - +reward"): expire the companion's fresh quip
+        ("doing - N/16 engines - +reward"): expire the companion's fresh quip
         and the recent-pet banner, tick, then flip the published snapshot to
         its non-speaking voice in case that tick queued another quip (the
         actor bots pick a new suggestion almost every tick)."""

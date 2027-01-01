@@ -175,6 +175,25 @@
 
         <section class="pane" id="pane-tools" data-page="tools" role="tabpanel" aria-labelledby="tab-tools">
             <div class="pane-inner">
+                <div class="card p-4" id="flipper-card">
+                    <div class="flex flex-wrap justify-between items-center gap-2 mb-2">
+                        <h2 class="text-lg">Flipper Zero</h2>
+                        <span id="flipper-status" class="text-xs text-gray-400" aria-live="polite">—</span>
+                    </div>
+                    <div id="flipper-detail" class="text-xs text-gray-400 mb-2">Waiting for the Flipper bridge…</div>
+                    <div id="flipper-controls" class="flex flex-wrap gap-2">
+                        <button type="button" class="flipper-action bg-gray-800 hover:bg-gray-700 text-orange-300 text-sm px-3 py-1 rounded" data-action="scan">SCAN</button>
+                        <button type="button" class="flipper-action bg-gray-800 hover:bg-gray-700 text-orange-300 text-sm px-3 py-1 rounded" data-action="subghz">SUBGHZ</button>
+                        <button type="button" class="flipper-action bg-gray-800 hover:bg-gray-700 text-orange-300 text-sm px-3 py-1 rounded" data-action="nfc">NFC</button>
+                        <button type="button" class="flipper-action bg-gray-800 hover:bg-gray-700 text-orange-300 text-sm px-3 py-1 rounded" data-action="ir">IR</button>
+                        <button type="button" class="flipper-action bg-gray-800 hover:bg-gray-700 text-orange-300 text-sm px-3 py-1 rounded" data-action="rfid">RFID</button>
+                        <button type="button" class="flipper-action bg-gray-800 hover:bg-gray-700 text-orange-300 text-sm px-3 py-1 rounded" data-action="feed">FEED</button>
+                        <button type="button" class="flipper-action bg-gray-800 hover:bg-gray-700 text-orange-300 text-sm px-3 py-1 rounded" data-action="play">PLAY</button>
+                        <button type="button" class="flipper-action bg-gray-800 hover:bg-gray-700 text-orange-300 text-sm px-3 py-1 rounded" data-action="sync">SYNC</button>
+                    </div>
+                    <p id="flipper-action-status" class="text-xs text-gray-400 mt-2 min-h-[1rem]" aria-live="polite"></p>
+                    <p class="text-xs text-gray-500 mt-1">Same controls as the FLIPPER tile on the device: each tap goes to shared_state["flipper_action"], or queues in flipper_queue when the bridge is offline. JSON: <a class="text-green-400" href="/api/flipper">/api/flipper</a></p>
+                </div>
                 <div class="card p-4">
                     <h2 class="text-lg mb-2">Tools — every engine &amp; plugin</h2>
                     <p class="text-xs text-gray-400 mb-3">RUN = live · FALLBACK = built-in stand-in doing the work, one command upgrades it · OPTIONAL = works locally, one command enables cloud upload · HW = ESP32 board (Flipper devboard).</p>
@@ -421,6 +440,7 @@
                 console.error(e);
             }
             await refreshPlugins();
+            await refreshFlipper();
         }
 
         let pluginCatalog = [];
@@ -531,6 +551,88 @@
 
         document.querySelectorAll('.companion-action, .scene-action').forEach(button => {
             button.addEventListener('click', () => interact(button.dataset.kind));
+        });
+
+        // Flipper Zero card (tools pane): GET /api/flipper + POST /api/flipper/action.
+        const flipperStatus = document.getElementById('flipper-status');
+        const flipperDetail = document.getElementById('flipper-detail');
+        const flipperActionStatus = document.getElementById('flipper-action-status');
+
+        function flipperEventText(entry) {
+            if (typeof entry === 'string') return entry;
+            if (entry && typeof entry === 'object') {
+                return entry.text || entry.summary || entry.label || entry.name || entry.action || entry.type || '';
+            }
+            return '';
+        }
+
+        function flipperSummary(data) {
+            const snap = data && data.flipper && typeof data.flipper === 'object' ? data.flipper : {};
+            const events = data && Array.isArray(data.events) ? data.events : [];
+            const present = Object.keys(snap).length > 0;
+            const mock = !!(snap.mock || snap.simulated || snap.standby || String(snap.transport || '').toLowerCase() === 'mock');
+            const bits = [];
+            if (snap.connected && !mock) bits.push(String(snap.transport || 'usb').toUpperCase() + ' connected');
+            else if (present && mock) bits.push('mock · standby');
+            else if (present) bits.push('standby');
+            else bits.push('not reporting');
+            let battery = '';
+            if (snap.battery != null && typeof snap.battery !== 'object') battery = String(snap.battery);
+            else if (snap.battery_pct != null) battery = snap.battery_pct + '%';
+            if (battery) bits.push('battery ' + battery);
+            let count = null;
+            if (snap.event_count != null) count = snap.event_count;
+            else if (snap.events != null && typeof snap.events === 'object') count = Array.isArray(snap.events) ? snap.events.length : null;
+            else if (snap.events != null) count = snap.events;
+            if (count == null) count = events.length;
+            bits.push(count + ' events');
+            return bits.join(' · ');
+        }
+
+        function renderFlipper(data) {
+            if (!flipperStatus || !flipperDetail) return;
+            const info = data || {};
+            const snap = info.flipper && typeof info.flipper === 'object' ? info.flipper : {};
+            const events = Array.isArray(info.events) ? info.events.map(flipperEventText).filter(Boolean) : [];
+            flipperStatus.textContent = flipperSummary(info);
+            const parts = [];
+            const last = snap.last_event ? flipperEventText(snap.last_event) : (events.length ? events[events.length - 1] : '');
+            if (last) parts.push('last event: ' + last);
+            if (snap.port || snap.device) parts.push(String(snap.port || snap.device));
+            if (info.queue_len) parts.push(info.queue_len + ' queued');
+            parts.push(info.hook ? 'tap a button to send' : 'queueing actions until the bridge is up');
+            flipperDetail.textContent = parts.join(' · ');
+        }
+
+        async function refreshFlipper() {
+            const data = await fetchJson('/api/flipper');
+            if (data) renderFlipper(data);
+        }
+
+        async function flipperAction(action) {
+            if (!flipperActionStatus) return;
+            flipperActionStatus.textContent = 'Sending ' + action.toUpperCase() + '…';
+            try {
+                const res = await fetch(apiUrl('/api/flipper/action'), {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({action: action})
+                });
+                let data = {};
+                try { data = await res.json(); } catch (e) { data = {}; }
+                if (!res.ok && !data.message) {
+                    flipperActionStatus.textContent = data.error || 'Could not reach the Flipper';
+                    return;
+                }
+                flipperActionStatus.textContent = data.message || action.toUpperCase();
+                await refreshFlipper();
+            } catch (e) {
+                flipperActionStatus.textContent = 'Could not reach the Flipper';
+            }
+        }
+
+        document.querySelectorAll('.flipper-action').forEach(button => {
+            button.addEventListener('click', () => flipperAction(button.dataset.action));
         });
 
         const screenImg = document.getElementById('loki-screen');

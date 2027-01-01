@@ -75,6 +75,24 @@ Config ([plugins.companion_brain], every key optional):
     state_path     = "~/.local/share/loki/companion_brain.json"
     save_every     = 10        # updates between atomic saves
     seed           = null      # int for reproducible sampling
+    # Experience replay + best-brain checkpoint (plugins/experience_replay.py);
+    # every key is optional and safe when absent.
+    replay_enabled   = true    # record transitions, sample batches, checkpoint
+    replay_path      = "~/.local/share/loki/experience_replay.jsonl"
+    replay_capacity  = 500     # JSONL records kept; oldest evicted first
+    replay_batch_size = 4      # transitions per offline mini-batch
+    replay_interval  = 30.0    # seconds between batches (0 = record only)
+    replay_idle_seconds = 0.0  # >0: only replay while idle this long
+    replay_alpha     = 1.0     # sampling weight = priority ** alpha
+    replay_prioritized = true  # false: uniform sampling (alpha ignored)
+    replay_rare_boost = 3.0    # boost for cracks / flipper / high rewards
+    replay_reward_weight = 1.0
+    replay_rare_reward_threshold = 1.0
+    rollout_window   = 20      # ticks in the rolling reward window
+    restore_drop_pct = 0.35    # restore best when rolling drops this far
+    checkpoint_best  = true    # write + restore the best-brain checkpoint
+    checkpoint_path  = null    # default: <state>.best.json
+    checkpoint_prev_path = null  # default: <state>.best.prev.json
 
 The module also exposes observe(shared, signal) (the hook the AI brain
 calls) and drain(brain_state) (a fallback that reads the brain's
@@ -83,6 +101,7 @@ reward_breakdown).  Without an instantiated plugin both are no-ops.
 
 from __future__ import annotations
 
+import importlib
 import json
 import logging
 import math
@@ -168,6 +187,26 @@ DEFAULTS = {
     "save_every": 10,
     "seed": None,
 }
+
+# Experience replay / best-brain checkpoint defaults (plugins/experience_replay.py).
+# Every [plugins.companion_brain] replay_* / checkpoint key is optional; these
+# apply when a key is absent or unusable.
+REPLAY_DEFAULTS = {
+    "replay_enabled": True,
+    "replay_capacity": 500,
+    "replay_batch_size": 4,
+    "replay_interval": 30.0,
+    "replay_idle_seconds": 0.0,
+    "replay_alpha": 1.0,
+    "replay_prioritized": True,
+    "replay_rare_boost": 3.0,
+    "replay_reward_weight": 1.0,
+    "replay_rare_reward_threshold": 1.0,
+    "rollout_window": 20,
+    "restore_drop_pct": 0.35,
+    "checkpoint_best": True,
+}
+REPLAY_MODULES = ("plugins.experience_replay", "experience_replay")
 
 
 # ---------------------------------------------------------------------------
@@ -385,6 +424,78 @@ class CompanionBrainPlugin(Plugin):
         seed = cfg.get("seed", None)
         self.seed = None if seed is None else _as_int(seed, 0)
 
+        # Experience replay + best-brain checkpoint settings (all optional;
+        # REPLAY_DEFAULTS apply when a replay_* / checkpoint key is absent).
+        replay_toggle = cfg.get(
+            "replay_enabled", cfg.get("replay", REPLAY_DEFAULTS["replay_enabled"])
+        )
+        self.replay_enabled = _truthy(replay_toggle, True)
+        self.replay_capacity = max(1, _as_int(
+            cfg.get("replay_capacity", cfg.get("replay_max", REPLAY_DEFAULTS["replay_capacity"])),
+            REPLAY_DEFAULTS["replay_capacity"],
+        ))
+        self.replay_batch_size = max(0, _as_int(
+            cfg.get("replay_batch_size", cfg.get("replay_batch", REPLAY_DEFAULTS["replay_batch_size"])),
+            REPLAY_DEFAULTS["replay_batch_size"],
+        ))
+        self.replay_interval = max(0.0, _as_float(
+            cfg.get("replay_interval", REPLAY_DEFAULTS["replay_interval"]),
+            REPLAY_DEFAULTS["replay_interval"],
+        ))
+        idle_cfg = cfg.get(
+            "replay_idle_seconds", cfg.get("replay_idle", REPLAY_DEFAULTS["replay_idle_seconds"])
+        )
+        if isinstance(idle_cfg, bool):
+            idle_cfg = 20.0 if idle_cfg else 0.0
+        self.replay_idle_seconds = max(
+            0.0, _as_float(idle_cfg, REPLAY_DEFAULTS["replay_idle_seconds"])
+        )
+        self.replay_alpha = _clamp(
+            _as_float(cfg.get("replay_alpha", REPLAY_DEFAULTS["replay_alpha"]), 1.0), 0.0, 4.0
+        )
+        self.replay_prioritized = _truthy(
+            cfg.get("replay_prioritized", REPLAY_DEFAULTS["replay_prioritized"]),
+            REPLAY_DEFAULTS["replay_prioritized"],
+        )
+        self.checkpoint_best = _truthy(
+            cfg.get("checkpoint_best",
+                    cfg.get("best_checkpoint", REPLAY_DEFAULTS["checkpoint_best"])),
+            REPLAY_DEFAULTS["checkpoint_best"],
+        )
+        self.replay_rare_boost = max(
+            0.0, _as_float(cfg.get("replay_rare_boost", REPLAY_DEFAULTS["replay_rare_boost"]), 3.0)
+        )
+        self.replay_reward_weight = max(
+            0.0, _as_float(cfg.get("replay_reward_weight", REPLAY_DEFAULTS["replay_reward_weight"]), 1.0)
+        )
+        self.replay_rare_reward_threshold = _as_float(
+            cfg.get("replay_rare_reward_threshold", REPLAY_DEFAULTS["replay_rare_reward_threshold"]),
+            REPLAY_DEFAULTS["replay_rare_reward_threshold"],
+        )
+        self.rollout_window = max(1, _as_int(
+            cfg.get("rollout_window", cfg.get("rollout", REPLAY_DEFAULTS["rollout_window"])),
+            REPLAY_DEFAULTS["rollout_window"],
+        ))
+        self.restore_drop_pct = _as_float(
+            cfg.get("restore_drop_pct", cfg.get("restore_drop", REPLAY_DEFAULTS["restore_drop_pct"])),
+            REPLAY_DEFAULTS["restore_drop_pct"],
+        )
+        replay_path_cfg = cfg.get("replay_path", cfg.get("experience_replay_path", None))
+        self.replay_path = str(replay_path_cfg) if replay_path_cfg else None
+        self.checkpoint_path = cfg.get(
+            "checkpoint_path", cfg.get("best_checkpoint_path", cfg.get("best_path", None))
+        )
+        self.checkpoint_prev_path = cfg.get(
+            "checkpoint_prev_path", cfg.get("checkpoint_backup_path", None)
+        )
+        self._replay = None
+        self._checkpoint = None
+        self._replay_module = None
+        self._last_replay_ts = None
+        self._replay_anchor = None
+        self._last_signal_seen = None
+        self._last_checkpoint_result = None
+
         count = _as_int(cfg.get("actors", DEFAULTS["actors"]), DEFAULTS["actors"])
         self.actor_count = max(1, min(MAX_ACTORS, count))
         self._rng = random.Random(self.seed) if self.seed is not None else random.Random()
@@ -409,6 +520,7 @@ class CompanionBrainPlugin(Plugin):
         self._updated = time.time()
         self._dirty = False
         self._loaded = False
+        self._init_replay()
 
         if self.enabled and self.persist:
             try:
@@ -419,6 +531,327 @@ class CompanionBrainPlugin(Plugin):
             self._decide(self._last_x, None, None)
             set_active(self)
         self.state = self._snapshot()
+
+    # experience replay + best-brain checkpoint ---------------------------
+
+    @staticmethod
+    def _replay_module_for():
+        for module_name in REPLAY_MODULES:
+            try:
+                return importlib.import_module(module_name)
+            except Exception:
+                continue
+        return None
+
+    def _init_replay(self):
+        """Set up ExperienceReplay + BestBrainCheckpoint when available."""
+        if not self.enabled or not self.replay_enabled:
+            return
+        module = self._replay_module_for()
+        if module is None:
+            return
+        try:
+            replay_path = self.replay_path or module.default_replay_path()
+            if self.checkpoint_path:
+                best_path = str(self.checkpoint_path)
+                prev_path = (
+                    str(self.checkpoint_prev_path)
+                    if self.checkpoint_prev_path
+                    else module._prev_path_for(best_path)
+                )
+            else:
+                best_path, prev_path = module.default_checkpoint_paths(self.state_path)
+                if self.checkpoint_prev_path:
+                    prev_path = str(self.checkpoint_prev_path)
+            rng = random.Random(self.seed) if self.seed is not None else random.Random()
+            replay = module.ExperienceReplay(
+                path=replay_path,
+                capacity=self.replay_capacity,
+                alpha=self.replay_alpha,
+                rare_boost=self.replay_rare_boost,
+                reward_weight=self.replay_reward_weight,
+                rare_reward_threshold=self.replay_rare_reward_threshold,
+                persist=self.persist,
+                rng=rng,
+                prioritized=self.replay_prioritized,
+            )
+            checkpoint = module.BestBrainCheckpoint(
+                path=best_path,
+                prev_path=prev_path,
+                window=self.rollout_window,
+                drop_pct=self.restore_drop_pct,
+                persist=self.persist,
+            )
+            self._replay_module = module
+            self._replay = replay
+            self._checkpoint = checkpoint
+            self.replay_path = replay_path
+        except Exception:
+            logger.debug("[CompanionBrain] experience replay init failed", exc_info=True)
+            self._replay = None
+            self._checkpoint = None
+
+    def _now(self):
+        """Wall clock for the replay scheduler (tests may override it)."""
+        return time.time()
+
+    def _record_transition(self, signal, reward, terms, action, actor,
+                           context, next_context, value, advantage):
+        """Store one (context, action, reward, next context) transition."""
+        if self._replay is None:
+            return None
+        try:
+            if self._replay_anchor is None:
+                self._replay_anchor = self._now()
+            ts = signal.get("ts") if isinstance(signal, dict) else None
+            raw_reward = signal.get("total") if isinstance(signal, dict) else None
+            return self._replay.record_transition(
+                reward,
+                terms=terms,
+                action=action,
+                actor=actor,
+                context=context,
+                next_context=next_context,
+                value=value,
+                advantage=advantage,
+                updates=self._updates,
+                ts=ts if isinstance(ts, (int, float)) and not isinstance(ts, bool) else None,
+                raw_reward=_as_float(raw_reward, reward) if raw_reward is not None else None,
+            )
+        except Exception:
+            logger.debug("[CompanionBrain] replay record failed", exc_info=True)
+            return None
+
+    def _note_checkpoint(self, reward):
+        """Rolling-window best checkpoint + auto-restore on a reward collapse."""
+        checkpoint = self._checkpoint
+        if checkpoint is None:
+            return None
+        try:
+            action = checkpoint.observe(reward)
+            if not self.checkpoint_best:
+                # Rolling reward is still tracked, but no checkpoint is
+                # written and a collapse never rewinds the weights.
+                self._last_checkpoint_result = "disabled"
+                return action
+            if action == "checkpoint":
+                ok = checkpoint.write_checkpoint(
+                    self._state_payload(),
+                    reward=checkpoint.rolling(),
+                    updates=self._updates,
+                    now=self._now(),
+                )
+                self._last_checkpoint_result = "checkpoint" if ok else "checkpoint_failed"
+                if ok:
+                    self._dirty = True
+            elif action == "restore":
+                envelope = checkpoint.read_best()
+                payload = envelope.get("state") if isinstance(envelope, dict) else None
+                ok = bool(payload) and self._apply_state_dict(payload, counters=False)
+                if ok:
+                    checkpoint.mark_restored(now=self._now())
+                    self._last_checkpoint_result = "restored"
+                    self._dirty = True
+                else:
+                    self._last_checkpoint_result = "restore_failed"
+            return action
+        except Exception:
+            logger.debug("[CompanionBrain] checkpoint step failed", exc_info=True)
+            return None
+
+    def _apply_replay_batch(self, batch):
+        """One offline actor-critic pass over a prioritized mini-batch."""
+        applied = 0
+        for record in batch:
+            if not isinstance(record, dict):
+                continue
+            context = record.get("context")
+            if not isinstance(context, list) or len(context) != N_FEATURES:
+                continue
+            x = [_clamp(_as_float(value, 0.0), -10.0, 10.0) for value in context]
+            next_context = record.get("next_context")
+            if isinstance(next_context, list) and len(next_context) == N_FEATURES:
+                x_next = [_clamp(_as_float(value, 0.0), -10.0, 10.0) for value in next_context]
+            else:
+                x_next = x
+            reward = _as_float(record.get("reward"), 0.0)
+            value_old = self._dot(self._critic, x)
+            value_new = self._dot(self._critic, x_next)
+            delta = reward + self.gamma * value_new - value_old
+            adv = _clamp(delta, -self.advantage_clip, self.advantage_clip)
+            for k in range(N_FEATURES):
+                if x[k]:
+                    self._critic[k] = _clamp(
+                        self._critic[k] + self.critic_lr * adv * x[k],
+                        -self.critic_limit,
+                        self.critic_limit,
+                    )
+            move = record.get("action")
+            if move in MOVE_INDEX:
+                chosen = MOVE_INDEX[move]
+                logits = [self._dot(self._theta[index], x) for index in range(N_MOVES)]
+                policy = _softmax(logits, self.temperature)
+                scale = self.lr * adv
+                if scale:
+                    for move_index in range(N_MOVES):
+                        coef = scale * (
+                            (1.0 if move_index == chosen else 0.0) - policy[move_index]
+                        )
+                        if coef == 0.0:
+                            continue
+                        row = self._theta[move_index]
+                        for k in range(N_FEATURES):
+                            if x[k]:
+                                row[k] = _clamp(
+                                    row[k] + coef * x[k],
+                                    -self.weight_limit,
+                                    self.weight_limit,
+                                )
+                stats = self._move_stats[move]
+                stats["n"] += 1
+                stats["adv"] += adv
+                if adv > 1e-9:
+                    stats["wins"] += 1
+                applied += 1
+        return applied
+
+    def _maybe_replay(self, shared, now=None):
+        """Run an offline mini-batch once the interval (and idle gate) allow."""
+        replay = self._replay
+        if replay is None or self.replay_batch_size <= 0 or self.replay_interval <= 0.0:
+            return None
+        if now is None:
+            now = self._now()
+        if not replay.records:
+            return None
+        anchor = self._replay_anchor if self._replay_anchor is not None else now
+        reference = self._last_replay_ts if self._last_replay_ts is not None else anchor
+        if (now - reference) < self.replay_interval:
+            return None
+        if self.replay_idle_seconds > 0.0:
+            seen = self._last_signal_seen if self._last_signal_seen is not None else anchor
+            if (now - seen) < self.replay_idle_seconds:
+                return None
+        try:
+            batch = replay.sample(self.replay_batch_size)
+            if not batch:
+                return None
+            self._apply_replay_batch(batch)
+            info = replay.mark_batch(
+                batch,
+                now=now,
+                mean_reward=sum(
+                    _as_float(item.get("reward"), 0.0) for item in batch
+                ) / float(len(batch)),
+            )
+            self._last_replay_ts = now
+            self._dirty = True
+            self.state = self._snapshot()
+            self._publish(shared)
+            return info
+        except Exception:
+            logger.debug("[CompanionBrain] replay batch failed", exc_info=True)
+            return None
+
+    # replay views published in the snapshot ------------------------------
+
+    def _best_reward_value(self):
+        checkpoint = self._checkpoint
+        if checkpoint is None or checkpoint.best_reward is None:
+            return 0.0
+        return round(float(checkpoint.best_reward), 6)
+
+    def _rolling_value(self):
+        checkpoint = self._checkpoint
+        if checkpoint is None:
+            return 0.0
+        rolling = checkpoint.rolling()
+        return round(float(rolling), 6) if rolling is not None else 0.0
+
+    def _restored_value(self):
+        checkpoint = self._checkpoint
+        return int(checkpoint.restored) if checkpoint is not None else 0
+
+    def _replay_view(self):
+        if self._replay is None:
+            return {
+                "enabled": False,
+                "size": 0,
+                "capacity": int(self.replay_capacity),
+                "recorded": 0,
+                "replayed": 0,
+                "best_reward": self._best_reward_value(),
+                "rolling_reward": self._rolling_value(),
+                "restored": self._restored_value(),
+                "last_batch": None,
+                "path": "",
+            }
+        view = self._replay.state()
+        view["enabled"] = True
+        view["best_reward"] = self._best_reward_value()
+        view["rolling_reward"] = self._rolling_value()
+        view["restored"] = self._restored_value()
+        return view
+
+    def _best_view(self):
+        checkpoint = self._checkpoint
+        if checkpoint is None:
+            return {
+                "available": False,
+                "reward": 0.0,
+                "ts": None,
+                "updates": 0,
+                "path": "",
+                "prev_path": "",
+                "prev_reward": 0.0,
+                "restored": 0,
+                "last_result": self._last_checkpoint_result,
+            }
+        snapshot = checkpoint.snapshot()
+        return {
+            "available": bool(snapshot.get("available")),
+            "reward": float(snapshot.get("best_reward", 0.0)),
+            "ts": snapshot.get("best_ts"),
+            "updates": int(snapshot.get("best_updates") or 0),
+            "path": snapshot.get("path", ""),
+            "prev_path": snapshot.get("prev_path", ""),
+            "prev_reward": float(snapshot.get("prev_reward", 0.0)),
+            "restored": int(snapshot.get("restored", 0)),
+            "last_result": self._last_checkpoint_result,
+        }
+
+    def _drop_fraction(self):
+        value = _as_float(self.restore_drop_pct, REPLAY_DEFAULTS["restore_drop_pct"])
+        if value < 0.0:
+            return REPLAY_DEFAULTS["restore_drop_pct"]
+        if value > 1.0:
+            value = value / 100.0
+        return 0.99 if value >= 1.0 else value
+
+    def _rollout_view(self):
+        checkpoint = self._checkpoint
+        if checkpoint is None:
+            return {
+                "window": int(self.rollout_window),
+                "count": 0,
+                "reward": 0.0,
+                "best_reward": 0.0,
+                "drop_pct": round(self._drop_fraction(), 4),
+                "rewards": [],
+                "restored": 0,
+                "last_restore_ts": None,
+            }
+        snapshot = checkpoint.snapshot()
+        return {
+            "window": int(snapshot.get("window", self.rollout_window)),
+            "count": int(snapshot.get("count", 0)),
+            "reward": float(snapshot.get("reward", 0.0)),
+            "best_reward": float(snapshot.get("best_reward", 0.0)),
+            "drop_pct": float(snapshot.get("drop_pct", 0.0)),
+            "rewards": list(snapshot.get("rewards", [])),
+            "restored": int(snapshot.get("restored", 0)),
+            "last_restore_ts": snapshot.get("last_restore_ts"),
+        }
 
     # lifecycle ---------------------------------------------------------
 
@@ -443,14 +876,16 @@ class CompanionBrainPlugin(Plugin):
         shared = shared_state if isinstance(shared_state, dict) else {}
         try:
             with self._lock:
+                now = self._now()
                 signal = shared.get("reward_signal")
                 if not isinstance(signal, dict) and isinstance(self._root, dict):
                     signal = self._root.get("reward_signal")
                 if isinstance(signal, dict) and not self._is_known_signal(signal):
                     self._handle_signal(shared, signal)
                 else:
-                    self._maybe_act(shared, time.time())
+                    self._maybe_act(shared, now)
                     self._publish(shared)
+                self._maybe_replay(shared, now)
         except Exception:
             logger.debug("[CompanionBrain] on_tick failed", exc_info=True)
 
@@ -618,6 +1053,17 @@ class CompanionBrainPlugin(Plugin):
         reward = _clamp(reward, -limit, limit)
         x_new = context_features(terms)
 
+        # Transition for the experience replay: the action the top bot chose
+        # at the previous tick, the context it saw, and the reward it earned.
+        prev_top = self._top_actor()
+        prev_action = MOVES[prev_top["action"]] if prev_top is not None else ""
+        prev_actor = prev_top["id"] if prev_top is not None else ""
+        prev_context = (
+            list(self._pending_x) if isinstance(self._pending_x, list) else list(x_new)
+        )
+        prev_value = None
+        prev_adv = 0.0
+
         if self._pending_x is not None and any(
             actor["pending"] is not None for actor in self._actors
         ):
@@ -625,6 +1071,8 @@ class CompanionBrainPlugin(Plugin):
             value_new = self._dot(self._critic, x_new)
             delta = reward + self.gamma * value_new - value_old
             adv = _clamp(delta, -self.advantage_clip, self.advantage_clip)
+            prev_value = value_old
+            prev_adv = adv
 
             # Critic: w_v += critic_lr * adv * x_old (bounded).
             for k in range(N_FEATURES):
@@ -679,7 +1127,13 @@ class CompanionBrainPlugin(Plugin):
         self._last_x = x_new
         self._last_signal_ts = ts
         self._last_signal_ref = signal
+        self._last_signal_seen = self._now()
         self._decide(x_new, shared, terms)
+        self._record_transition(
+            signal, reward, terms, prev_action, prev_actor,
+            prev_context, x_new, prev_value, prev_adv,
+        )
+        self._note_checkpoint(reward)
 
         if (
             self.persist
@@ -689,7 +1143,7 @@ class CompanionBrainPlugin(Plugin):
         ):
             self._save_state()
 
-        self._maybe_act(shared, time.time())
+        self._maybe_act(shared, self._now())
         self.state = self._snapshot()
         self._publish(shared)
         return self.state
@@ -892,15 +1346,22 @@ class CompanionBrainPlugin(Plugin):
             "reward": round(float(self._last_reward), 4),
             "acted": int(self._acted),
             "last_act": dict(self._last_act) if isinstance(self._last_act, dict) else None,
+            "replay": self._replay_view(),
+            # "best" above is the best move (existing consumers read it as a
+            # move name); the best-brain checkpoint block lives here.
+            "best_checkpoint": self._best_view(),
+            "rollout": self._rollout_view(),
             "updated": round(float(self._updated), 3),
         }
 
     def _publish(self, shared):
         snapshot = self.state
+        replay = snapshot.get("replay") if isinstance(snapshot, dict) else None
         for holder in (shared, self._root):
             if isinstance(holder, dict):
                 try:
                     holder["companion_brain"] = snapshot
+                    holder["experience_replay"] = replay
                 except Exception:
                     pass
 
@@ -972,6 +1433,17 @@ class CompanionBrainPlugin(Plugin):
         except Exception:
             logger.warning("[CompanionBrain] ignoring unreadable state file %s", path)
             return False
+        if not self._apply_state_dict(data, counters=True):
+            return False
+        self._loaded = True
+        return True
+
+    def _apply_state_dict(self, data, counters=True):
+        """Validate and apply a brain payload (state file or best checkpoint).
+
+        counters=False keeps the live "updates" / "acted" counters untouched
+        when a checkpoint is restored, so the action map never moves back.
+        """
         try:
             if not isinstance(data, dict) or data.get("version") != STATE_VERSION:
                 return False
@@ -999,8 +1471,9 @@ class CompanionBrainPlugin(Plugin):
             ]
             self._theta = rows
             self._critic = critic
-            self._updates = max(0, _as_int(data.get("updates"), 0))
-            self._acted = max(0, _as_int(data.get("acted"), 0))
+            if counters:
+                self._updates = max(0, _as_int(data.get("updates"), 0))
+                self._acted = max(0, _as_int(data.get("acted"), 0))
             stats = data.get("move_stats")
             if isinstance(stats, dict):
                 for name in MOVES:
@@ -1022,10 +1495,9 @@ class CompanionBrainPlugin(Plugin):
                     actor["bonus"] = _as_float(source.get("bonus"), 0.0)
             self._last_adv = _as_float(data.get("last_adv"), 0.0)
             self._last_reward = _as_float(data.get("last_reward"), 0.0)
-            self._loaded = True
             return True
         except Exception:
-            logger.debug("[CompanionBrain] state file rejected", exc_info=True)
+            logger.debug("[CompanionBrain] state payload rejected", exc_info=True)
             return False
 
 

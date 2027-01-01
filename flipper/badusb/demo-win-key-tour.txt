@@ -1,0 +1,21 @@
+REM TITLE: Notepad demo of TAB, ENTER and arrow keys (types aXbc to show the cursor move)
+REM OS: Windows 10/11
+REM RISK: low - types text only
+REM REQUIRES: Run dialog
+REM USAGE: arm + run on the target
+DELAY 600
+GUI r
+DELAY 700
+STRING notepad
+ENTER
+DELAY 1000
+STRING typing works:
+TAB
+STRING tab works
+ENTER
+STRING abc
+LEFT
+LEFT
+STRING X
+ENTER
+STRINGLN done!

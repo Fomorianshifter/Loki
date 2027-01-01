@@ -16,7 +16,7 @@ is the one place that reads, renders and checks it.
 Every consumer (tools/preflight.py, tools/install_capture_engines.sh,
 tools/provision_engines.sh and the web UI fix catalog) derives its engine id
 list from this manifest, and tests/test_provision_engines.py asserts the
-manifest, the plugin table and every consumer agree on all 15 engines.
+manifest, the plugin table and every consumer agree on all 16 engines.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MANIFEST_NAME = "engine_ids.txt"
 MANIFEST_PATH = REPO_ROOT / "tools" / MANIFEST_NAME
-ENGINE_COUNT = 15
+ENGINE_COUNT = 16
 HEADER = (
     "# Loki capture-engine ids - generated from plugins/capture_engines.py.\n"
     "# Regenerate with: python3 tools/engine_ids.py --write\n"

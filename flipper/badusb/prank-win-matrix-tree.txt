@@ -1,0 +1,14 @@
+REM TITLE: Green-on-black cmd window that streams the directory tree of C:
+REM OS: Windows 10/11
+REM RISK: low - harmless fun
+REM REQUIRES: Run dialog + cmd
+REM USAGE: arm + run on the target
+DELAY 700
+GUI r
+DELAY 800
+STRING cmd
+ENTER
+DELAY 1200
+STRINGLN color 0a
+STRINGLN title LOKI
+STRINGLN tree C:\

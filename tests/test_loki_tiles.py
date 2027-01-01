@@ -321,9 +321,9 @@ class TileLayoutTests(unittest.TestCase):
         tiles = collect_tiles(_shared())
         placed = layout_tiles(tiles, 480, 320, top=70, bottom=34)
         self.assertEqual(len(placed), len(tiles))
-        # 9 fixed tiles (badusb is the 9th): more than 8 -> 3 columns x 3 rows.
+        # More than 8 fixed tiles -> 3 columns, as many rows as it takes to hold them.
         self.assertEqual(placed[0]["cols"], 3)
-        self.assertEqual(placed[0]["rows"], 3)
+        self.assertEqual(placed[0]["rows"], -(-len(placed) // placed[0]["cols"]))
         for tile in placed:
             self.assertGreaterEqual(tile["x"], 4)
             self.assertGreaterEqual(tile["y"], 74)
@@ -343,7 +343,7 @@ class TileLayoutTests(unittest.TestCase):
             shared["plugins"].append({"name": name, "status": "active"})
             shared[name] = {"enabled": True, "line": f"state {index}"}
         tiles = collect_tiles(shared)
-        self.assertEqual(len(tiles), 15)
+        self.assertEqual(len(tiles), len(KNOWN_TILE_IDS) + 6)
         placed = layout_tiles(tiles, 480, 320, top=70, bottom=34)
         self.assertEqual(placed[0]["cols"], 3)
         for tile in placed:
@@ -463,7 +463,10 @@ class ShippedPluginsEndToEndTests(unittest.TestCase):
         import main
 
         root = Path(__file__).resolve().parent.parent
-        config = tomllib.loads((root / "config.toml").read_text(encoding="utf-8"))
+        config_path = root / "config.toml"
+        if not config_path.exists():
+            config_path = root / "config.example.toml"
+        config = tomllib.loads(config_path.read_text(encoding="utf-8"))
         modules = main.discover_plugins()
         self.assertIn("memtemp", modules)
         instances = main.instantiate_plugins(modules, config)
@@ -494,7 +497,11 @@ class ShippedPluginsEndToEndTests(unittest.TestCase):
         frame, tiles = render_tiles(shared, 480, 320, top=70, bottom=34)
         ids = {tile["id"] for tile in tiles}
         for name in instances:
-            self.assertIn(name, ids, name)
+            # a plugin folded into a fixed tile (h4x_tools -&gt; h4x-tools) is
+            # represented by that tile's id
+            if name in ids:
+                continue
+            self.assertIn(name.replace("_", "-"), ids, name)
         self.assertEqual(frame.size, (480, 320))
         for tile in tiles:
             self.assertEqual(
@@ -532,9 +539,10 @@ class BadUsbTileTests(unittest.TestCase):
             "categories": [{"name": "sec", "count": 1}, {"name": "", "count": 1}],
         }
 
-    def test_badusb_is_the_ninth_fixed_tile_and_never_duplicated_as_extra(self):
-        self.assertEqual(KNOWN_TILE_IDS[-1], "badusb")
-        self.assertEqual(len(KNOWN_TILE_IDS), 9)
+    def test_badusb_is_a_fixed_tile_after_loki_animation_and_never_duplicated_as_extra(self):
+        self.assertEqual(KNOWN_TILE_IDS.index("badusb"), KNOWN_TILE_IDS.index("loki_animation") + 1)
+        self.assertIn("flipper", KNOWN_TILE_IDS)
+        self.assertGreater(KNOWN_TILE_IDS.index("flipper"), KNOWN_TILE_IDS.index("badusb"))
         shared = _shared(badusb=self._base())
         shared["plugins"].append({"name": "badusb", "status": "active"})
         tiles = collect_tiles(shared)
@@ -608,6 +616,137 @@ class BadUsbTileTests(unittest.TestCase):
         for record in tile_records(placed):
             self.assertIn("id", record)
             self.assertIn("x", record)
+
+
+class FlipperTileTests(unittest.TestCase):
+    """The fixed FLIPPER tile: connection / battery / event count / last event."""
+
+    def _connected(self, **overrides):
+        state = {
+            "enabled": True,
+            "connected": True,
+            "transport": "usb",
+            "battery": 87,
+            "events": 12,
+            "last_event": "NFC read",
+        }
+        state.update(overrides)
+        return state
+
+    def test_flipper_is_a_fixed_tile_and_never_duplicated_as_extra(self):
+        self.assertIn("flipper", KNOWN_TILE_IDS)
+        self.assertGreater(KNOWN_TILE_IDS.index("flipper"), KNOWN_TILE_IDS.index("badusb"))
+        self.assertGreaterEqual(len(KNOWN_TILE_IDS), 10)
+        shared = _shared(flipper=self._connected())
+        shared["plugins"].append({"name": "flipper", "status": "active"})
+        tiles = collect_tiles(shared)
+        ids = [tile["id"] for tile in tiles]
+        self.assertEqual(ids.count("flipper"), 1)
+        self.assertEqual(ids, list(KNOWN_TILE_IDS))
+        tile = _tile(tiles, "flipper")
+        self.assertEqual(tile["title"], "FLIPPER")
+        self.assertEqual(tile["source"], "flipper")
+        self.assertEqual(tile["page"], "tools")
+
+    def test_flipper_tile_shows_connection_battery_event_count_and_last_event(self):
+        tile = _tile(collect_tiles(_shared(flipper=self._connected())), "flipper")
+        self.assertEqual(tile["tag"], "RUN")
+        self.assertEqual(tile["lines"], ["USB connected · 87%", "12 ev · NFC read"])
+        self.assertIn("USB connected", tile["text"])
+        self.assertIn("87%", tile["text"])
+        self.assertIn("12 ev", tile["text"])
+        self.assertIn("NFC read", tile["text"])
+
+        # battery as a nested dict / percent string, event_count key, dict last_event
+        alt = _tile(
+            collect_tiles(
+                _shared(
+                    flipper={
+                        "connected": True,
+                        "transport": "ble",
+                        "battery": {"level": 64},
+                        "event_count": 3,
+                        "last_event": {"type": "subghz", "text": "subghz tx"},
+                    }
+                )
+            ),
+            "flipper",
+        )
+        self.assertEqual(alt["tag"], "RUN")
+        self.assertEqual(alt["lines"], ["BLE connected · 64%", "3 ev · subghz tx"])
+
+        # flipper_events list supplies the count and the last event
+        events_tile = _tile(
+            collect_tiles(
+                _shared(
+                    flipper={"connected": True, "transport": "usb", "battery_pct": "55%"},
+                    flipper_events=["boot", {"name": "ir learn"}, "nfc read"],
+                )
+            ),
+            "flipper",
+        )
+        self.assertEqual(events_tile["lines"], ["USB connected · 55%", "3 ev · nfc read"])
+
+        # events int without a last event still shows the count
+        counted = _tile(
+            collect_tiles(_shared(flipper={"connected": True, "transport": "usb", "events": 4})),
+            "flipper",
+        )
+        self.assertEqual(counted["lines"], ["USB connected", "4 ev · idle"])
+
+    def test_flipper_tile_is_fb_for_mock_and_standby_and_opt_when_disabled_or_missing(self):
+        mock = _tile(
+            collect_tiles(
+                _shared(flipper={"transport": "mock", "battery": 80, "event_count": 3, "last_event": {"text": "scan"}})
+            ),
+            "flipper",
+        )
+        self.assertEqual(mock["tag"], "FB")
+        self.assertEqual(mock["lines"], ["mock · standby · 80%", "3 ev · scan"])
+
+        simulated = _tile(collect_tiles(_shared(flipper={"connected": True, "transport": "mock"})), "flipper")
+        self.assertEqual(simulated["tag"], "FB")
+        self.assertEqual(simulated["lines"][0], "mock · standby")
+
+        standby = _tile(
+            collect_tiles(_shared(flipper={"connected": False, "transport": "usb", "battery_pct": 50})),
+            "flipper",
+        )
+        self.assertEqual(standby["tag"], "FB")
+        self.assertEqual(standby["lines"][0], "USB standby · 50%")
+
+        disabled = _tile(collect_tiles(_shared(flipper={"enabled": False})), "flipper")
+        self.assertEqual(disabled["tag"], "OPT")
+        self.assertIn("disabled", disabled["text"])
+
+        missing = _tile(collect_tiles({}), "flipper")
+        self.assertEqual(missing["tag"], "OPT")
+        self.assertIn("not reporting", missing["text"])
+        self.assertIn("tap for controls", missing["text"])
+
+        junk = collect_tiles({"flipper": "junk", "flipper_events": "junk"})
+        tile = _tile(junk, "flipper")
+        self.assertIn(tile["tag"], TAG_COLORS)
+        self.assertTrue(tile["lines"])
+        low = (tile["text"] + " " + tile["title"]).lower()
+        self.assertNotIn("missing", low)
+        self.assertNotIn("unconfigured", low)
+        placed = layout_tiles(junk, 480, 320)
+        json.dumps(tile_records(placed))
+        for record in tile_records(placed):
+            self.assertIn("id", record)
+            self.assertIn("x", record)
+
+    def test_flipper_tile_renders_in_the_tools_grid_with_its_accent(self):
+        shared = _shared(flipper=self._connected())
+        frame, tiles = render_tiles(shared, 480, 320, top=0, bottom=150)
+        tile = _tile(tiles, "flipper")
+        self.assertEqual(
+            frame.getpixel((tile["x"] + 1, tile["y"] + tile["h"] // 2)),
+            tuple(tile["color"]),
+        )
+        lines = tiles_to_lines(tiles)
+        self.assertTrue(any("flipper" in line and "USB connected" in line for line in lines))
 
 
 class ToolsPageRealLokiUiTests(unittest.TestCase):
@@ -697,11 +836,12 @@ class ToolsPageRealLokiUiTests(unittest.TestCase):
         self.assertEqual(state["active_renderer"], "tools")
         tiles = state["tiles"]
         ids = {tile["id"] for tile in tiles}
-        self.assertEqual(len(tiles), 10)
+        self.assertEqual(len(tiles), len(KNOWN_TILE_IDS) + 1)
         self.assertIn("display-password", ids)
         self.assertIn("memtemp", ids)
         self.assertIn("pet_actions", ids)
         self.assertIn("badusb", ids)
+        self.assertIn("flipper", ids)
         chips = [(name, {"text": text}) for name, text in state["chips"].items()]
         dock_w = ui._dock_width(chips)
         self.assertGreater(dock_w, 0)

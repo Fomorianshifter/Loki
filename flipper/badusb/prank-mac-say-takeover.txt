@@ -1,0 +1,12 @@
+REM TITLE: Makes the Mac announce that Loki has taken over
+REM OS: macOS
+REM RISK: low - harmless fun
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+GUI SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN say "I am Loki. I have taken over this Mac."

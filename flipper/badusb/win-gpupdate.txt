@@ -1,0 +1,12 @@
+REM TITLE: Refreshes Group Policy with gpupdate /force
+REM OS: Windows 10/11
+REM RISK: medium - changes the system
+REM REQUIRES: Run dialog + cmd
+REM USAGE: arm + run on the target
+DELAY 700
+GUI r
+DELAY 800
+STRING cmd
+ENTER
+DELAY 1200
+STRINGLN gpupdate /force
