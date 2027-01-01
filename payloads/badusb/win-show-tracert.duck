@@ -1,0 +1,12 @@
+REM TITLE: Opens cmd and traces the route to 8.8.8.8
+REM OS: Windows 10/11
+REM RISK: low - no lasting change
+REM REQUIRES: Run dialog + cmd
+REM USAGE: arm + run on the target
+DELAY 700
+GUI r
+DELAY 800
+STRING cmd
+ENTER
+DELAY 1200
+STRINGLN tracert 8.8.8.8

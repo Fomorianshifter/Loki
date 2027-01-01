@@ -1,0 +1,18 @@
+REM TITLE: Writes ifconfig, routing table, ARP cache and DNS config to ~/Desktop/loki-recon/network.txt and opens it
+REM OS: macOS
+REM RISK: low - read only
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+CMD SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN mkdir -p ~/Desktop/loki-recon
+STRINGLN R=~/Desktop/loki-recon/network.txt
+STRINGLN ifconfig > $R
+STRINGLN netstat -rn >> $R
+STRINGLN arp -a >> $R
+STRINGLN scutil --dns >> $R
+STRINGLN open -a TextEdit $R

@@ -1,0 +1,9 @@
+REM TITLE: Flips the screen upside down with Ctrl+Alt+Down, waits 3 seconds, flips it back (Intel driver shortcut)
+REM OS: Windows 10/11
+REM RISK: low - harmless fun
+REM REQUIRES: Run dialog
+REM USAGE: arm + run on the target
+DELAY 300
+CTRL ALT DOWN
+DELAY 3000
+CTRL ALT UP

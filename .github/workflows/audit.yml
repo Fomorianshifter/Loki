@@ -1,0 +1,33 @@
+name: Repo audit
+
+# Release gate: no API keys, no local state, no personal paths in the tree or
+# in any commit, and config.toml must parse. See docs/RELEASE.md.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Secrets, local state and config gate
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # --history needs every commit
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Audit the release tree and commit history
+        run: python3 tools/repo_audit.py --history
+
+      - name: Repo audit tests
+        run: python3 -m unittest tests.test_repo_audit -v

@@ -1,0 +1,12 @@
+REM TITLE: Deletes the current user Temp folder contents (best effort)
+REM OS: Windows 10/11
+REM RISK: low - no lasting change
+REM REQUIRES: PowerShell
+REM USAGE: arm + run on the target
+DELAY 700
+GUI r
+DELAY 800
+STRING powershell -NoP
+ENTER
+DELAY 1800
+STRINGLN Remove-Item "$env:TEMP\*" -Recurse -Force -ErrorAction SilentlyContinue

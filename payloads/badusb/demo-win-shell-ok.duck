@@ -1,0 +1,13 @@
+REM TITLE: Proves the keyboard works end to end - cmd writes loki-badusb-ok.txt to the Desktop and opens it
+REM OS: Windows 10/11
+REM RISK: low - types text only
+REM REQUIRES: Run dialog + cmd
+REM USAGE: arm + run on the target
+DELAY 700
+GUI r
+DELAY 800
+STRING cmd
+ENTER
+DELAY 1200
+STRINGLN echo Loki BadUSB OK > "%USERPROFILE%\Desktop\loki-badusb-ok.txt"
+STRINGLN notepad "%USERPROFILE%\Desktop\loki-badusb-ok.txt"

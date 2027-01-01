@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Loki BadUSB</title>
+<style>
+    body { background: #0a0a0a; color: #e0e0e0; font-family: system-ui, sans-serif; margin: 0; }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 1rem; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 1rem; padding-bottom: 0.85rem; border-bottom: 1px solid #374151; }
+    h1 { font-size: 1.5rem; font-weight: 600; margin: 0; }
+    h2 { font-size: 1.05rem; margin: 0 0 0.65rem; color: #4ade80; }
+    a { color: #4ade80; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    nav a { margin-left: 0.85rem; display: inline-block; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; }
+    .panel { background: #161616; border: 1px solid #333; border-radius: 8px; padding: 1rem; margin-bottom: 1rem; }
+    .grid .panel { margin-bottom: 0; }
+    .muted { color: #9ca3af; }
+    .small { font-size: 0.8rem; }
+    .safety-row { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
+    .switch { display: inline-flex; align-items: center; gap: 0.6rem; background: #1f2937; color: #e5e7eb; border: 1px solid #4b5563; border-radius: 999px; padding: 0.45rem 0.9rem 0.45rem 0.5rem; font-size: 0.95rem; font-weight: 700; letter-spacing: 0.04em; cursor: pointer; }
+    .switch .knob { width: 2.3rem; height: 1.3rem; border-radius: 999px; background: #374151; position: relative; transition: background 0.15s; }
+    .switch .knob::after { content: ""; position: absolute; top: 0.15rem; left: 0.15rem; width: 1rem; height: 1rem; border-radius: 50%; background: #9ca3af; transition: left 0.15s, background 0.15s; }
+    .switch[aria-checked="true"] { background: #450a0a; border-color: #ef4444; color: #fecaca; }
+    .switch[aria-checked="true"] .knob { background: #b91c1c; }
+    .switch[aria-checked="true"] .knob::after { left: 1.15rem; background: #fee2e2; }
+    .badge { display: inline-block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; border-radius: 999px; padding: 0.1rem 0.5rem; border: 1px solid #4b5563; color: #d1d5db; }
+    .badge.hid { border-color: #4ade80; color: #86efac; }
+    .badge.sim { border-color: #facc15; color: #fde68a; }
+    .badge.warn { border-color: #ef4444; color: #fecaca; }
+    .btn { background: #1f2937; color: #86efac; border: 1px solid #374151; border-radius: 6px; padding: 0.35rem 0.75rem; font-size: 0.85rem; cursor: pointer; }
+    .btn:hover:not(:disabled) { background: #374151; }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn.run { color: #fca5a5; }
+    .btn.stop { color: #fecaca; border-color: #7f1d1d; }
+    .filters { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.4rem 0 0.6rem; align-items: center; }
+    .filters input { flex: 1 1 11rem; width: auto; }
+    .filters select { background: #0a0a0a; color: #e5e7eb; border: 1px solid #374151; border-radius: 6px; padding: 0.4rem 0.5rem; font-size: 0.85rem; }
+    .queue-item { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; border: 1px solid #2b2b2b; border-radius: 6px; padding: 0.35rem 0.6rem; margin-bottom: 0.4rem; background: #111; }
+    .queue-item .idx { color: #9ca3af; font-size: 0.8rem; margin-right: 0.4rem; }
+    .badge.cat { border-color: #f97316; color: #fdba74; }
+    .payload { border: 1px solid #2b2b2b; border-radius: 6px; padding: 0.6rem 0.75rem; margin-bottom: 0.6rem; background: #111; }
+    .payload.invalid { border-color: #7f1d1d; }
+    .payload-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+    .payload .row { display: flex; gap: 0.4rem; margin-top: 0.5rem; flex-wrap: wrap; }
+    textarea, input { width: 100%; box-sizing: border-box; background: #0a0a0a; color: #e5e7eb; border: 1px solid #374151; border-radius: 6px; padding: 0.45rem 0.55rem; font-family: ui-monospace, monospace; font-size: 0.85rem; }
+    textarea { min-height: 12rem; resize: vertical; margin-top: 0.5rem; }
+    label { display: block; font-size: 0.8rem; color: #9ca3af; margin-top: 0.5rem; }
+    .bar { height: 6px; background: #222; border-radius: 3px; overflow: hidden; margin-top: 0.45rem; }
+    .bar > div { height: 100%; background: #ef4444; width: 0; transition: width 0.2s; }
+    .history-row { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.85rem; padding: 0.25rem 0; border-bottom: 1px dashed #222; }
+    .history-row:last-child { border-bottom: 0; }
+    .ok { color: #86efac; }
+    .fail { color: #fca5a5; }
+    @media (max-width: 640px) { nav a { margin-left: 0; margin-right: 0.85rem; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+    <header>
+        <h1>Loki BadUSB</h1>
+        <nav aria-label="Loki pages">
+            <a href="/">Dashboard</a>
+            <a href="/stats">Stats</a>
+            <a href="/badusb">BadUSB</a>
+            <a href="/config">Settings</a>
+            <a href="/api/badusb">API JSON</a>
+        </nav>
+    </header>
+
+    <section class="panel" id="safety-panel" aria-label="Safety switch">
+        <h2>Safety switch</h2>
+        <div class="safety-row">
+            <button type="button" id="arm-switch" class="switch" role="switch" aria-checked="false">
+                <span class="knob" aria-hidden="true"></span>
+                <span id="arm-label">SAFE</span>
+            </button>
+            <div>
+                <div id="arm-note">OFF — arm the switch before a payload can run. It drops back to SAFE after one run or when the timer ends.</div>
+                <div id="arm-countdown" class="muted small"></div>
+            </div>
+            <div class="small">
+                <span id="backend-badge" class="badge">checking…</span>
+                <span id="device-badge" class="badge">device</span>
+                <span id="physical-badge" class="badge">no hardware switch</span>
+            </div>
+        </div>
+        <div class="bar" aria-hidden="true"><div id="progress-bar"></div></div>
+        <div class="safety-row" style="margin-top:0.6rem">
+            <div id="run-status" class="muted small" aria-live="polite">Idle.</div>
+            <button type="button" id="stop-btn" class="btn stop" disabled>STOP</button>
+        </div>
+    </section>
+
+    <div class="grid">
+        <section class="panel" aria-label="Payloads">
+            <h2>Payloads</h2>
+            <p class="muted small">Pick a Ducky Script, arm the switch, run it — or queue several with <strong>+ Queue</strong> and press <strong>Run queue</strong> once. Saved payloads live in the payloads folder and can be deleted here; bundled ones can be edited into a saved copy.</p>
+            <div class="filters">
+                <input id="payload-search" type="search" placeholder="Search name, tag or text…" autocomplete="off" aria-label="Search payloads">
+                <select id="payload-category" aria-label="Filter by category"><option value="">All categories</option></select>
+                <span id="payload-count" class="muted small"></span>
+            </div>
+            <div id="payload-list"><div class="muted small">Loading payloads…</div></div>
+        </section>
+
+        <section class="panel" aria-label="Payload editor">
+            <h2>Preview / editor</h2>
+            <label for="payload-name">Name (saved as &lt;name&gt;.duck)</label>
+            <input id="payload-name" type="text" maxlength="64" placeholder="my-payload" autocomplete="off">
+            <label for="payload-description">Description (optional, stored as the first REM)</label>
+            <input id="payload-description" type="text" maxlength="160" placeholder="What this payload does" autocomplete="off">
+            <label for="payload-script">Ducky Script</label>
+            <textarea id="payload-script" spellcheck="false" placeholder="REM my payload&#10;DELAY 500&#10;GUI r&#10;STRING notepad&#10;ENTER"></textarea>
+            <div class="safety-row" style="margin-top:0.6rem">
+                <button type="button" id="save-btn" class="btn">Save payload</button>
+                <button type="button" id="new-btn" class="btn">New / clear</button>
+                <span id="editor-note" class="muted small" aria-live="polite"></span>
+            </div>
+        </section>
+    </div>
+
+    <section class="panel" id="queue-panel" aria-label="Run queue" style="margin-top:1rem">
+        <h2>Run queue</h2>
+        <p class="muted small">One arm covers the whole queue: each payload starts as the previous one finishes cleanly. STOP or a disarm pauses the queue; the rest stays queued.</p>
+        <div id="queue-list"><div class="muted small">Queue is empty.</div></div>
+        <div class="safety-row" style="margin-top:0.6rem">
+            <button type="button" id="run-queue-btn" class="btn run" disabled>Run queue</button>
+            <button type="button" id="clear-queue-btn" class="btn" disabled>Clear queue</button>
+            <span id="queue-note" class="muted small" aria-live="polite"></span>
+        </div>
+    </section>
+
+    <section class="panel" aria-label="Recent runs" style="margin-top:1rem">
+        <h2>Recent runs</h2>
+        <div id="history-list"><div class="muted small">No runs yet.</div></div>
+    </section>
+</div>
+<script src="/static/badusb.js"></script>
+</body>
+</html>

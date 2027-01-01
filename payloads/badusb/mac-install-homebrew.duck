@@ -1,0 +1,12 @@
+REM TITLE: Installs Homebrew with the official install script
+REM OS: macOS
+REM RISK: medium - installs software
+REM REQUIRES: macOS Terminal, internet access
+REM USAGE: arm + run on the target
+DELAY 600
+CMD SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"

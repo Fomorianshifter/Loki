@@ -43,6 +43,30 @@ except ImportError as exc:  # pragma: no cover
 from dragon.palette import SHARED, palette_for
 from dragon.state import DragonState
 
+
+def _load_dragon_art():
+    """Import the v2 sprite-art module (plugins/dragon_art.py).
+
+    It normally imports as ``plugins.dragon_art`` (namespace package); when
+    the repo root is not on sys.path the module file is loaded by path.
+    """
+    try:
+        from plugins import dragon_art
+
+        return dragon_art
+    except Exception:
+        import importlib.util
+        from pathlib import Path
+
+        path = Path(__file__).resolve().parent.parent / "plugins" / "dragon_art.py"
+        spec = importlib.util.spec_from_file_location("loki_dragon_art", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+
+dragon_art = _load_dragon_art()
+
 TAU = 2.0 * math.pi
 
 BACKGROUND_NAMES = (
@@ -120,36 +144,6 @@ def _iround(value: float) -> int:
     return int(math.floor(value + 0.5))
 
 
-def _ink_ellipse(draw, box, fill, ink, border) -> None:
-    """Fill an ellipse with an even border-pixel ink outline around it."""
-    x0, y0, x1, y1 = (int(round(v)) for v in box)
-    if x1 < x0:
-        x0, x1 = x1, x0
-    if y1 < y0:
-        y0, y1 = y1, y0
-    if border > 0:
-        draw.ellipse((x0 - border, y0 - border, x1 + border, y1 + border), fill=ink)
-    draw.ellipse((x0, y0, x1, y1), fill=fill)
-
-
-def _ink_polygon(draw, points, fill, ink, border) -> None:
-    """Fill a polygon with an outward ink outline of border pixels."""
-    pts = [(int(round(px)), int(round(py))) for px, py in points]
-    if border > 0:
-        draw.polygon(pts, fill=ink)
-        draw.line(pts + [pts[0]], fill=ink, width=border * 2, joint="curve")
-    draw.polygon(pts, fill=fill)
-
-
-def _ink_line(draw, points, fill, ink, width, border) -> None:
-    """Draw a fat polyline with an ink border on both sides."""
-    pts = [(int(round(px)), int(round(py))) for px, py in points]
-    width = max(1, int(width))
-    if border > 0:
-        draw.line(pts, fill=ink, width=width + 2 * int(border), joint="curve")
-    draw.line(pts, fill=fill, width=width, joint="curve")
-
-
 class DragonAnimator:
     """Renders one RGB or RGBA Pillow frame per call to render().
 
@@ -205,7 +199,14 @@ class DragonAnimator:
         self._reaction: str | None = None
         self._reaction_started = 0.0
         self._reaction_until = 0.0
+        self._reaction_seconds = 0.0
         self._pose = (0, 0, 0)
+        self._anim = "idle"
+        self._frame = 0
+        self._bbox: list[int] | None = None
+        self._body_bbox: list[int] | None = None
+        self._facing = 1
+        self._walking = False
 
         self._map_source = None
         self._map_panel = None
@@ -273,15 +274,30 @@ class DragonAnimator:
         """Set the plugin summary drawn in the top-right corner."""
         self._plugin_lines = [str(line).strip() for line in (lines or []) if str(line).strip()]
 
-    def start_reaction(self, kind: str, seconds: float) -> None:
-        """Start a tickle or tantrum reaction. Thread-safe."""
-        if kind not in {"tickle", "tantrum"}:
-            return
+    def start_reaction(self, kind: str, seconds: float | None = None):
+        """Start a reaction: tickle, tantrum, eat, play, roar or blink.
+
+        Aliases such as feed/rawr/pounce are normalised.  *seconds* defaults
+        to the kind's own duration.  Returns the normalised kind, or None
+        when *kind* is unknown.  Thread-safe.
+        """
+        name = dragon_art.normalize_reaction(kind)
+        if name is None:
+            return None
+        if seconds is None:
+            seconds = dragon_art.reaction_seconds(name)
+        try:
+            duration = float(seconds)
+        except (TypeError, ValueError):
+            duration = dragon_art.reaction_seconds(name)
+        duration = max(0.2, min(30.0, duration))
         now = time.monotonic()
         with self._reaction_lock:
-            self._reaction = kind
+            self._reaction = name
             self._reaction_started = now
-            self._reaction_until = now + max(0.2, float(seconds))
+            self._reaction_until = now + duration
+            self._reaction_seconds = duration
+        return name
 
     def current_reaction(self) -> tuple[str | None, float]:
         """Return (kind, seconds since it started), or (None, 0) when idle."""
@@ -290,6 +306,31 @@ class DragonAnimator:
             if self._reaction and now < self._reaction_until:
                 return self._reaction, now - self._reaction_started
             return None, 0.0
+
+    def anim_state(self) -> dict:
+        """Snapshot of the last drawn frame's animation state.
+
+        ``name`` is the animation currently visible (idle, walk, sleep,
+        blink, scared, egg, or the reaction kind); ``bbox`` is the drawn
+        sprite box ``[x0, y0, x1, y1]`` in frame pixels (None before the
+        first render) and ``body_bbox`` the same without reaction effects.
+        """
+        reaction, age = self.current_reaction()
+        with self._reaction_lock:
+            seconds = self._reaction_seconds
+        return {
+            "name": self._anim,
+            "reaction": reaction or "",
+            "reaction_age": round(age, 2),
+            "reaction_seconds": round(seconds, 2),
+            "frame": self._frame,
+            "facing": self._facing,
+            "walking": self._walking,
+            "sprite": "v2",
+            "reactions": list(dragon_art.REACTION_KINDS),
+            "bbox": list(self._bbox) if self._bbox else None,
+            "body_bbox": list(self._body_bbox) if self._body_bbox else None,
+        }
 
     # Frame composition
 
@@ -308,6 +349,8 @@ class DragonAnimator:
 
         scared = bool(alert)
         reaction, reaction_age = (None, 0.0) if scared else self.current_reaction()
+        with self._reaction_lock:
+            reaction_seconds = self._reaction_seconds
         panel = self._map_panel
         map_top = self.height if panel is None else self.height - panel.height
 
@@ -353,19 +396,74 @@ class DragonAnimator:
         elif reaction == "tantrum":
             cx += _iround(math.sin(reaction_age * 40.0) * 4)
             cy += _iround(abs(math.sin(reaction_age * 9.0)) * 5)
+        elif reaction == "play":
+            seconds = reaction_seconds or dragon_art.reaction_seconds("play")
+            progress = max(0.0, min(1.0, reaction_age / max(0.2, seconds)))
+            cy -= _iround(math.sin(progress * math.pi) * 4.0 * scale)
+        elif reaction == "roar":
+            cx += _iround(math.sin(reaction_age * 42.0) * 1.5)
+        elif reaction == "eat":
+            cy += _iround(math.sin(reaction_age * 18.0) * scale)
 
         self._pose = (cx, cy, scale)
+        self._frame = int(frame)
 
+        # The v2 sprite + reaction effects live in plugins/dragon_art.py; the
+        # pen scales design units by the stage scale and tracks the drawn box.
+        ow = max(2, _iround(2.2 * scale))
+        pen = dragon_art._Pen(draw, cx, cy, scale, ow)
+        pal = palette_for(state.mood_name)
         if state.stage == "egg":
-            self._draw_egg(img, cx, cy, state, frame, scale, stage_bottom)
-            draw = ImageDraw.Draw(img)
+            progress = dragon_art.egg_progress(state)
+            dragon_art.draw_egg(pen, state=state, frame=frame, fps=fps, pal=pal, progress=progress)
+            self._bbox = pen.bbox()
+            self._body_bbox = list(self._bbox)
+            caption = "Keep Loki company to hatch!"
+            cap_y = min(cy + _iround(95 * scale), stage_bottom - 13)
+            self._draw_caption(draw, cx, cap_y, caption, pal["egg_caption"])
+            if reaction is not None:
+                anim_name = reaction
+            elif progress > 0.5:
+                anim_name = "egg_hope"
+            else:
+                anim_name = "egg"
+            self._facing = 1
+            self._walking = False
         else:
-            self._draw_dragon(draw, cx, cy, state, frame, scared=scared, walk=walk, reaction=reaction)
-
-        if reaction == "tickle":
-            self._draw_sparkles(draw, cx, cy, reaction_age)
-        elif reaction == "tantrum":
-            self._draw_tantrum(draw, cx, cy, reaction_age)
+            shadow = pal["shadow"]
+            shadow_fill = shadow + (120,) if self.transparent else shadow
+            blink = self.blink_enabled and self._is_periodic_blink(frame)
+            dragon_art.draw_dragon(
+                pen, state=state, frame=frame, fps=fps, pal=pal, reaction=reaction,
+                reaction_age=reaction_age, reaction_seconds=reaction_seconds,
+                scared=scared, blink=blink, walk=walk, shadow_fill=shadow_fill,
+            )
+            self._body_bbox = pen.bbox()
+            if reaction is not None:
+                dragon_art.draw_reaction_fx(
+                    pen, kind=reaction, age=reaction_age, seconds=reaction_seconds,
+                    state=state, pal=pal, font=self._font,
+                )
+            self._bbox = pen.bbox()
+            if state.stage == "adult":
+                caption = "Ancient flame awakens"
+                cap_y = cy + _iround((80 if self._layout_scale >= 1.0 else 74) * scale)
+                self._draw_caption(draw, cx, cap_y, caption, pal["caption"])
+            if scared:
+                anim_name = "scared"
+            elif reaction is not None:
+                anim_name = reaction
+            elif walk and walk.get("walking"):
+                anim_name = "walk"
+            elif state.mood_name == "sleepy":
+                anim_name = "sleep"
+            elif blink:
+                anim_name = "blink"
+            else:
+                anim_name = "idle"
+            self._facing = int(walk.get("facing", 1)) if walk else 1
+            self._walking = bool(walk and walk.get("walking"))
+        self._anim = anim_name
 
         if self.plugin_overlay:
             self._draw_plugin_overlay(draw)
@@ -774,307 +872,7 @@ class DragonAnimator:
         draw.text((text_x + 1, y + 1), text, font=self._font, fill=ink)
         draw.text((text_x, y), text, font=self._font, fill=color)
 
-    # Reactions
-
-    def _draw_sparkles(self, draw: ImageDraw.ImageDraw, cx: int, cy: int, age: float) -> None:
-        pal = SHARED
-        colors = (pal["sparkle_a"], pal["sparkle_b"], pal["sparkle_c"], pal["sparkle_d"])
-        k = max(0.4, self._layout_scale)
-        for index in range(9):
-            angle = index * (TAU / 9) + age * 2.2
-            radius = (78 + 18 * math.sin(age * 6 + index)) * k
-            sx = cx + _iround(math.cos(angle) * radius * 1.25)
-            sy = cy - 10 + _iround(math.sin(angle) * radius * 0.8)
-            size = 3 + _iround(3 * (0.5 + 0.5 * math.sin(age * 9 + index * 1.7)))
-            color = colors[index % len(colors)]
-            draw.line((sx - size, sy, sx + size, sy), fill=color, width=2)
-            draw.line((sx, sy - size, sx, sy + size), fill=color, width=2)
-
-    def _draw_tantrum(self, draw: ImageDraw.ImageDraw, cx: int, cy: int, age: float) -> None:
-        pal = SHARED
-        puff = int((age * 12) % 14)
-        k = max(0.4, self._layout_scale)
-        for side in (-1, 1):
-            px = cx + side * int((70 + puff) * k)
-            py = cy - int(70 * k) - puff // 2
-            draw.ellipse((px - 7, py - 5, px + 7, py + 5), fill=pal["puff"])
-            draw.ellipse((px + side * 8 - 4, py - 9, px + side * 8 + 4, py - 1), fill=pal["puff_shade"])
-        label = "Hmph!"
-        draw.text((cx + int(58 * k), cy - int(96 * k)), label, font=self._font, fill=pal["hmph"])
-
-    # Egg
-
-    def _draw_egg(self, img: Image.Image, cx: int, cy: int, state: DragonState, frame: int, scale: float, stage_bottom: int) -> None:
-        pal = SHARED
-        ink = pal["ink"]
-        sprite = Image.new("RGBA", (180, 200), (0, 0, 0, 0))
-        draw = ImageDraw.Draw(sprite)
-        ex, ey = 90, 100
-
-        pulse = _iround((math.sin(TAU * frame / max(1.0, 3.0 * self.fps)) + 1) * 2.5)
-        draw.arc(
-            (ex - 65 - pulse, ey - 84 - pulse, ex + 65 + pulse, ey + 84 + pulse),
-            190,
-            350,
-            fill=pal["glow"],
-            width=2,
-        )
-        _ink_ellipse(draw, (ex - 55, ey - 76, ex + 55, ey + 76), pal["egg"], ink, 3)
-        draw.ellipse((ex + 14, ey - 18, ex + 42, ey + 40), fill=pal["egg_shade"])
-        draw.ellipse((ex - 34, ey - 55, ex - 12, ey - 22), fill=pal["egg_light"])
-        draw.ellipse((ex - 30, ey - 51, ex - 23, ey - 41), fill=pal["eye_white"])
-
-        # Cracks grow with XP toward the hatchling threshold
-        hatch_xp = state._thresholds.get("hatchling", 5)
-        crack_count = min(4, int(state.xp * 4 / max(1, hatch_xp)))
-        for n in range(crack_count):
-            off = n * 11 - 17
-            draw.line(
-                [(ex + off, ey - 22), (ex + off + 8, ey - 3), (ex + off - 3, ey + 17)],
-                fill=pal["egg_crack"],
-                width=2,
-            )
-
-        if scale != 1.0:
-            size = (max(1, _iround(180 * scale)), max(1, _iround(200 * scale)))
-            sprite = sprite.resize(size, Image.NEAREST)
-        px = cx - _iround(90 * scale)
-        py = cy - _iround(100 * scale)
-        img.paste(sprite, (px, py), sprite)
-
-        draw = ImageDraw.Draw(img)
-        caption = "Keep Loki company to hatch!"
-        cap_y = min(cy + _iround(95 * scale), stage_bottom - 13)
-        self._draw_caption(draw, cx, cap_y, caption, pal["egg_caption"])
-
-    # Dragon
-
-    def _draw_dragon(
-        self,
-        draw: ImageDraw.ImageDraw,
-        x: int,
-        y: int,
-        state: DragonState,
-        frame: int,
-        scared: bool = False,
-        walk: dict | None = None,
-        reaction: str | None = None,
-    ) -> None:
-        scale = _STAGE_SCALE.get(state.stage, 1.0) * self._layout_scale
-        pal = palette_for(state.mood_name)
-        ink = pal["ink"]
-        body = pal["base"]
-        light = pal["light"]
-        shade = pal["shade"]
-
-        def s(v: float) -> int:
-            return _iround(v * scale)
-
-        ow = max(2, _iround(2.2 * scale))
-        fps = max(1.0, float(self.fps))
-        shadow = pal["shadow"]
-        shadow_fill = shadow + (120,) if self.transparent else shadow
-
-        # Ground shadow anchors the dragon instead of letting it appear to float.
-        draw.ellipse((x - s(92), y + s(50), x + s(92), y + s(66)), fill=shadow_fill)
-
-        # Tail: three-point taper with a lagged sway, ink outline and barb.
-        tail_theta = TAU * frame / (3.0 * fps)
-        sway_tip = _iround(math.sin(tail_theta) * s(8))
-        sway_mid = _iround(math.sin(tail_theta - 0.7) * s(4.5))
-        t0 = (x - s(24), y + s(40))
-        t1 = (x - s(64), y + s(47) + sway_mid)
-        t2 = (x - s(104), y + s(36) + sway_tip)
-        w1 = max(4, s(18))
-        w2 = max(3, s(12))
-        draw.line((t0, t1), fill=ink, width=w1 + 2 * ow, joint="curve")
-        draw.ellipse((t1[0] - (w1 // 2 + ow), t1[1] - (w1 // 2 + ow), t1[0] + w1 // 2 + ow, t1[1] + w1 // 2 + ow), fill=ink)
-        draw.line((t1, t2), fill=ink, width=w2 + 2 * ow, joint="curve")
-        draw.ellipse((t2[0] - (w2 // 2 + ow), t2[1] - (w2 // 2 + ow), t2[0] + w2 // 2 + ow, t2[1] + w2 // 2 + ow), fill=ink)
-        draw.line((t0, t1), fill=body, width=w1)
-        draw.ellipse((t1[0] - w1 // 2, t1[1] - w1 // 2, t1[0] + w1 // 2, t1[1] + w1 // 2), fill=body)
-        draw.line((t1, t2), fill=body, width=w2)
-        draw.ellipse((t2[0] - w2 // 2, t2[1] - w2 // 2, t2[0] + w2 // 2, t2[1] + w2 // 2), fill=body)
-        draw.line(
-            (t0[0], t0[1] - s(4), t1[0], t1[1] - s(4), t2[0] + s(4), t2[1] - s(3)),
-            fill=light,
-            width=max(2, s(4)),
-            joint="curve",
-        )
-        barb = [(t2[0] + s(3), t2[1]), (t2[0] - s(14), t2[1] - s(11)), (t2[0] - s(10), t2[1] + s(8))]
-        _ink_polygon(draw, barb, pal["bone"], ink, max(1, ow - 1))
-
-        # Dorsal spines ride the top of the tail.
-        def tail_point(fraction: float):
-            if fraction <= 0.5:
-                u = fraction / 0.5
-                return (t0[0] + (t1[0] - t0[0]) * u, t0[1] + (t1[1] - t0[1]) * u)
-            u = (fraction - 0.5) / 0.5
-            return (t1[0] + (t2[0] - t1[0]) * u, t1[1] + (t2[1] - t1[1]) * u)
-
-        for fraction in (0.2, 0.36, 0.52, 0.68):
-            px, py = tail_point(fraction)
-            px = _iround(px)
-            py = _iround(py) - s(6)
-            spike = [(px - s(4), py + s(3)), (px, py - s(9)), (px + s(5), py + s(3))]
-            _ink_polygon(draw, spike, pal["bone"], ink, max(1, ow - 1))
-
-        # Wings sit behind the body; the tip leads the mid joint by a few degrees.
-        wing_theta = TAU * frame / (2.0 * fps)
-        flap = _iround(math.sin(wing_theta) * s(8.5))
-        flap_mid = _iround(math.sin(wing_theta - 0.5) * s(5.0))
-        for side in (-1, 1):
-            wing = [
-                (x + side * s(24), y - s(22)),
-                (x + side * s(55), y - s(44) - flap_mid),
-                (x + side * s(88), y - s(78) - flap),
-                (x + side * s(82), y - s(36) - _iround((flap + flap_mid) * 0.5)),
-                (x + side * s(68), y - s(8)),
-                (x + side * s(59), y + s(17)),
-                (x + side * s(42), y + s(2)),
-            ]
-            _ink_polygon(draw, wing, pal["wing"], ink, ow)
-            draw.polygon([wing[0], wing[3], wing[4], wing[6]], fill=pal["wing_dark"])
-            root = (x + side * s(27), y - s(20))
-            for tip in (wing[1], wing[3], wing[4], wing[5]):
-                draw.line((root, tip), fill=pal["wing_rib"], width=max(1, s(2)))
-            draw.line(
-                (
-                    (wing[0][0] - side * s(1), wing[0][1] + s(2)),
-                    (wing[1][0] - side * s(2), wing[1][1] + s(2)),
-                    (wing[2][0] - side * s(3), wing[2][1] + s(4)),
-                ),
-                fill=pal["wing_edge"],
-                width=max(2, s(2)),
-                joint="curve",
-            )
-
-        # Back legs are partially hidden by the body.
-        for side in (-1, 1):
-            leg_x = x + side * s(25)
-            _ink_ellipse(draw, (leg_x - s(17), y + s(36), leg_x + s(15), y + s(64)), shade, ink, ow)
-            draw.line((leg_x - s(6), y + s(60), leg_x + s(10), y + s(62)), fill=pal["bone"], width=max(2, s(3)))
-
-        # Torso, far-side shade, belly plates and shoulder scales.
-        _ink_ellipse(draw, (x - s(42), y - s(18), x + s(42), y + s(64)), body, ink, ow)
-        draw.ellipse((x + s(14), y - s(6), x + s(40), y + s(54)), fill=shade)
-        draw.ellipse((x - s(27), y + s(1), x + s(17), y + s(62)), fill=pal["belly_shade"])
-        draw.ellipse((x - s(25), y + s(3), x + s(14), y + s(60)), fill=pal["belly"])
-        draw.ellipse((x - s(21), y + s(6), x - s(5), y + s(20)), fill=pal["belly_light"])
-        for plate in range(4):
-            plate_y = y + s(20 + plate * 10)
-            draw.arc(
-                (x - s(22), plate_y - s(5), x + s(12), plate_y + s(7)),
-                12,
-                168,
-                fill=pal["belly_line"],
-                width=max(1, s(2)),
-            )
-        for row in range(2):
-            for col in range(2):
-                sx = x + s(21 + col * 8 + (row % 2) * 3)
-                sy = y + s(6 + row * 9)
-                draw.arc(
-                    (sx - s(4), sy - s(3), sx + s(4), sy + s(4)),
-                    195,
-                    345,
-                    fill=light,
-                    width=max(1, s(2)),
-                )
-
-        # Neck and back spines tuck behind the head.
-        _ink_ellipse(draw, (x - s(29), y - s(44), x + s(26), y - s(2)), shade, ink, ow)
-        draw.ellipse((x - s(22), y - s(30), x + s(16), y - s(10)), fill=pal["deep"])
-        for i in range(3):
-            sx = x - s(16 + i * 8)
-            sy = y - s(12 - i * 3)
-            spike = [(sx - s(4), sy + s(2)), (sx, sy - s(10)), (sx + s(5), sy + s(2))]
-            _ink_polygon(draw, spike, pal["bone"], ink, max(1, ow - 1))
-
-        # Head with a far-side shade and two horns.
-        _ink_ellipse(draw, (x - s(37), y - s(70), x + s(37), y + s(1)), body, ink, ow)
-        draw.ellipse((x + s(16), y - s(56), x + s(35), y - s(16)), fill=shade)
-        for side in (-1, 1):
-            horn = [(x + side * s(25), y - s(56)), (x + side * s(19), y - s(89)), (x + side * s(6), y - s(55))]
-            _ink_polygon(draw, horn, pal["bone"], ink, max(1, ow - 1))
-            draw.line((horn[2], horn[1]), fill=pal["bone_shade"], width=max(1, s(2)))
-            draw.line(
-                [(x + side * s(21), y - s(60)), (x + side * s(18), y - s(82))],
-                fill=pal["bone_light"],
-                width=max(1, s(2)),
-            )
-
-        # Eyes: amber irises with slit pupils, blink arcs, wide scared whites.
-        eye_y = y - s(38)
-        sleeping = state.mood_name == "sleepy"
-        iris = pal["iris_sleepy"] if sleeping else pal["iris"]
-        blink = (sleeping or (self.blink_enabled and self._is_periodic_blink(frame))) and not scared
-        for ex in (x - s(14), x + s(14)):
-            if scared:
-                _ink_ellipse(draw, (ex - s(11), eye_y - s(8), ex + s(11), eye_y + s(15)), pal["eye_white"], ink, max(1, ow - 1))
-                draw.ellipse((ex - s(4), eye_y - s(1), ex + s(4), eye_y + s(9)), fill=pal["pupil"])
-                draw.ellipse((ex - s(3), eye_y, ex - s(1), eye_y + s(3)), fill=pal["glint"])
-                continue
-            if blink:
-                draw.arc((ex - s(8), eye_y + s(1), ex + s(8), eye_y + s(12)), 15, 165, fill=ink, width=max(2, s(3)))
-                continue
-            draw.ellipse((ex - s(8), eye_y - s(3), ex + s(8), eye_y + s(12)), fill=ink)
-            draw.ellipse((ex - s(6), eye_y - s(1), ex + s(6), eye_y + s(10)), fill=iris)
-            draw.ellipse((ex - s(5), eye_y + s(5), ex + s(5), eye_y + s(10)), fill=pal["iris_dark"])
-            draw.ellipse((ex - s(2), eye_y + s(1), ex + s(2), eye_y + s(10)), fill=pal["pupil"])
-            draw.ellipse((ex - s(2), eye_y + s(1), ex, eye_y + s(4)), fill=pal["glint"])
-
-        # Muzzle, nostrils and expression.
-        draw.ellipse((x - s(19), y - s(21), x + s(19), y - s(3)), fill=light)
-        for side in (-1, 1):
-            nx = x + side * s(9)
-            draw.ellipse((nx - s(2), y - s(16), nx + s(2), y - s(12)), fill=shade)
-        mouth_y = y - s(14)
-        mouth_color = pal["mouth"]
-        if reaction == "tantrum":
-            draw.arc((x - s(12), mouth_y + s(3), x + s(12), mouth_y + s(12)), 190, 350, fill=mouth_color, width=max(2, s(2)))
-        elif scared:
-            draw.ellipse((x - s(7), mouth_y, x + s(7), mouth_y + s(11)), fill=mouth_color)
-        elif state.mood_name == "grumpy":
-            draw.line((x - s(12), mouth_y + s(3), x + s(12), mouth_y - s(2)), fill=mouth_color, width=max(2, s(2)))
-        else:
-            draw.arc((x - s(12), mouth_y - s(2), x + s(12), mouth_y + s(10)), 5, 170, fill=mouth_color, width=max(2, s(2)))
-
-        # Front feet: always drawn so the silhouette stays put at rest and at
-        # the start of a walk; stride and lift come from the walk pose.
-        walking = bool(walk and walk.get("walking"))
-        squash = int(walk.get("squash", 0)) if walk else 0
-        facing = walk.get("facing", 1) if walk else 1
-        swing_value = float(walk.get("swing", 0.0)) if walk else 0.0
-        lift_value = float(walk.get("lift", 0.0)) if walk else 0.0
-        for side, phase_sign in ((-1, 1), (1, -1)):
-            stride = swing_value * phase_sign * facing if walking else 0.0
-            lifted = lift_value if (walking and stride > 0) else 0.0
-            foot_x = x + side * s(30) + (_iround(stride * s(20)) if walking else 0)
-            lift_px = _iround(lifted * s(10))
-            foot_top = y - squash + s(49) - lift_px
-            foot_bottom = y - squash + s(72) - lift_px
-            _ink_ellipse(draw, (foot_x - s(16), foot_top, foot_x + s(16), foot_bottom), body, ink, ow)
-            toe_y = foot_bottom - s(5)
-            draw.line((foot_x - s(8), toe_y, foot_x + s(8), toe_y), fill=pal["bone"], width=max(2, s(3)))
-
-        # Forearms over the chest finish in pale claws.
-        for side in (-1, 1):
-            arm_x = x + side * s(29)
-            _ink_line(draw, [(arm_x, y + s(14)), (arm_x - side * s(3), y + s(41))], shade, ink, max(3, s(11)), ow)
-            _ink_line(
-                draw,
-                [(arm_x - side * s(3), y + s(41)), (arm_x + side * s(5), y + s(45))],
-                pal["bone"],
-                ink,
-                max(2, s(4)),
-                max(1, ow - 1),
-            )
-
-        if state.stage == "adult":
-            caption = "Ancient flame awakens"
-            cap_y = y + s(80 if self._layout_scale >= 1.0 else 74)
-            self._draw_caption(draw, x, cap_y, caption, pal["caption"])
+    # (v2 sprite, egg and reaction effects are drawn by plugins/dragon_art.py)
 
     # Blink schedule
 

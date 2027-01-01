@@ -1,0 +1,29 @@
+#!/bin/sh
+# Loki pre-commit hook — stop secrets and local state before they enter a commit.
+#
+# Enable once per checkout:
+#   git config core.hooksPath .githooks
+#
+# Runs the same release audit as CI on the release tree (tracked + staged +
+# untracked-not-ignored files). Skips quietly when Python 3 is not available
+# (the CI audit still runs on push). Bypass for one commit: git commit --no-verify
+PY="${PYTHON:-python3}"
+if ! command -v "$PY" >/dev/null 2>&1; then
+    PY=python
+fi
+if ! command -v "$PY" >/dev/null 2>&1; then
+    echo "pre-commit: python not found, skipping repo audit" >&2
+    exit 0
+fi
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+if [ ! -f "$ROOT/tools/repo_audit.py" ]; then
+    exit 0
+fi
+if "$PY" "$ROOT/tools/repo_audit.py" --root "$ROOT" -q; then
+    exit 0
+fi
+echo "" >&2
+echo "pre-commit: blocked — the release audit found secrets / local state / a broken config.toml." >&2
+echo "Run:  $PY tools/repo_audit.py" >&2
+echo "Fix the findings (docs/RELEASE.md), or bypass once with: git commit --no-verify" >&2
+exit 1

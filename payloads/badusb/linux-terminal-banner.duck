@@ -1,0 +1,10 @@
+REM TITLE: Opens a terminal and prints a dated Loki banner
+REM OS: Linux
+REM RISK: low - no lasting change
+REM REQUIRES: Linux terminal
+REM USAGE: arm + run on the target
+DELAY 500
+CTRL ALT t
+DELAY 900
+STRING echo "Loki was here: $(date)"
+ENTER

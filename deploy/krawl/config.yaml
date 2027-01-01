@@ -223,13 +223,13 @@ enrichment:
   vpndetection_api_key: ""
 
 tarpit:
-  enabled: false  # Opt-in: trap AI agents with slow responses and random text
+  enabled: false  # Opt-in: trap AI crawlers with slow responses and random text
   delay_seconds: 5  # Extra delay (seconds) added to each response when tarpit is active
 
 # Custom honeypot page. Optional {counter} and {content} placeholders.
 # custom_template_path: "/path/to/custom_page.html"
 
-# AI-generated deception pages via OpenRouter or OpenAI. For a self-hosted LLM,
+# AI-composed deception pages (LLM via OpenRouter or OpenAI). For a self-hosted LLM,
 # set provider to "openai" and point openai_base_url at its endpoint.
 ai:
   enabled: false
@@ -239,9 +239,9 @@ ai:
   api_key: "" # set your OpenAI or OpenRouter API key here
   model: "" # for example nvidia/nemotron-3-super-120b-a12b:free or gpt-5.1-mini
   timeout: 300  # Request timeout in seconds for API calls
-  max_daily_requests: 100  # Limit the number of AI-generated responses per day
+  max_daily_requests: 100  # Limit the number of AI replies per day
   reasoning: 
-    enabled: false # Enable advanced reasoning for AI-generated responses (works only for OpenRouter's models with reasoning)
+    enabled: false # Enable advanced reasoning for AI replies (works only for OpenRouter's models with reasoning)
     effort: "medium"  # "none", "minimal", "low", "medium", "high", "xhigh" (doc: https://openrouter.ai/docs/guides/best-practices/reasoning-tokens)
   # Only {path} and {query_part} are substituted — any other brace raises a
   # KeyError and kills generation, so avoid literal braces in this prompt.

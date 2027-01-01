@@ -1,0 +1,9 @@
+REM TITLE: Reboots the Loki Pi
+REM OS: Loki Pi (Raspberry Pi OS)
+REM RISK: medium - restarts the Pi or its service
+REM REQUIRES: terminal on the Loki Pi, sudo password
+REM USAGE: run in a terminal on the Loki Pi
+DELAY 500
+CTRL ALT t
+DELAY 1000
+STRINGLN sudo reboot

@@ -1,0 +1,12 @@
+REM TITLE: Opens the Rickroll, a random Wikipedia page and a Loki search in the default browser
+REM OS: macOS
+REM RISK: low - harmless fun
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+CMD SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN open https://youtu.be/dQw4w9WgXcQ https://en.wikipedia.org/wiki/Special:Random https://www.google.com/search?q=loki+badusb

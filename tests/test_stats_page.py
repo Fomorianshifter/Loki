@@ -31,11 +31,11 @@ def _stub_engines():
             "summary": "WiFi recon + handshake capture (API engine)",
             "install": "apt install bettercap",
         },
-        "hcxdumptool": {
-            "name": "hcxdumptool",
+        "mimikatz": {
+            "name": "mimikatz",
             "status": "missing",
-            "summary": "PMKID + handshake dumper",
-            "install": "apt install hcxdumptool",
+            "summary": "Windows credential dumper (LSASS dump + SAM/SYSTEM hives)",
+            "install": "apt-get install mimikatz (Kali) or pip install pypykatz",
         },
         "kismet": {
             "name": "kismet",
@@ -44,11 +44,11 @@ def _stub_engines():
             "last_error": "exit code 1",
             "install": "apt install kismet",
         },
-        "wifite": {
-            "name": "wifite",
+        "wifite2": {
+            "name": "wifite2",
             "status": "idle",
-            "summary": "Automated Wifite2 attack loop",
-            "install": "pip install wifite or git clone wifite2",
+            "summary": "Wifite2 automated attack loop (WPS / WPA / WPA3 / WEP)",
+            "install": "apt install wifite (wifite2) or git clone https://github.com/kimocoder/wifite2",
         },
         "airgeddon": {
             "name": "airgeddon",
@@ -719,9 +719,9 @@ class TestStatsPayload(StatsTestBase):
             self.assertIn(name, engines)
         expected_engine_states = {
             "bettercap": "RUN",
-            "hcxdumptool": "FALLBACK",
+            "mimikatz": "FALLBACK",
             "kismet": "FALLBACK",
-            "wifite": "RUN",
+            "wifite2": "RUN",
             "airgeddon": "FALLBACK",
             "marauder": "HW",
             "gps": "RUN",
@@ -736,8 +736,9 @@ class TestStatsPayload(StatsTestBase):
             self.assertEqual(engines[name]["state"], state, name)
 
         self.assertIn("pid 4242", engines["bettercap"]["reason"])
-        self.assertIn("hcxdumptool", engines["hcxdumptool"]["reason"])
-        self.assertIn("sudo apt install hcxdumptool", engines["hcxdumptool"]["fix"])
+        self.assertIn("mimikatz", engines["mimikatz"]["reason"])
+        self.assertIn("sudo apt-get install -y mimikatz", engines["mimikatz"]["fix"])
+        self.assertIn("pypykatz", engines["mimikatz"]["fix"])
         self.assertEqual(engines["kismet"]["reason"], "exit code 1")
         self.assertIn("sudo apt install kismet", engines["kismet"]["fix"])
         self.assertIn("ESP32 Marauder", engines["marauder"]["reason"])
@@ -748,7 +749,8 @@ class TestStatsPayload(StatsTestBase):
         self.assertIn("email", engines["onlinehashcrack"]["fix"])
         self.assertIn("wrote index", engines["webgpsmap"]["reason"])
         self.assertIn("exported 4 rows", engines["wigle"]["reason"])
-        self.assertIn("git clone", engines["wifite"]["fix"])
+        self.assertIn("git clone", engines["wifite2"]["fix"])
+        self.assertIn("kimocoder/wifite2", engines["wifite2"]["fix"])
         self.assertIn("airgeddon", engines["airgeddon"]["fix"])
 
         for name in ("loki_animation", "capture_engines", "themes", "ai_brain", "krawl_honeypot", "display-password"):
@@ -800,16 +802,16 @@ class TestStatsPayload(StatsTestBase):
                     "fix_command": "sudo systemctl restart loki",
                 },
                 {
-                    "id": "engine:hcxdumptool",
-                    "name": "hcxdumptool",
+                    "id": "engine:mimikatz",
+                    "name": "mimikatz",
                     "kind": "engine",
                     "category": "native",
-                    "mode": "daemon",
+                    "mode": "periodic",
                     "status": "degraded",
                     "state": "DEGR",
-                    "reason": "Python stand-in active; hcxdumptool not on PATH",
+                    "reason": "Python stand-in active; mimikatz not on PATH",
                     "fix": "install",
-                    "fix_command": "sudo apt install hcxdumptool",
+                    "fix_command": "sudo apt install mimikatz",
                 },
                 {
                     "id": "engine:wpa_sec",
@@ -858,12 +860,12 @@ class TestStatsPayload(StatsTestBase):
 
         payload = json.loads(self._get(port, "/api/stats")[2])
         engines = {row["name"]: row for row in payload["tools"]["engines"]}
-        self.assertEqual(len(payload["tools"]["engines"]), 13)
+        self.assertEqual(len(payload["tools"]["engines"]), 15)
         self.assertEqual(engines["bettercap"]["state"], "RUN")
         self.assertEqual(engines["bettercap"]["reason"], "running pid 4242")
-        self.assertEqual(engines["hcxdumptool"]["state"], "FALLBACK")
-        self.assertEqual(engines["hcxdumptool"]["reason"], "Python stand-in active; hcxdumptool not on PATH")
-        self.assertEqual(engines["hcxdumptool"]["fix"], "sudo apt install hcxdumptool")
+        self.assertEqual(engines["mimikatz"]["state"], "FALLBACK")
+        self.assertEqual(engines["mimikatz"]["reason"], "Python stand-in active; mimikatz not on PATH")
+        self.assertEqual(engines["mimikatz"]["fix"], "sudo apt install mimikatz")
         self.assertEqual(engines["wpa_sec"]["state"], "OPTIONAL")
         self.assertEqual(engines["wpa_sec"]["fix"], "wpa-sec key command")
         self.assertEqual(engines["marauder"]["state"], "HW")
@@ -1042,14 +1044,30 @@ class TestStatsPage(StatsTestBase):
         self.assertIn("LokiStats.bindCopy(document)", page)
         self.assertIn("LokiStats.startScreen(", page)
 
-    def test_dashboard_is_three_swipe_pages_with_tabs_and_links(self):
+    def test_dashboard_is_four_swipe_pages_with_tabs_and_links(self):
         ui, port = self._start(shared_state=self._stub_with_plugins())
         _, _, body = self._get(port, "/")
         page = body.decode("utf-8")
-        for name in ("screen", "stats", "tools"):
+        # The web pager mirrors the device page order: scene -> brain -> tools -> krawl.
+        pages = ("scene", "brain", "tools", "krawl")
+        self.assertIn("const PAGES = ['scene', 'brain', 'tools', 'krawl'];", page)
+        for name in pages:
             self.assertIn(f'id="pane-{name}"', page)
             self.assertIn(f'data-page="{name}"', page)
             self.assertIn(f'id="tab-{name}"', page)
+        self.assertEqual(
+            [page.index(f'id="pane-{name}"') for name in pages],
+            sorted(page.index(f'id="pane-{name}"') for name in pages),
+        )
+        self.assertEqual(
+            [page.index(f'id="tab-{name}"') for name in pages],
+            sorted(page.index(f'id="tab-{name}"') for name in pages),
+        )
+        # The old web-only page ids (screen / stats) are gone; old #hash bookmarks
+        # still resolve through the alias table (screen -> scene, stats -> brain).
+        for gone in ("pane-screen", "pane-stats", "tab-screen", "tab-stats"):
+            self.assertNotIn(gone, page)
+        self.assertIn("const HASH_ALIASES = { screen: 'scene', game: 'scene', stats: 'brain', ai: 'brain', map: 'krawl', crawl: 'krawl' };", page)
         self.assertIn('role="tablist"', page)
         self.assertIn('role="tab"', page)
         self.assertIn('id="pager"', page)
@@ -1067,20 +1085,50 @@ class TestStatsPage(StatsTestBase):
         self.assertIn('src="/static/loki_stats.js"', page)
         # The dashboard must not contain its own rotating-panel code anymore.
         self.assertNotIn("active_renderer =", page)
-        # Tools pane keeps the existing plugin manager and Krawl map hooks.
-        self.assertIn('id="plugins-list"', page)
-        self.assertIn('id="plugin-search"', page)
-        self.assertIn('id="kmap-card"', page)
-        self.assertIn('id="terminal-log"', page)
+        # Scene pane: live mirror plus the device's FEED / PLAY buttons.
+        scene_pane = page[page.index('id="pane-scene"'):page.index('id="pane-brain"')]
+        self.assertIn('id="scene-action-status"', scene_pane)
+        self.assertIn('class="scene-action', scene_pane)
+        self.assertIn('data-kind="feed"', scene_pane)
+        self.assertIn('data-kind="play"', scene_pane)
+        # Tools pane keeps the plugin manager and logs; the Krawl map has its own pane.
+        tools_pane = page[page.index('id="pane-tools"'):page.index('id="pane-krawl"')]
+        krawl_pane = page[page.index('id="pane-krawl"'):]
+        self.assertIn('id="plugins-list"', tools_pane)
+        self.assertIn('id="plugin-search"', tools_pane)
+        self.assertIn('id="terminal-log"', tools_pane)
+        self.assertNotIn('id="kmap-card"', tools_pane)
+        self.assertIn('id="kmap-card"', krawl_pane)
         self.assertIn('data-stat="tools"', page)
         self.assertIn('data-stat="engines"', page)
         self.assertIn('data-stat="plugins"', page)
 
-    def test_dashboard_stats_and_tools_slots_exist_before_logs(self):
+    def test_dashboard_panes_and_slots_stay_in_order(self):
         page = (ROOT / "templates" / "index.html").read_text(encoding="utf-8")
+        # Brain pane: system metrics come before the capture-engine slot.
         self.assertLess(page.index('id="ram-usage"'), page.index('data-stat="engines"'))
-        self.assertLess(page.index('data-stat="engines"'), page.index('id="kmap-card"'))
-        self.assertLess(page.index('id="kmap-card"'), page.index('id="terminal-log"'))
+        self.assertLess(page.index('data-stat="engines"'), page.index('id="pane-tools"'))
+        # Tools pane: plugin manager then logs; the Krawl map moved to its own pane.
+        self.assertLess(page.index('id="pane-tools"'), page.index('id="terminal-log"'))
+        self.assertLess(page.index('id="terminal-log"'), page.index('id="pane-krawl"'))
+        self.assertLess(page.index('id="pane-krawl"'), page.index('id="kmap-card"'))
+
+    def test_dashboard_pager_matches_device_default_pages(self):
+        from loki_ui import DEFAULT_PAGES
+        page = (ROOT / "templates" / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(tuple(DEFAULT_PAGES), ("scene", "brain", "tools", "krawl"))
+        # The web pager stays in the same order as the device pages.
+        self.assertIn(
+            "const PAGES = [" + ", ".join(f"'{name}'" for name in DEFAULT_PAGES) + "];",
+            page,
+        )
+        for name in ("brain", "tools", "krawl"):
+            self.assertIn(f'data-goto="{name}"', page)
+            self.assertIn(f'href="#{name}"', page)
+        # The standalone /stats page links to the same anchors.
+        stats_page = (ROOT / "templates" / "stats.html").read_text(encoding="utf-8")
+        for name in DEFAULT_PAGES:
+            self.assertIn(f'href="/#{name}"', stats_page)
 
 
 @unittest.skipUnless(NODE, "node is required to run the shared stats renderer")
@@ -1168,7 +1216,8 @@ class TestStatsRendererWithNode(unittest.TestCase):
 
         rows = rendered["rows"]
         self.assertEqual(rows["bettercap"], "RUN")
-        self.assertEqual(rows["hcxdumptool"], "FALLBACK")
+        self.assertEqual(rows["mimikatz"], "FALLBACK")
+        self.assertEqual(rows["wifite2"], "RUN")
         self.assertEqual(rows["marauder"], "HW")
         self.assertEqual(rows["wpa_sec"], "OPTIONAL")
         self.assertEqual(rows["onlinehashcrack"], "OPTIONAL")

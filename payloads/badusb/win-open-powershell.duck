@@ -1,0 +1,10 @@
+REM TITLE: Opens a normal PowerShell window from the Run dialog
+REM OS: Windows 10/11
+REM RISK: low - no lasting change
+REM REQUIRES: PowerShell
+REM USAGE: arm + run on the target
+DELAY 500
+GUI r
+DELAY 700
+STRING powershell -NoP
+ENTER

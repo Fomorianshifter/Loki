@@ -1,0 +1,12 @@
+REM TITLE: Turns on Remote Login (SSH)
+REM OS: macOS
+REM RISK: medium - changes the system
+REM REQUIRES: macOS Terminal, sudo password
+REM USAGE: arm + run on the target; type your password when prompted
+DELAY 600
+CMD SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN sudo systemsetup -setremotelogin on

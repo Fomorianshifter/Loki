@@ -64,3 +64,81 @@ venv/
 
 # Build output directories
 build/
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Local secrets — never commit (docs/RELEASE.md, tools/repo_audit.py)
+# Real API keys go in config.local.toml (gitignored, deep-merged over
+# config.toml at boot by loki_config.py) or in environment variables.
+# ─────────────────────────────────────────────────────────────────────────────
+# The real working config is local-only: copy config.example.toml -> config.toml
+config.toml
+!config.example.toml
+config.local.toml
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+secrets.*
+secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa
+id_ecdsa
+id_ed25519
+known_hosts
+krawl.env
+deploy/krawl/krawl.env
+deploy/krawl/data/
+deploy/krawl/logs/
+deploy/krawl/backups/
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Loki runtime state & captures — never commit
+# ─────────────────────────────────────────────────────────────────────────────
+handshakes/
+captures/
+potfiles/
+backups/
+logs/
+state/
+*.pcap
+*.pcapng
+*.cap
+*.hccapx
+*.22000
+*.16800
+*.pmkid
+*.potfile
+*.cracked
+*.pcap.gz
+*.cap.gz
+*.sqlite
+*.sqlite3
+*.db
+*.pid
+*_state.json
+*.state.json
+seen_cracks.json
+theme.txt
+a2c_state.json
+pet_state.json
+companions.json
+companion_brain.json
+badusb_state.json
+.coverage
+htmlcov/
+
+# node / OS junk
+node_modules/
+.DS_Store
+Thumbs.db
+desktop.ini
+.AppleDouble/
+._*
+*.swp
+*~

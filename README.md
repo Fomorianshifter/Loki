@@ -1,8 +1,32 @@
 # Loki
 
-Loki is a dragon companion for a **Raspberry Pi** with a **3.5" ILI9486 480x320 TFT** display and a **Waveshare RS485 CAN HAT**. A Python runtime loads plugins, grows Loki from an egg through hatchling, juvenile, and adult stages, draws the dragon on the display, and serves a local web dashboard. Wi-Fi capture plugins add a Pwnagotchi-style stack: a cracked-password card, an A2C "AI brain", and an auto-started supervisor for 13 capture engines (bettercap, hcxdumptool, kismet, wifite, airgeddon, marauder, gps, hcxtools, hashcat, wpa-sec, onlinehashcrack, wigle, webgpsmap).
+Loki is a dragon companion for a **Raspberry Pi** with a **3.5" ILI9486 480x320 TFT** display and a **Waveshare RS485 CAN HAT**. A Python runtime loads plugins, grows Loki from an egg through hatchling, juvenile, and adult stages, draws the dragon on the display, and serves a local web dashboard. Wi-Fi capture plugins add a Pwnagotchi-style stack: a cracked-password card, an A2C "AI brain", and an auto-started supervisor for 15 capture engines (bettercap, kismet, wifite2, airgeddon, airodump, metasploit, mimikatz, marauder, gps, hcxtools, hashcat, wpa-sec, onlinehashcrack, wigle, webgpsmap).
 
 The repo also carries the C hardware layer (HAL modules and drivers for SPI/I2C/UART/GPIO, TFT, SD card, flash, EEPROM, RS-485/CAN, Flipper Zero UART) and its build scripts.
+
+## Creator, Liability and Use Disclaimer
+
+> [!IMPORTANT]
+> **Creator: Nicholas Allen James Lane ("Beau", GitHub [Beaucephus710](https://github.com/Beaucephus710)).** Loki is provided **"as is"**, for education and lawful use, with no warranty of any kind. The creator is **not responsible or liable for any third party's actions, installations, modifications, misuse or consequences**. The repo ships the game and optional tooling only: it carries no API keys, no captured handshakes and no third-party tools, and whoever clones, installs or runs those tools or any BadUSB payload does so at their own risk and owns full responsibility for complying with the law in their jurisdiction. Nothing here is legal advice.
+
+The detailed notice, with the case-law sources behind each clause, is in [docs/LEGAL.md](docs/LEGAL.md) and the short version is [NOTICE.md](NOTICE.md).
+
+## Screenshots
+
+Real 480x320 frames of the screen, composited by `LokiUI` from the real plugins (`scripts/capture_screenshots.py` regenerates them; `--check` verifies them pixel for pixel).
+
+![Loki's four pages: scene, brain, tools, krawl](docs/screenshots/overview.png)
+
+| | |
+|---|---|
+| ![scene](docs/screenshots/pages/scene.png) **scene** — theme + dragon + companion + FEED/PLAY + control pills | ![brain](docs/screenshots/pages/brain.png) **brain** — AI reward breakdown, observation, probs, pet |
+| ![tools](docs/screenshots/pages/tools.png) **tools** — one tile per plugin + engine/plugin roster | ![krawl](docs/screenshots/pages/krawl.png) **krawl** — attacker world map + entries |
+
+Six themes, one companion each — Lair (Ember), Rick and Morty (Rick), Adventure Land (Finn), Cyber (Volt), Space (Cosmo), Forest (Hoot):
+
+![Themes and companions](docs/screenshots/themes/overview.png)
+
+More in [`docs/screenshots/`](docs/screenshots/) ([gallery](docs/screenshots/README.md)): each companion's crack quip ([`companions/overview.png`](docs/screenshots/companions/overview.png)), the cracked-AP card, the FEED / PLAY reactions and the dragon life stages (egg, hatchling, juvenile, adult).
 
 ## Hardware
 
@@ -62,6 +86,32 @@ python3 -m venv .venv
 
 `requirements.txt` installs Pillow for the framebuffer renderer and dragon animation. Without Pillow, the web UI and non-display plugins still start, and display rendering falls back to a no-op.
 
+### 2b. One-command setup: `./loki-setup`
+
+After the clone above, one command installs every optional tool — the `.venv` +
+requirements, a validated `config.toml`, every capture engine (apt / git / pip +
+guarded Metasploit), the BadUSB HID gadget + payload folder, the systemd unit
+(rewritten to your checkout path) and a `loki-setup` link on PATH — then verifies
+the result:
+
+```bash
+cd /opt/loki && ./loki-setup        # or: bash loki-setup
+```
+
+It is idempotent (re-run it after an update) and safe to preview with `--dry-run`.
+Useful flags: `--list`, `--dry-run`, `--with-krawl` (optional Krawl honeypot),
+`--no-msf` (skip the ~390 MiB Rapid7 download), `--skip badusb,base`,
+`./loki-setup config` (re-validate / repair config.toml), `--config-source FILE`.
+The `config` step validates the TOML before and after an atomic write, keeps the
+old file as `config.toml.bak-<timestamp>`, and restores a truncated config from
+`git HEAD:config.toml` (kept as `config.toml.broken-<timestamp>`) — a truncated
+config can never be written, so it cannot boot to a white screen. Full
+step-by-step guide, flags, engine roster and troubleshooting:
+[`docs/SETUP.md`](docs/SETUP.md).
+
+**White TFT after install?** Run `sudo bash scripts/loki-recover.sh`, then
+`LOKI_SAFE_MODE=1 sudo systemctl restart loki`.
+
 ### 3. State and log directories
 
 ```bash
@@ -72,10 +122,12 @@ sudo chown -R "$USER:$USER" /var/lib/loki /var/log/loki /etc/loki
 ### 4. Capture engines (optional)
 
 ```bash
-bash tools/install_capture_engines.sh   # apt-installs the engines, clones wifite2 + airgeddon
+bash tools/install_capture_engines.sh   # installs all 15 engines (apt + git + pip + metasploit fallback)
 ```
 
-Marauder is ESP32 firmware on the Flipper devboard (`/dev/ttyUSB0`), not an apt package. Set the monitor-capable interface in `[plugins.capture_engines] iface` (default `wlan1`) and any API keys/email under `[plugins.capture_engines.engines.*]`. Engines whose binary is missing show as `missing` in the panel, the bottom status bar, and `/api/status["capture_engines"]`; the rest keep running.
+It installs every engine in the roster: apt packages, a `wifite2` clone (kimocoder/wifite2) + an `airgeddon` clone, `qrcode dpkt requests pyserial` via pip, Mimikatz (`mimikatz` from apt where offered, else the pure-Python `pypykatz` via pip), and Metasploit (`msfconsole`) from `metasploit-framework` or, where apt has no such package, Rapid7's omnibus installer (`msfupdate.erb`). Until `msfconsole` exists the metasploit slot runs a Python scan stand-in (`plugins/capture_engines.py`).
+
+Marauder is ESP32 firmware on the Flipper devboard (`/dev/ttyUSB0`, or the first serial port — `COM3`, `COM5` — on Windows), not an apt package: the installer downloads the ESP32Marauder repo (its `Release Bins/` folder holds the flasher `.bin`) and installs the host-side `marauder` CLI (`tools/marauder_cli.py`) that sends `--command scanall` over the serial console; the supervisor launches it with the detected port (`--port` from `[plugins.capture_engines.engines.marauder] port` when it exists, else the first serial device). Flash the board with esptool + the `.bin` to turn it into a real Marauder. Set the monitor-capable interface in `[plugins.capture_engines] iface` (default `wlan1`) and any API keys/email under `[plugins.capture_engines.engines.*]`. Engines whose binary is missing show as `missing` in the panel, the bottom status bar, and `/api/status["capture_engines"]`; the rest keep running.
 
 ### 5. Run it
 
@@ -121,23 +173,42 @@ while `systemd-networkd-wait-online` waited for the unused ethernet port.
 sudo bash tools/provision_engines.sh          # apt + git + pip + preflight
 sudo bash tools/provision_engines.sh --force  # redo apt / git / pip anyway
 sudo bash tools/provision_engines.sh --no-apt # skip the apt step
+sudo bash tools/provision_engines.sh --no-msf # skip the Rapid7 Metasploit installer
 python3 tools/preflight.py                    # one line per engine + report
 python3 tools/preflight.py --json             # full JSON report on stdout
 python3 tools/preflight.py --quiet            # summary line only (systemd)
 python3 tools/preflight.py --strict           # exit 1 if anything is missing
+bash tools/provision_engines.sh --list-engines # engine ids from tools/engine_ids.txt
+python3 tools/selfcheck.py                    # read-only: engines + UI knobs + simulated reward tick
+python3 tools/selfcheck.py --json             # same report as JSON on stdout
+python3 tools/selfcheck.py -q                 # one summary line
+python3 tools/selfcheck.py --action idle      # action for the simulated reward tick
+python3 tools/selfcheck.py --config /path/to/config.toml
 ```
 
-What provisioning installs: `bettercap hcxdumptool hcxtools kismet wifite hashcat gpsd gpsd-clients aircrack-ng reaver pixiewps iw python3-pip git`
-via apt (`DEBIAN_FRONTEND=noninteractive`, already-installed packages skipped).
+`tools/selfcheck.py` is the read-only check to run on the Pi before trusting the reward on screen: for every engine it reports whether the binary is on PATH, whether a daemon is in the process table, and whether a Python stand-in is serving the slot; it reads back the resolved `bettercap.pcap` path and proves its directory is writable with a transient `.selfcheck-*` probe; it echoes the UI knobs (`scene`, `rotate_seconds`, `start_page`, `pages`, `reward_clip`, `learning`) and runs a simulated reward tick through the real `A2CBrainPlugin` (live `summary.running`, cracks already in the potfiles, one engine coming up when one is down, one new crack), broken into per-term contributions so a 0 reward traces to the input that was zero. It needs no sudo, touches no network, starts/stops nothing and writes nothing inside the repo. Exit 0 = no hard problem (engines without a native binary are warnings, they have stand-ins), 1 = broken `config.toml`, `rotate_seconds != 0` (the screen would auto-cycle), a missing/unwritable handshakes directory, or plugins that cannot be imported, 2 = usage error.
+
+What provisioning installs: `bettercap hcxtools kismet wifite hashcat metasploit-framework gpsd gpsd-clients aircrack-ng reaver pixiewps iw python3-pip git curl ca-certificates gnupg`
+via apt (the last three feed the Rapid7 Metasploit installer) (`DEBIAN_FRONTEND=noninteractive`, already-installed packages skipped).
 Debian 13 (trixie) no longer packages `kismet`; when `apt-cache policy kismet`
 has no candidate, the script adds Kismet's own apt repo for the running release
 codename (`https://www.kismetwireless.net/repos/apt/release/<codename>`, key in
 `/usr/share/keyrings/kismet-archive-keyring.gpg`, list in
-`/etc/apt/sources.list.d/kismet.list`) and retries. wifite2 and airgeddon are
-cloned to `/opt/wifite2` and `/opt/airgeddon` and linked into
-`/usr/local/bin`, and `qrcode dpkt requests` go in via
+`/etc/apt/sources.list.d/kismet.list`) and retries. wifite2 (kimocoder/wifite2)
+and airgeddon are cloned to `/opt/wifite2` and `/opt/airgeddon`; a `wifite2`
+launcher wrapper and an `airgeddon` link go into `/usr/local/bin`. Mimikatz
+uses `mimikatz` from apt when the distro offers it (Kali); elsewhere a git
+clone of gentilkiwi/mimikatz in the checkout (`/opt/loki/mimikatz`) is used
+when it carries `x64/mimikatz.exe` and `wine64`/`wine` is on PATH (a
+`mimikatz` wrapper runs `wine <exe> "$@"`), else `pypykatz` (the pure-Python
+mimikatz: LSASS minidumps + registry hives) is pip-installed and linked as
+`pypykatz`. `qrcode dpkt requests` go in via
 `pip install --user --break-system-packages` (plus into `/opt/loki/.venv` when
-it exists, since a venv does not see `--user` packages). Marauder is ESP32
+it exists, since a venv does not see `--user` packages). Metasploit (`msfconsole`): `metasploit-framework` via apt where the distro packages it (Kali), else
+Rapid7's omnibus installer (`msfupdate.erb`), which both
+`tools/provision_engines.sh` and `tools/install_capture_engines.sh` run as a
+guarded fallback; until `msfconsole` exists the slot runs a Python scan
+stand-in. Marauder is ESP32
 firmware on the Flipper devboard, so it is never apt-installed; preflight
 checks its serial port instead.
 
@@ -150,9 +221,10 @@ checks its serial port instead.
 | `gpsd` | gpsd accepts connections on `127.0.0.1:2947` (`gpsd_host` / `gpsd_port` or `LOKI_GPSD_HOST` / `LOKI_GPSD_PORT`) | `ok`, `unreachable` |
 | `esp32` | `/dev/ttyUSB0` (or `[plugins.capture_engines.engines.marauder] port`) or another `/dev/ttyUSB*` / `/dev/ttyACM*` device exists | `ok`, `absent` |
 
-Every non-`ok` engine carries its `fallback` in the report — e.g. `hcxdumptool`
-missing still leaves bettercap capturing, `marauder` waiting is fine while the
-Wi-Fi engines run. A stamp in `~/.local/share/loki/provision.stamp` records the
+Every non-`ok` engine carries its `fallback` in the report — e.g. `mimikatz`
+missing still leaves the loot queue reported by the Python stand-in and the
+`mimikatz.potfile` intact, `marauder` waiting is fine while the Wi-Fi engines
+run. A stamp in `~/.local/share/loki/provision.stamp` records the
 missing-tool set, so apt/git/pip only run again when the tool set changes,
 `--force` is passed, or — for a tool that could not be installed — after 60
 minutes. Put the capture interface in monitor mode with `start.sh` or:
@@ -169,14 +241,17 @@ sudo ip link set wlan1 up
   bettercap, wifite, hashcat, gpsd/gpspipe, aircrack-ng/airmon-ng, reaver and
   pixiewps (hcxtools was already there); wifite2 and airgeddon cloned to
   `/opt` and linked in `/usr/local/bin`; `qrcode`, `dpkt`, `requests`
-  pip-installed; preflight reported 9/13 engines ready. The next run hit the
+  pip-installed; preflight reported 9 ready. That run finished before
+  metasploit and mimikatz joined the roster — with the current 15-engine list
+  a fresh provision installs `msfconsole` too. The next run hit the
   fast path (0 s, "already provisioned") and only re-ran preflight; `--force`
   re-ran apt, git pull and pip in 99 s.
 - Debian 13 has no `kismet` package: with the repo fallback the `--force` run
   printed `added the Kismet apt repo for trixie`, installed Kismet 2026.10.R1
-  from `kismetwireless.net`, and the report went to 10/13 — the other three
-  are the two cloud helpers (`wpa_sec`, `onlinehashcrack` without an API key /
-  email) and `marauder` (no ESP32 on `/dev/ttyUSB0`).
+  from `kismetwireless.net`, and the report went to 10 ready — the
+  rest are the two cloud helpers (`wpa_sec`, `onlinehashcrack` without an API
+  key / email), `marauder` (no ESP32 on `/dev/ttyUSB0`) and `metasploit`
+  (not installed in that run; a fresh provision adds `msfconsole`).
 - `systemctl restart loki.service`: 0.8 s, both `ExecStartPre` lines
   `status=0`, report rewritten at `/root/.local/share/loki/preflight.json`
   (the service runs as root; by hand as `loki` it lands in
@@ -207,9 +282,10 @@ Every command below runs from the repo root. `python3` = your Python 3.11+; on t
 |------|---------|
 | Pull + restart on the Pi (from the Pi) | `ssh loki@loki "cd /opt/loki && ./update.sh"` |
 | Pull + restart on the Pi (from Windows) | `powershell -ExecutionPolicy Bypass -File .\tools\update_pi.ps1` |
+| Pull by hand, then restart the service | `cd /opt/loki && git pull --ff-only && sudo systemctl restart loki.service` |
 | `update.sh` with another checkout/unit | `LOKI_DIR=/path LOKI_SERVICE=other.service ./update.sh` |
 
-`update.sh` runs `git pull --ff-only`, reinstalls dependencies if `requirements.txt` changed, reinstalls `loki.service` if the unit changed, then restarts the service.
+`update.sh` runs `git pull --ff-only`, reinstalls dependencies if `requirements.txt` changed, reinstalls `loki.service` if the unit changed, then restarts the service. Every service start re-runs the unit's two `ExecStartPre` steps — `tools/provision_engines.sh --quiet` and `tools/preflight.py --quiet` — so an update that adds an engine (metasploit, airodump) is installed and verified on the restart that follows the pull. A bare `git pull` in `/opt/loki` does not reload the running Python process until `sudo systemctl restart loki.service` (or `./update.sh`) runs.
 
 ### Dragon tools
 
@@ -233,6 +309,9 @@ Every command below runs from the repo root. `python3` = your Python 3.11+; on t
 | One test file | `python3 -m unittest tests.test_capture_engines` |
 | Regenerate C headers from `config.toml` | `python3 tools/gen_config.py` |
 | Install capture engines | `bash tools/install_capture_engines.sh` |
+| Engine preflight (same as `ExecStartPre`) | `python3 tools/preflight.py` / `python3 tools/preflight.py --strict` |
+| List engines / check the manifest | `python3 tools/engine_ids.py` / `python3 tools/engine_ids.py --check` |
+| Self-check before trusting the reward (read-only) | `python3 tools/selfcheck.py` (`--json`, `-q`, `--config PATH`, `--action NAME`) |
 
 ### Build the C firmware
 
@@ -268,6 +347,10 @@ The dragon lives in `dragon/` and is driven by the `loki_animation` plugin (`plu
 - **Mood:** `happy`, `content`, `sleepy`, `grumpy`, from the mood score. Hunger, energy and mood decay while ignored.
 - **Persistence:** `state_path` under `[dragon]` (default `/var/lib/loki/dragon_state.json`).
 - **Animation:** `dragon/animation.py` draws asset-free Pillow frames for the current stage and mood; the plugin renders them at the configured FPS.
+- **Sprite art (v2):** `plugins/dragon_art.py` draws the asset-free Pillow sprite (palette colours only, `dragon/palette.py`, ≤ 20 per frame). Stages look different, not just bigger: the hatchling wears its broken eggshell cap with nub horns and stubby wings, the juvenile has real horns, a crest fin and three-finger wings, the adult has curved ribbed horns, a double crest, a chest gem and a flame tail barb. The egg cracks and wobbles with XP toward the 5 XP hatch.
+- **Motion:** layered breathing (belly and head out of phase), wing tips trailing the wrists, joint-lagged tail sway, drifting pupils, periodic blinks, the wander walk and the sleepy droop — pure functions of the frame counter (same frame → same pixels). `docs/dragon_motion_strip.png` is the committed frame strip (`dragon.animation.motion_strip`).
+- **Reactions:** `eat` (berry to the mouth, chomps, crumbs, hearts), `play` (pounce after a bouncing ball), `roar` (spread wings, sound rings, embers), `tickle` (happy-eye sparkles), `tantrum` (stamps and steam), `blink`; aliases `feed` → `eat`, `rawr` → `roar`, `pounce` → `play`, `wink` → `blink`. Start one with `DragonAnimator.start_reaction(kind, seconds=None)` or `plugin.start_reaction(...)`; default durations: eat 1.7 s, play 1.5 s, roar 2.2 s, tickle 1.6 s, tantrum 4 s, blink 0.32 s.
+- **Reaction cues (`plugins/loki_animation.py` `on_tick`):** `shared_state["pet"]["anim"]` + `pet["anim_until"]` from FEED/PLAY → `eat`/`play`; a new crack in `capture_engines` → `roar`; a stage-up → `play` for the hatch, `roar` for later stages; an explicit `shared_state["dragon_reaction"]` (`"rawr"` or `{"kind", "seconds", "ts"}`) → that reaction. Each cue fires once. `plugin.state` also carries `anim` (`name`, `reaction`, `frame`, `facing`, `walking`, `sprite: "v2"`, `reactions`, `bbox`, `body_bbox`) plus top-level `bbox` / `body_bbox` (pixel sprite box `[x0, y0, x1, y1]`; reaction effects grow `bbox`), `current_reaction`, `frame`, `facing` and `walking` — the scene companion overlay reads `bbox` / `anim` (`loki_ui.scene_dragon_rect` / `scene_dragon_anim`) to keep its nameplate, bubble, actor dots and control pills off the dragon.
 
 Other code can call `plugin.interact("talk")` (or `care`, `play`, `feed`, `rest`) on the `loki_animation` plugin instance. See [`DRAGON_SETUP.md`](DRAGON_SETUP.md) for the config reference.
 
@@ -283,8 +366,14 @@ Built-in plugins in `plugins/`:
 - `loki_animation.py` — dragon growth, state, animation.
 - `display-password.py` — Pwnagotchi-style cracked-network card (set `[plugins.display-password] demo = true` to preview).
 - `ai_brain.py` — A2C actor-critic brain: picks scan / channel_hop / focus_ap / idle / cooldown from telemetry, draws a badge + policy card.
-- `capture_engines.py` — supervises and auto-starts the 13 capture engines.
+- `companion_brain.py` — A3C actor bots that try moves and learn from the AI brain's reward: `actors` little bots (default 4) share one softmax policy over 8 moves (crack, sweep, wake, krawl, strike, feed, play, watch) and a linear critic; the top-weight bot speaks through the theme companion and really acts on its move (feed/play → `pet_action`, sweep/wake/strike/crack → `control_action`). Publishes `shared_state["companion_brain"]` and `/api/status["companion_brain"]` (see `docs/companions.md` and Companion A3C brain below).
+- `capture_engines.py` — supervises and auto-starts the 15 capture engines.
 - `themes.py` — paints the scene behind the dragon (see Themes below).
+- `companions.py` — theme companions: every theme's character is a pet with a name, a role and a status voice (`lair` Ember · Hoard Keeper, `rick_and_morty` Rick · Lab Chief, `adventure_land` Finn · Quest Scout, `cyber` Volt · Grid Engineer, `space` Cosmo · Sky Scout, `forest` Hoot · Night Watch). It follows the active theme (or `[plugins.companions] theme`), narrates cracks, handshakes, engines, Krawl hits, FEED / PLAY and control events, shows on the scene nameplate and the `COMPANIONS` tools tile, and publishes `shared_state["companion"]` / `shared_state["companions"]`; its `useful` count pays the AI brain `reward_companion` (+0.3 per increment). Full guide: `docs/companions.md`.
+- `krawl_honeypot.py` — polls a Krawl web honeypot's metrics, alerts the dragon on new triggers and feeds the Krawl attacker map.
+- `pet_actions.py` — owns FEED / PLAY for every front door: the scene-page touch buttons (`LokiUI.press_scene_button`), the dashboard Feed/Play buttons and any `POST /api/interact` with `kind` `feed`/`play`, and `POST /api/pet/feed` / `POST /api/pet/play`. All of them call the published `shared_state["pet_action"]("feed"|"play")`, which applies the action synchronously and returns `{ok, action, ts, source, xp_gained, message, fed, plays, pet}`; the HTTP endpoints reply with that same object (falling back to queueing `{"action", "ts"}` into `shared_state["pet_actions"]` only when no plugin hook is published, e.g. plugin disabled). The plugin drains `shared_state["pet_actions"]` (`{"action": "feed"|"play", "ts", "source"}` entries) on every tick, relays each action once through the dragon's `interact_handler` / `loki_animation` plugin when running (its own state persists), else a local model with the same numbers: FEED = hunger −25, mood +4, XP +1; PLAY = energy −10, mood +6, XP +2. It publishes `shared_state["pet"]`: monotonic `fed` / `plays` / `actions` counters, `mood` (`happy` / `content` / `sleepy` / `grumpy`), `mood_score` 0–100 (mirrors the dragon's numeric `mood_score` from `loki_animation.state` while attached — including time decay — instead of adding its own delta), `xp`, `xp_next`, `level` 0–3, `stage` (`egg` / `hatchling` / `juvenile` / `adult`), `title`, `hunger` 0–100 (0 = full), `energy` 0–100, `last_action`, `last_message`, `last_ts`, `updated`, `driver` (`dragon` / `local`), `queue`, `dropped`, `ignored` and `journal` (last 8 `{action, ts, source, xp_gained}`). Enabled by default; the shipped `[plugins.pet_actions]` table in `config.toml` carries `enabled = true`, `persist = true`, `state_path = "~/.local/share/loki/pet_state.json"`, `max_queue = 64`, `journal_size = 8` (every key optional). Companion hand-off: after each applied action it calls `shared_state["companion_action"](action, result)` when that is callable (a hook that raises, returns `False`, or answers `{"ok": False}` falls back), otherwise it appends `{"action", "ts", "source"}` to the bounded `shared_state["companion_actions"]` list (newest `max_queue` entries kept, republished every frame) — never both — and copies `shared_state["companion"]["name"]` into `shared_state["pet"]["companion"]` when present. Animation hint: an applied action also puts `shared_state["pet"]["anim"]` = `"eat"` (feed) or `"play"` (play) into the snapshots for one tick (cleared after the tick publishes, not persisted) and `shared_state["pet"]["anim_until"]` = the action `ts` + 1.6 s (feed) / +1.2 s (play) as a longer epoch deadline the dragon may read for its reaction.
+- `badusb.py` — BadUSB Ducky Script runner behind a safety switch, with its own `/badusb` page (see BadUSB below).
+- `memtemp.py` — CPU temperature/load + RAM readout (`/sys/class/thermal`, `/proc/meminfo`); publishes `shared_state["memtemp"]` (`cpu_temp`, `cpu_temp_f`, `scale`, `cpu_load`, `ram_pct`, `ram`, `line`, `chip`, `ip`, `ips`, `hostname`), fills `shared_state["system"]["ip"|"ips"|"hostname"]` and draws the dock chips `CPU 47.2C 12% · RAM 41%` and `IP 10.0.0.42`. Enabled by default; optional `[plugins.memtemp]`: `enabled = true`, `scale = "celsius"` (or `fahrenheit`), `chip = true`, `ip = true`, `update_interval = 1.0`, `ip_interval = 15.0` (the legacy `[main.plugins.memtemp]` table only contributes `scale`/`orientation` and is not a kill switch — `[plugins.memtemp] enabled = false` is).
 
 A module loads when it defines a `Plugin` class. File names may contain hyphens (`display-password.py`). Extra plugins go in `custom_plugins` (`[main]`); a custom plugin can set `PLUGIN_NAME`. Toggle any plugin with `[plugins.<name>] enabled = true|false`.
 
@@ -296,24 +385,27 @@ A module loads when it defines a `Plugin` class. File names may contain hyphens 
 
 | Value | What the scene page draws |
 |-------|---------------------------|
-| `"theme"` (default) | Theme backdrop only — the dragon is hidden, so a stock config shows the theme alone. |
+| `"theme"` (code default) | Theme backdrop only — the dragon is hidden. Shipped `config.toml` uses `"both"`, not this. |
 | `"dragon"` | Dragon frame over black, no theme backdrop. |
 | `"both"` | Theme backdrop + transparent dragon frame on top. |
 | `"rotate"` | Cycles `theme` → `dragon` → `both` every `rotate_seconds` (stays on `theme` when `rotate_seconds = 0`). |
 
-The dragon only appears when `[plugins.loki_animation] enabled = true` (its renderer is registered) and the scene includes it. The cracked-AP card (`display-password`, priority ≥ 60) and one-shot dragon alerts (Krawl `scared`/`alert`) remain temporary interrupts on top of any page. A transparent RGBA renderer without a special name still composites over the backdrop.
+The dragon only appears when `[plugins.loki_animation] enabled = true` (its renderer is registered) and the scene includes it. The cracked-AP card (`display-password`, priority ≥ 60) is a temporary interrupt on the `scene` page only (the `brain`/`tools`/`krawl` pages stay visible; the `PASSWORD` tile and `PW` chip show the crack there); one-shot dragon alerts (Krawl `scared`/`alert`) still show on any page. A transparent RGBA renderer without a special name still composites over the backdrop.
 
-Switch the scene without a restart from the dashboard **Scene** picker: it posts `name` (one of `theme`, `dragon`, `both`, `rotate`; form or JSON `{"name": ...}`) to `/api/scene`, which calls `LokiUI.set_scene()` and answers `{"active": "<scene>"}` (400 for an unknown name). The live choice lasts until restart — `[plugins.display] scene` in `config.toml` is the value the compositor boots with.
+Switch the scene without a restart from the dashboard **Scene** picker: it posts `name` (one of `theme`, `dragon`, `both`, `rotate`; form or JSON `{"name": ...}`) to `/api/scene`, which calls `LokiUI.set_scene()` and answers `{"active": "<scene>"}` (400 for an unknown name). The live choice lasts until restart — `[plugins.display] scene` in `config.toml` is the value the compositor boots with. The shipped `config.toml` boots with `scene = "both"`, `start_page = "scene"` and `rotate_seconds = 0`, so the dragon-over-theme scene is the boot page and the screen never ticks to another scene or page on its own.
 
 ### Pages (`[plugins.display] pages`, `start_page`, `touch_swipe`)
 
 | Page | Contents |
 |------|----------|
-| `scene` | The scene chosen above (theme / dragon / both). |
-| `stats` | Capture engines (run / fb / opt / hw counts and one line per engine), cracks, AI brain, Krawl and the chips summary. |
-| `tools` | Every engine and plugin with its state `RUN` / `FB` / `OPT` / `HW`, a non-blank reason, and a one-step fix (`> command`) when not `RUN`. |
+| `scene` | The scene chosen above (theme / dragon / both) plus the **FEED** and **PLAY** touch buttons bottom-left. Tapping a button calls `shared_state["pet_action"]` with `"feed"` or `"play"` when the `pet_actions` plugin is running (the same call the dashboard Feed/Play buttons make through `POST /api/interact`), otherwise appends `{"action", "ts", "source": "screen"}` to `shared_state["pet_actions"]`; a ~2.5 s toast confirms. Button hit rects are `LokiUI.state["buttons"]` = `{"feed": [x0, y0, x1, y1], "play": [...]}`. The scene also draws the live control plane from `shared_state["loki_controls"]`: the status line (`doing · R/T engines · +reward · N cracks`, in the companion status bubble) and up to 4 pills (SCAN, MSF, FIX, CRK) with their hit rects in `LokiUI.state["control_buttons"]` and parsed rows in `LokiUI.state["controls"]`. A pill tap calls `shared_state["control_action"](id, source="screen")` (or appends `{"id", "ts", "source": "screen"}` to `shared_state["control_queue"]` when the hook is absent), toasts the result for ~2.5 s and lands in `LokiUI.state["control_action"]`; controls are hit-tested before the arrow zones and page advance. See [`docs/control_plane.md`](docs/control_plane.md). The theme-companion overlay draws the **nameplate** (name · role · L2 · help N · `A3C upd N`), the **status bubble** (FEED/PLAY reaction > fresh quip while `speaking` > live control line > companion `line`), up to 4 actor-bot dots (top-weight bot haloed) and the pills, all kept clear of the dragon `bbox` and slid left of the top-right chip dock (`_dock_rect`) so the chips never paint over them; the snapshot is `LokiUI.state["companion"]` = `{id, name, role, theme, color, level, useful, acts, line, voice, speaking, status, reaction, nameplate, bubble, dots, actors, actor_count, brain, dragon_bbox, dragon_anim}` (`null` when there is no companion, controls or companion-brain data). |
+| `brain` | The AI brain's reward breakdown: `REWARD +x.xx / 10.0 clip` (plus `capped`, `value`, `reason`), one line per reward term from `reward_breakdown`, the observation counts, action probabilities and hint, plus the pet snapshot and chips summary. The legacy page name `stats` is an alias for `brain`. |
+| `tools` | Plugin tile grid (PASSWORD, MEMTEMP, IP, ENGINES, AI BRAIN, KRAWL, THEME, LOKI, then any other loaded plugin) with each tile's screen coordinates in `LokiUI.state["tiles"]`, plus a two-column roster of every engine and plugin with its state `RUN` / `FB` / `OPT` / `HW`, a non-blank reason, and a one-step fix (`> command`) when not `RUN`. |
+| `krawl` | The Krawl attacker crawl map (left) with its recent-entry list (right), from `shared_state["krawl_map"]` (published by `main.py`); header `KRAWL online` (or `offline`) `· N hits · M creds · K on map`. The dragon scene no longer draws the map strip while a `krawl` page exists. |
 
-Touchscreen input (same device as `dragon/touch.py`, `touch_device = "auto"`): **swipe left** = next page, **swipe right** = previous page, **tap** = next page (`touch_swipe = false` turns gestures off; `start_touch()` is called by `main.py`). Pages auto-advance every `rotate_seconds` only when `rotate_seconds > 0`; with `0` (default) the screen never swaps on its own. The chip dock stays visible on every page, and every plugin's info lives on at least one page, so no panel is hidden permanently.
+Touchscreen input (same device as `dragon/touch.py`, `touch_device = "auto"`): **swipe left** = next page, **swipe right** = previous page, **tap** = next page (`touch_swipe = false` turns gestures off; `start_touch()` is called by `main.py`, and touch taps carry their release pixel as `("tap", x, y)`). On the `scene` page a tap inside a FEED/PLAY button presses that action; in the bottom strip a tap within 20 px of the left edge goes back a page and within 20 px of the right edge goes forward; anywhere else the tap advances. `LokiUI.tap_at(x, y)` does that hit test. Pages auto-advance every `rotate_seconds` only when `rotate_seconds > 0`; with `0` (default) the screen never swaps on its own. The chip dock stays visible on every page, and every plugin's info lives on at least one page, so no panel is hidden permanently.
+
+The bottom strip is the page indicator plus direction arrows: a left-pointing triangle at the left edge (x 4–12), the `n/N page` label centred, and a right-pointing triangle at the right edge (`width - 13` to `width - 5`), drawn in `(150, 180, 220)` 12 px above the content bottom (with the status bar on, that is y = height - 30 on a 320 px screen, clear of the 16 px bar) — e.g. `◀ 1/4 scene ▶`. It appears whenever there is more than one page, and `LokiUI.state["page_arrows"]` carries the two triangle vertex lists (`left`, `right`). On the shipped config the boot page is `scene`; swipe/tap steps `scene → brain → tools → krawl → scene`. Page aliases: `stats` / `ai` → `brain`, `map` / `crawl` → `krawl`, `game` → `scene`; the old three-page default `["scene", "stats", "tools"]` upgrades to the four-page default so the krawl page is reachable.
 
 The tools page and chips never print `missing` or `unconfigured`: states map to `RUN`, `FB` (fallback / needs a fix step), `OPT` (works locally; one command enables cloud upload) and `HW` (hardware-only ESP32), and counts read e.g. `CAP 12 run 1 opt`.
 
@@ -321,10 +413,10 @@ The tools page and chips never print `missing` or `unconfigured`: states map to 
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `scene` | `"theme"` | Scene page content: `theme`, `dragon`, `both`, or `rotate`. |
+| `scene` | `"theme"` | Scene page content: `theme`, `dragon`, `both`, or `rotate` (code default `theme`; shipped `config.toml` sets `both`). |
 | `rotate_seconds` | `0` | Seconds between automatic page/scene switches; `0` disables switching. |
-| `pages` | `["scene", "stats", "tools"]` | Pages reachable by swipe/tap/rotation (order matters). |
-| `start_page` | `"scene"` | Page shown first (`scene`, `stats`, `tools`, or index `0`–`2`). |
+| `pages` | `["scene", "brain", "tools", "krawl"]` | Pages reachable by swipe/tap/rotation (order matters; legacy `stats` alias → `brain`). |
+| `start_page` | `"scene"` | Page shown first (`scene`, `brain`, `tools`, `krawl`, or index `0`–`3`). |
 | `touch_swipe` | `true` | Touch gestures switch pages (swipe left/right, tap advances). |
 | `touch_device` | `"auto"` | Touchscreen event device; `auto` scans `/dev/input` for XPT2046/ADS7846. |
 | `dock` | `true` | Top-right chip dock (one auto-stacked chip per plugin, never overlapping). |
@@ -336,11 +428,14 @@ The tools page and chips never print `missing` or `unconfigured`: states map to 
 | `pixel_format` | `"RGB565"` | Panel pixel format for the framebuffer. |
 
 On top of the page:
-- **Plugin dock** (top-right, `[plugins.display] dock = true`): one chip per plugin — `AI L scan 64% r+0.12`, `CAP 12 run 1 opt`, `KRAWL online ...`, `THEME rick_and_morty`, and `PW SSID: pass` when a crack exists. Chips are measured against the real font, right-aligned past the midpoint, and stacked with a 2px gap, so they never overlap the dragon HUD (top-left) or each other. Plugin code calls `ui.set_chip(name, text, color)` / `ui.remove_chip(name)`.
-- **Page indicator** (bottom-left above the status bar): `1/3 scene`.
+- **Plugin dock** (top-right, `[plugins.display] dock = true`): one chip per plugin — `AI L scan 64% r+0.12`, `CAP 12 run 1 opt`, `KRAWL online ...`, `THEME rick_and_morty`, and `PW SSID: pass` when a crack exists. Geometry: chips are 14 px tall, right-aligned to `width - 4` (at most `width // 2 - 4` wide, ellipsized to fit), start at y = 4 and stack downward with a 2 px gap. They are measured against the real font, so they stay clear of the dragon HUD (top-left) and each other, and list pages start their rows below the dock (`4 + visible * 16 + 2`). Plugin code calls `ui.set_chip(name, text, color)` / `ui.remove_chip(name)`.
+- **Page indicator + direction arrows** (bottom strip above the status bar): `◀ 1/4 scene ▶` — triangle at x 4–12, centred `n/N page` label, triangle at `width - 13`…`width - 5`, colour `(150, 180, 220)`; the vertex lists are `LokiUI.state["page_arrows"]["left"]` / `["right"]`.
+- **Scene buttons** (scene page, bottom-left): rounded **FEED** and **PLAY** buttons — 64 px wide on screens ≥ 320 px (54 px below), 22 px tall, 6 px gap, starting at x = 6 and sitting 4 px above the page strip/status bar — with their hit rects in `LokiUI.state["buttons"]`; a press runs the action and shows a toast for 2.5 s (`LokiUI.state["pet_action"]` keeps the last result).
+- **Tools tile grid** (tools page, `loki_tiles.render_tiles()`): fixed order display-password (`PASSWORD`), memtemp (`MEMTEMP`), network (`IP`), capture_engines (`ENGINES`), ai_brain (`AI BRAIN`), krawl_honeypot (`KRAWL`), themes (`THEME`), loki_animation (`LOKI`), badusb (`BADUSB`: `ARMED 43s` / `SAFE · HID|sim` / `RUN <name> 12/40`, library size or `queue N`; tapping it opens the payload browser overlay), then one tile per extra enabled plugin (e.g. `pet_actions` with `fed N · plays M`, `metasploit_auto`). Each tile is `{id, title, tag, color, lines, text, x, y, w, h, col, row, cols, rows, page}`; the rendered list is `LokiUI.state["tiles"]` and `tile_at(x, y)` hit-tests it. Layout: 4 px margin/gap, 2 columns up to 8 tiles, else 3 (4 when rows would drop under 26 px), inside the space above the page strip + status bar; when the top-right chip dock is up the grid starts at the top (y = 4) and is inset on the right by `LokiUI._dock_width(chips)` (`render_tiles()`/`layout_tiles()` take `right=`), falling back to starting below the whole dock strip only when the dock cannot be measured. On the stock 480x320 boot (6 chips, 9 fixed tiles + `pet_actions` = 10 tiles) that is 3 columns x 4 rows (~109x51 px each). Tile data reads `shared_state["display-password"]` (`active`, `waiting`, `ssid`, `passwd`, `line`, `cracked`), `shared_state["memtemp"]` (`cpu_temp`, `cpu_load`, `ram`, `ram_pct`), `shared_state["system"]` (`ip`, `ips`, `hostname`), `shared_state["capture_engines"]`, `shared_state["ai_brain"]`, `shared_state["krawl_honeypot"]`, `shared_state["themes"]`, `shared_state["loki_animation"]`, `shared_state["badusb"]` and `shared_state["pet"]`.
 - **Status bar** (bottom 16px): `CAP 5 run 4 fb 3 opt 1 hw | crack ...`.
+- **Cracked-AP card** (`display-password`, renderer priority 60): a full-screen interrupt over the `scene` page when a crack exists (the `brain`/`tools`/`krawl` pages keep their content; the `PASSWORD` tile and `PW` chip show the crack there) — green `CRACKED ACCESS POINT` header band, `SSID`, `PASSWORD` (large yellow text), `RSSI` / `SRC`, and a Wi-Fi QR code on the right when `qrcode` is installed. It reads cracks from `shared_state["capture_engines"]["cracks"]` (plus any `*potfile*` in the shakedir), so it works without pwnagotchi; with no cracks `render()` returns `None` and the page underneath shows. The one-line text is also a dock chip (`PW SSID: pass`) instead of a free-floating text element, so it cannot overlap the captions or status bar. `[plugins.display-password] demo = true` previews the card.
 
-`/api/status["ui"]` carries `page`, `pages`, `scene`, `active_scene`, `active_renderer`, `start_page`, `touch_swipe`, `rotate_seconds`, `chips` and `status`. `ui.scene` is the configured scene (`rotate` stays `rotate`) while `ui.active_scene` is the frame being drawn right now (the current phase of `rotate`); `ui.active_renderer` is the renderer that owns the last frame (`themes`, `loki_animation`, `themes+loki_animation`, `stats`, `tools`, or an interrupt such as `display-password`). `main.py` publishes the same values as `shared_state["themes"]["scene"]`, `shared_state["themes"]["scenes"]` (plus `scene_options`), which `/api/stats` reports under `themes` and `scene` so the dashboard picker and `/api/status` always agree.
+`LokiUI.state` (published as `shared_state["ui"]`) carries `page`, `pages`, `page_arrows`, `buttons`, `tiles`, `badusb`, `pet_action`, `scene`, `active_scene`, `active_renderer`, `start_page`, `touch_swipe`, `rotate_seconds`, `chips`, `dock`, `display_available` and `status`; `/api/status["ui"]` exposes `rendered`, `renderers`, `chips`, `active_renderer`, `status`, `page`, `pages`, `scene`, `active_scene`, `start_page`, `touch_swipe`, `rotate_seconds`, `tiles`, `buttons` and `badusb` (overlay state while the browser is open on the tools page). `ui.scene` is the configured scene (`rotate` stays `rotate`) while `ui.active_scene` is the frame being drawn right now (the current phase of `rotate`); `ui.active_renderer` is the renderer that owns the last frame (`themes`, `loki_animation`, `themes+loki_animation`, `brain`, `tools`, `krawl`, or an interrupt such as `display-password`). `main.py` publishes the same values as `shared_state["themes"]["scene"]`, `shared_state["themes"]["scenes"]` (plus `scene_options`), which `/api/stats` reports under `themes` and `scene` so the dashboard picker and `/api/status` always agree.
 
 When the dock is active the dragon skips its own top-right plugin box (`[plugins.loki_animation] plugin_overlay = true` pins it back on).
 
@@ -356,6 +451,19 @@ When the dock is active the dragon skips its own top-right plugin box (`[plugins
 | `cyber` | Neon sun, skyline, perspective grid + robot |
 | `space` | Ringed planet, moon, saucer + green alien |
 | `forest` | Pines, campfire + owl |
+
+Each theme's character is also Loki's companion with a name, a role and a
+status voice (the companion follows the active theme unless `[plugins.companions]`
+pins one; full guide in `docs/companions.md`):
+
+| Theme | Companion | Role | Voice |
+|-------|-----------|------|-------|
+| `lair` | Ember | Hoard Keeper | cave bat who counts every cracked password in the dragon's hoard |
+| `rick_and_morty` | Rick | Lab Chief | mad scientist who reads the potfile like a lab report |
+| `adventure_land` | Finn | Quest Scout | hero who turns reward ticks and cracks into quest progress |
+| `cyber` | Volt | Grid Engineer | neon-grid bot who keeps the capture engines powered and honest |
+| `space` | Cosmo | Sky Scout | saucer alien who watches attackers and airwaves |
+| `forest` | Hoot | Night Watch | owl who calls out every handshake in the dark |
 
 Switch any of these ways:
 - **Dashboard**: the **Theme** dropdown on `http://127.0.0.1:8082` switches live (POST `/api/theme`, form field `name`).
@@ -373,12 +481,23 @@ Config (`[plugins.themes]`): `enabled`, `active`, `rotate = 0` (seconds between 
 | `/` | Dashboard (`templates/index.html`) |
 | `/api/status` | JSON status used by the dashboard |
 | `/config` | CSRF-protected `config.toml` editor (secrets hidden) |
+| `/badusb` | BadUSB page: payload picker with search + category filter, safety switch (arm), editor, run queue, recent runs (`templates/badusb.html`) |
+| `/api/badusb` | `GET` live BadUSB state: `armed`, `arm_remaining`, `physical`, `backend` (`hid`/`simulation`), `payloads` (each with `category` + `tags`), `categories`, `queue`, `queue_active`, `history` |
+| `/api/badusb/payloads` | `GET` filtered payload library: query `q` (text/tag), `category` (`none` = uncategorized), `tag`, `source` (`bundled`/`user`), `valid` (`1`/`0`), `limit` → `{count, total, categories, tags, payloads}` |
+| `/api/badusb/arm`, `/disarm`, `/run`, `/stop` | `POST` JSON: `{"armed": true|false}`, `{"id": "<payload>"}`; `/run` fails with `400 not_armed` while the safety switch is SAFE |
+| `/api/badusb/queue`, `/queue/remove`, `/queue/clear`, `/run-queue` | `POST` JSON: `{"id": "<payload>"}` (or `{"ids": [...]}`) appends to the run queue; `{"index": 0}` or `{"id": "..."}` removes one; `/queue/clear` empties it; `/run-queue` spends one arm on the whole queue (`400 not_armed` / `400 empty_queue` / `409 busy`) |
+| `/api/badusb/payloads`, `/payloads/delete` | `POST` JSON `{"name", "description", "script", "category", "tags"}` saves a `.duck` into the payloads folder; `{"id"}` deletes a saved payload (bundled ones are read-only) |
 | `/screen.png` | PNG of the latest composited Loki frame (live mirror for headless use) |
 | `/api/theme` | `POST name=<theme>` switches the active theme live |
+| `/api/interact` | `POST {"kind": "feed"\|"play"\|"care"\|"talk"\|"rest"}` — `feed`/`play` run through `pet_actions` (`shared_state["pet_action"]`, one dragon relay, counts `fed`/`plays`, reply carries `xp_gained`, `message`, `fed`, `plays`, `pet`); the other kinds go straight to the dragon `interact_handler` |
+| `/api/pet/feed`, `/api/pet/play` | `POST` — FEED / PLAY through `pet_actions`: applied synchronously when the plugin runs and the reply is its full result (`{ok, action, ts, source, xp_gained, message, fed, plays, pet}`); with no hook the action is queued and the reply is `{ok, action, ts}` |
+| `/api/controls` | `GET` — live control plane snapshot: `{ok, ready, source, updated, actions, live, queue, queue_len, history, last_result, last_event}` (`ready` is false until `loki_controls` is running) |
+| `/api/live` | `GET` — the scene status line fields: `{ok, ready, source, updated, doing, live}` |
+| `/api/control/<id>` | `GET` describes one control (`scan`, `msf`, `fix`, `crack`); `POST` runs it now through `shared_state["control_action"]` (`source="api"`) and returns the result, or answers `202 {ok, queued: true}` and appends to `shared_state["control_queue"]` when the plugin is not up yet; 404 unknown, 400 missing id; `POST /api/control` takes JSON `{"id": "scan"}` or form `id=scan` |
 
-The dashboard shows a live mirror of Loki's screen (refreshed every ~0.7 s from `/screen.png`), the Theme dropdown, companion stats (stage, level, mood, hunger, water, XP bar), system stats (CPU temp, load, RAM), plugins, and logs. The mirror works headless: it is the same frame the TFT/framebuffer gets.
+The dashboard shows a live mirror of Loki's screen (refreshed every ~0.7 s from `/screen.png`), the Theme dropdown, companion stats (stage, level, mood, hunger, water, XP bar), system stats (CPU temp, load, RAM), plugins, and logs. The dashboard pager mirrors the device pages in order — Scene (live mirror + FEED/PLAY), Brain, Tools, Krawl (attacker map) — and `const PAGES` in `templates/index.html` matches `loki_ui.DEFAULT_PAGES`. The mirror works headless: it is the same frame the TFT/framebuffer gets.
 
-`/api/status` returns `stage`, `level`, `xp`, `xp_next`, `mood`, `hunger`, `water`, `cpu_temp`, `cpu_load`, `ram`, `ram_pct`, `plugins`, plus `ai_brain`, `capture_engines`, `themes`, `krawl` and `ui` (`rendered`, `renderers`, `chips`, `active_renderer`, `status`, `page`, `pages`, `scene`, `active_scene`, `start_page`, `touch_swipe`, `rotate_seconds`) when those plugins are enabled. The dashboard refreshes every 2 s.
+`/api/status` returns `stage`, `level`, `xp`, `xp_next`, `mood`, `hunger`, `water`, `cpu_temp`, `cpu_load`, `ram`, `ram_pct`, `plugins`, plus `ai_brain`, `capture_engines`, `themes`, `krawl`, `pet` (the `shared_state["pet"]` block: `fed`, `plays`, `mood`, `mood_score`, `xp`, `stage`, `title`, `hunger`, `energy`, `driver`, `journal`…) and `ui` (`rendered`, `renderers`, `chips`, `active_renderer`, `status`, `page`, `pages`, `scene`, `active_scene`, `start_page`, `touch_swipe`, `rotate_seconds`, `tiles`, `buttons`, `control_buttons`, `controls`, `control_action`, `companion`) when those plugins are enabled (`companion` is the JSON-safe scene overlay snapshot — `nameplate` / `bubble` / `dots` rects, `status`, `reaction`, `actors`, `dragon_bbox`, also served by `/api/state`; `null` until the overlay has drawn). The dashboard refreshes every 2 s.
 
 Over USB, Loki uses the usual Pwnagotchi addresses: Loki `10.0.0.2`, computer `10.0.0.1`. Set `address = "10.0.0.2"` under `[ui.web]`, install the networkd profile, restart networking, give the computer's USB interface `10.0.0.1/24`, then open `http://10.0.0.2:8082`:
 
@@ -407,6 +526,12 @@ python3 main.py
 - `[plugins.loki_animation]`, `[plugins.display]`, `[plugins.display-password]` — display and plugin settings
 - `[plugins.capture_engines]` (+ `.engines.*`) — capture engine supervisor
 - `[plugins.ai_brain]` — A2C brain
+- `[plugins.metasploit_auto]` — optional Metasploit auto-dispatch hook read by the AI brain (`enabled`, `reward_success`, `reward_queued`; only active if a `plugins/metasploit_auto.py` module is present)
+- `[plugins.pet_actions]` — FEED/PLAY queue, pet model and `shared_state["pet"]` (`enabled`, `persist`, `state_path`, `max_queue`, `journal_size`)
+- `[plugins.companions]` — theme companions: `enabled`, `theme`, `persist`, `state_path`, `xp_per_level`, `line_seconds`, `announce_controls`, `seen_limit` and the XP weights `xp_crack`, `xp_handshake`, `xp_engine_up`, `xp_engine_down`, `xp_new_ap`, `xp_krawl`, `xp_control`, `xp_brain`, `xp_feed`, `xp_play` (see `docs/companions.md`)
+- `[plugins.companion_brain]` — companion A3C learner: `enabled`, `lr`, `gamma`, `actors`, `epsilon`, `reward_scale` plus `temperature`, `advantage_clip`, `critic_lr`, `weight_limit`, `specialty`, `act`, `act_seconds`, `max_queue`, `persist`, `state_path`, `save_every`, `seed` (see Companion A3C brain below)
+- `[plugins.badusb]` — BadUSB runner: `payloads_dir`, `use_bundled`, `device` (`/dev/hidg0`), `simulate`, `arm_timeout`, `safety_gpio` / `safety_gpio_active`, `press_delay_ms`, `interkey_delay_ms`, `default_delay_ms`, `max_script_bytes`, `max_queue` (run-queue length cap, 1–64, default 16)
+- `[plugins.memtemp]` — CPU temp/load + RAM + IP readout for the tools tiles and dock chips
 - `[build.board]`, `[build.pinout]` — build-time C settings, generated into `board_config.h`, `pinout.h`, `config.h` by `python3 tools/gen_config.py`
 
 ## A2C brain
@@ -417,21 +542,87 @@ python3 main.py
 2. Start Loki with `python3 main.py`.
 3. State saves atomically to `state_path` (`~/.local/share/loki/a2c_state.json`) every `save_every_steps` decisions and on shutdown; it reloads on start.
 4. Inference only: `learning = false`. Deterministic argmax: `deterministic = true`.
-5. Tuning keys: `decision_interval`, `gamma`, `actor_lr`, `critic_lr`, `temperature`, `entropy_beta`, `epsilon`, `seed`, `reward_clip`, `advantage_clip`, `max_update`, `weight_limit`.
+5. Tuning keys: `decision_interval`, `gamma`, `actor_lr`, `critic_lr`, `temperature`, `entropy_beta`, `epsilon`, `seed`, `reward_clip`, `advantage_clip`, `max_update`, `weight_limit`, plus the reward weights `reward_crack`, `reward_engine_up`, `reward_engine_running`, `reward_new_ap`, `reward_new_client`, `penalty_new_error`, `reward_error_recovery`, `penalty_passive`, `penalty_passive_streak`, `penalty_http_error`, `reward_pet_fed`, `reward_pet_plays`, `reward_companion` and `seen_cracks_limit`.
 
-It reads `shared_state["bettercap"]` (AP/client counts, errors, last HTTP status) when a Bettercap plugin is running and otherwise falls back to `shared_state["capture_engines"]["summary"]` (failed/error engine counts). It publishes `shared_state["ai_brain"]` — action, probabilities, confidence, reward, value, steps, source, observation deltas — exposed as `/api/status["ai_brain"]`.
+Telemetry: `shared_state["capture_engines"]` always contributes the live engine count (`summary.running`) and the `cracks` list (even when a `bettercap` block is present); `shared_state["bettercap"]` (AP/client counts, error count, last HTTP status) supplies the discovery/error fields when a Bettercap plugin publishes it, otherwise `summary.error` + `summary.failed` from `capture_engines` do (`source` reads `bettercap`, `capture_engines` or `none`). The first decision pays 0 (nothing to compare yet); after that every decision scores the previous action. Every weight is a config key under `[plugins.ai_brain]` (defaults below), the terms are summed, a healthy-stack floor applies, then the total is clamped to ±`reward_clip` (`10.0`):
+
+| Reward term | Config key | Default | When it pays |
+|-------------|-----------|---------|--------------|
+| New AP | `reward_new_ap` | +1.2 each | `ap_count` rises |
+| New client | `reward_new_client` | +0.6 each | `client_count` rises |
+| New error | `penalty_new_error` | −0.25 each | `error_count` rises |
+| Recovered error | `reward_error_recovery` | +0.15 each | `error_count` falls |
+| New crack | `reward_crack` | +3.0 each | a crack's `ssid` + `passwd` key has never been paid |
+| Engine comes up | `reward_engine_up` | +0.5 each | `running` rises |
+| Engine running | `reward_engine_running` | +0.05 each | every tick while engines are `running` |
+| Passive action | `penalty_passive` | −0.05 | the scored action was `idle` or `cooldown` |
+| HTTP error | `penalty_http_error` | −0.08 | last HTTP status ≥ 400 |
+| Passive twice in a row | `penalty_passive_streak` | −0.03 | current and previous action are both passive |
+| Pet fed | `reward_pet_fed` | +0.5 each | `shared_state["pet"]["fed"]` increments (a FEED action) |
+| Pet played | `reward_pet_plays` | +0.1 each | `shared_state["pet"]["plays"]` increments (a PLAY action) |
+| Companion help | `reward_companion` | +0.3 each | `shared_state["companion"]["useful"]` increments (a companion help event); the `companion` term is left out of the breakdown until a companion block has been seen |
+
+Penalty keys are positive magnitudes in `config.toml` (`penalty_new_error = 0.25`) and are subtracted from the sum; the Default column above shows each term's signed contribution.
+
+A crack is identified by its `ssid|passwd` key (or a `crack["key"]` when present) and compared with the persistent `seen_cracks` set stored in the state file (state version 3), not just the previous tick — so each crack pays +3.0 once ever, even across restarts, and the set keeps the newest `seen_cracks_limit` (default 1024) keys. **Healthy-stack floor:** while at least one engine is running, the pre-clamp total is lifted to the running-engine drip (`reward_engine_running` × running) if penalties would otherwise pull it below, so a healthy stack never nets 0.
+
+Pet counters come from `shared_state["pet"]` (`fed` / `plays`, published by `plugins/pet_actions.py`): each new `fed` pays +0.5 and each new `plays` pays +0.1, paid once per increment no matter how many land in one tick. Every front door increments them exactly once — a scene-page FEED/PLAY tap, a dashboard Feed/Play button (`POST /api/interact`), and `POST /api/pet/feed|play` — because all three call `shared_state["pet_action"]` (or append to `shared_state["pet_actions"]` when the hook is absent).
+
+Every reward tick also publishes `shared_state["reward_signal"]` = `{"total": <clamped reward>, "pre_clamp": <pre-clamp sum>, "terms": {...}, "ts": <epoch seconds>}` (overwritten each tick, mirrored on the persistent shared state) for learners such as `plugins/companion_brain.py`; when that module is importable and `[plugins.companion_brain]` is enabled, the brain calls its `observe(shared, signal)` hook (or `drain(state)` when `observe` is absent) after each tick, swallowing import errors and hook failures.
+
+`shared_state["ai_brain"]` carries `reward_breakdown` = `{terms, pre_clamp, total, capped, clip, reward_clip, healthy, reason, metasploit}`: `terms` holds `cracks`, `engines_up`, `engines_running`, `discovery` (AP + client), `errors` (new error, recovery, HTTP ≥ 400), `passive` (action + streak), `metasploit_actions`, `pet`, `companion` (only once a companion block has been seen), `floor`; `capped` is true when `reward_clip` changed the sum; `reason` is `ok`, `capped`, `healthy_floor` or `baseline` (the first tick, reward 0); `metasploit` = `{module, enabled, drained, successful, queued, failed, reward}`. It is mirrored in `observation["reward_breakdown"]` (forwarded by `/api/status["ai_brain"]`) and in `reward_terms`, alongside action, probabilities, confidence, last reward, value, steps, source, hint and the observation (`ap_count`, `client_count`, `error_count`, `delta_ap`, `delta_clients`, `running_count`, `crack_count`, `delta_cracks`, `seen_crack_count`, `pet_fed`, `pet_plays`, `delta_pet_fed`, `delta_pet_plays`, `companion_useful`, `delta_companion_useful`). If an optional `plugins/metasploit_auto.py` module is importable and `[plugins.metasploit_auto]` is enabled (`auto_dispatch = true`, `dispatch_interval = 5.0`, `max_queue = 4`, `max_active = 1`, `default_module = "auxiliary/scanner/smb/smb_version"`), its `drain(shared_state)` runs each tick and pays `reward_success` (1.0) per success and `reward_queued` (0.25) per queued action under `metasploit_actions`; with the module absent the term is 0.
 
 On screen: a top-right dock chip (`AI I scan 64% r+0.12`; `I` inference / `L` learning) via `show_overlay`, plus a policy-bar card renderer at `render_priority` (default 4, below the capture panel and dragon; its bars start at y=100 on 320px-tall screens so the % column clears the dock). Turn either off with `panel = false` / `show_overlay = false`.
+
+### Companion A3C brain (`[plugins.companion_brain]`)
+
+`plugins/companion_brain.py` is a miniature asynchronous advantage actor-critic (stdlib only) that learns from the reward above. Every AI-brain reward tick calls its `observe(shared, signal)` hook (`drain(state)` is the fallback) and `on_tick` also reads `shared_state["reward_signal"]`; a signal object is never learned twice, so `updates` tracks the AI brain's `steps` one for one.
+
+- **Actors**: `actors` little bots (default 4, 1–8 — Scout, Snoop, Spark, Snack, ...), each born with a specialty prior over the moves and its own exploration rate (`epsilon` × 0.5–1.0).
+- **Shared policy + critic**: a linear softmax policy `theta` over the 8 moves — `crack`, `sweep`, `wake`, `krawl`, `strike`, `feed`, `play`, `watch` — reads a 7-feature context built from the reward terms (`bias`, `cracks`, `engines_up`, `engines_running`, `pet`, `discovery`, `helper` = `metasploit_actions` + `companion`). A linear critic `V(x)` predicts the reward, so the one-step advantage is the TD error `delta = r + gamma * V(x') - V(x)`, clipped to ±`advantage_clip`; every bot pushes an advantage-weighted policy-gradient step into the shared `theta` and the critic learns from the same `delta`.
+- **Real moves** (top-weight bot only, at most once per `act_seconds`): `feed` / `play` go through `shared_state["pet_action"]` (or append to `shared_state["pet_actions"]` when that hook is absent, capped at `max_queue`); `sweep → control_action("scan")`, `wake → "fix"`, `strike → "msf"`, `crack → "crack"` (source `companion`, only when `shared_state["control_action"]` is callable, see `docs/control_plane.md`). `krawl` and `watch` stay spoken suggestions; every move has a ≤120-char context-aware suggestion.
+
+Config (`[plugins.companion_brain]`, every key optional — the shipped table sets `enabled = true`, `lr = 0.05`, `gamma = 0.9`, `actors = 4`, `epsilon = 0.2`, `reward_scale = 1.0`): `temperature` (1.0), `advantage_clip` (3.0), `critic_lr` (null = 2 × `lr`), `weight_limit` (8.0; the critic gets 4 × that), `specialty` (1.0), `act` (true), `act_seconds` (15.0), `max_queue` (8), `persist` (true), `state_path` (`~/.local/share/loki/companion_brain.json`, XDG-aware; atomic save every `save_every` (10) updates and on stop), `seed` (null). Bad numbers clamp to safe ranges; a corrupt or mismatched state file is ignored.
+
+Published as `shared_state["companion_brain"]` and `/api/status["companion_brain"]`: `actors` = `[{id, name, weight, probs, last_action, tries, wins, bonus, suggestion, epsilon}]` (`weight` is the probability that bot gave its move, so the top-weight bot is the one the companion voices and the scene highlights), `value`, `advantage`, `delta`, `updates`, `lr`, `gamma`, `epsilon`, `reward_scale`, `best` (move with the best shrunk mean advantage `adv / (n + 3)`, else the policy favourite), `top` (actor id), `probs`, `moves`, `reward`, `acted`, `last_act` (`{action, move, actor, name, ts, ok, via, [message], [label]}`), `summary` (the one-line tools-tile text, e.g. `A3C upd 12 · best feed · top Snack 21%`) and `updated`. `plugins/companions.py` turns the top bot's `suggestion` into a `brain` quip once per `(actor, suggestion)` change and copies `companion["brain"] = {actor, updates, value, best}`; the scene draws up to 4 actor dots and highlights the top-weight one.
+
+## BadUSB
+
+`plugins/badusb.py` turns Ducky Script into 8-byte boot-keyboard HID reports and writes them to the USB HID gadget device (default `/dev/hidg0`). Open **`/badusb`** (linked from the dashboard and stats headers) to pick a payload, arm the safety switch and run it.
+
+**Safety switch.** A payload never runs while the switch is SAFE:
+
+- Arm from the page toggle (`POST /api/badusb/arm {"armed": true}`) or `plugin.command("arm")`.
+- One arm = one run: the switch drops back to SAFE the moment a run starts, and an unused arm expires after `arm_timeout` seconds (default 60, clamped 5–3600).
+- **Run queue.** Queue payloads (`POST /api/badusb/queue`) and run them with `POST /api/badusb/run-queue` (or the **QGO** button in the screen browser). One arm covers the whole queue pass: the next payload starts as the previous one finishes cleanly, until the queue is empty. A failed or stopped payload, or a disarm, pauses the queue with the rest still queued.
+- Cancel a running payload with **STOP** (`POST /api/badusb/stop`); the switch stays SAFE and any queue drain pauses.
+- Optional hardware interlock: set `safety_gpio = <BCM pin>` under `[plugins.badusb]` and `run()` refuses while the pin's value file (`/sys/class/gpio/gpioN/value`, or `safety_gpio_path`) is not active — `safety_gpio_active = "high"` (default) means `1`, `"low"` means `0`. An unreadable pin counts as OFF. A blocked run does not use up the arm.
+- Refusals come back as `{"ok": false, "code": ..., "error": ...}`: `not_armed`, `safety_switch_open`, `busy`, `unknown_payload`, `invalid_payload`, `device_error`, `queue_full`, `not_queued`, `empty_queue`.
+
+**Payloads.** 392 bundled payloads live in `payloads/badusb/` (categories `win`, `mac`, `linux`, `loki`, `recon`, `sec`, `prank`, `demo`; the legacy ids `hello-notepad`, `lock-screen`, `system-info-win`, `linux-terminal-banner`, `wifi-key-win` are kept). The full catalog, title / OS / risk / requires / usage per payload, is [`docs/badusb-payloads.md`](docs/badusb-payloads.md); `python3 tools/badusb_catalog.py --list` filters the library and `--check` validates it with the plugin's own compiler. your own `.duck`/`.txt` files live in `payloads_dir` (`~/.local/share/loki/badusb/payloads`) and override a bundled payload with the same file name. Bundled payloads start with a 5-line header: `REM TITLE: <title>`, `REM OS: <target os>`, `REM RISK: <low|medium|high> - <note>`, `REM REQUIRES: ...`, `REM USAGE: ...`; the description is the first plain `REM <text>` line (or the TITLE value), and each record carries `title`, `description`, `os`, `risk`, `risk_level`, `requires`, `usage`, `category`, `tags`. Optional `REM CATEGORY: sec | TAGS: wifi, creds` lines (or one key per line) are still parsed. Without a CATEGORY line the category comes from the `<category>-<slug>` filename prefix (`win`, `mac`, `linux`, `pi`, `loki`, `recon`, `sec`, `prank`, `demo`; legacy names `hello-notepad`→demo, `lock-screen`/`system-info-win`/`wifi-key-win`→win) and is `general` when unknown. Save payloads from the page editor (`POST /api/badusb/payloads`, optional `category` + `tags`) or drop files in the folder; the reload is signature-guarded — unchanged files are never re-read or recompiled, and a changed file is picked up on the next 2 s tick and before each run. Bundled payloads cannot be deleted — edit one and save it under your own name.
+
+**Screen: BADUSB tile + payload browser.** The tools page carries a **BADUSB** tile (9th fixed tile): `ARMED 43s` / `SAFE · HID|sim` / `RUN <payload> 12/40` plus the library size (`N scripts · M cats`) or `queue N`. Tap the tile to open the payload browser overlay (tools page): one row per payload (name, `CATEGORY` + `RISK` level + `#tags`, description; selected row outlined), `<` / `>` move the selection, the `ALL/SEC/...` button cycles the category filter (incl. `OTHER` for uncategorized), `ARM`/`SAFE` toggles the switch, `RUN`/`STOP`, `+Q` queues the selected payload, `QGO` runs the queue, `X` closes. The page strip arrows still switch pages (and close the browser); a bare tap inside the browser keeps it open. Overlay state and hit rects are published in `ui.state["badusb"]` (`open`, `index`, `selected`, `category`, `categories`, `count`, `total`, `rows`, `buttons`, `message`, `queue_len`, `queue_active`) and passed through to `/api/status["ui"]["badusb"]`.
+**Script commands.** `REM`, `DELAY ms`, `DEFAULT_DELAY ms`, `STRING text` (US layout: letters, digits, shifted symbols, space/tab), `STRINGLN text` (STRING + ENTER), `REPEAT n`, single keys (`ENTER`, `TAB`, `ESC`, `BACKSPACE`, `DELETE`, `SPACE`, `CAPSLOCK`, arrows, `HOME`/`END`, `INSERT`, `PAGEUP`/`PAGEDOWN`, `PRINTSCREEN`, `MENU`, `PAUSE`, `F1`–`F12`), and combos like `GUI r`, `CTRL ALT DELETE`, `CTRL-SHIFT-ESC` (`CTRL`/`CONTROL`, `SHIFT`, `ALT`, `GUI`/`WINDOWS`/`WIN`/`CMD`/`SUPER`, plus `RIGHT_*` variants). Unknown lines and unsupported characters are reported per line in `payloads[].error` and the payload is marked invalid instead of running.
+
+**HID gadget on the Pi.** Put the Pi 4 / Zero USB port in peripheral mode (`dtoverlay=dwc2,dr_mode=peripheral` in `/boot/firmware/config.txt`, `modules-load=dwc2` in `/boot/firmware/cmdline.txt`), reboot, then run once:
+
+```bash
+sudo bash scripts/setup_badusb_gadget.sh
+```
+
+It creates the `loki` configfs gadget with a boot-keyboard HID function and binds it to the first UDC, exposing `/dev/hidg0`. Without that device (or with `simulate = true`) the plugin runs in **simulation**: the same script, timing and progress on the page, no keystrokes sent. The page badges show which backend is active.
+
+**Shared state.** `shared_state["badusb"]` is the snapshot (`armed`, `armed_until`, `arm_remaining`, `disarm_reason`, `physical`, `can_run`, `backend`, `device`, `device_present`, `running`, `current`, `last_result`, `history`, `payloads` with `category`/`tags`, `categories`, `total_payloads`, `queue`, `queue_len`, `queue_active`, `max_queue`, `payloads_dir`); `shared_state["badusb_command"]` is `command(action, payload)` with actions `state`, `arm`, `disarm`, `run`, `stop`, `enqueue` (`queue`), `dequeue`, `clear_queue`, `run_queue`, `save`, `delete`, `refresh`; `/api/status["badusb"]` carries a compact summary (incl. `queue_len`, `queue_active`, `current`).
 
 ## Capture engines
 
 `plugins/capture_engines.py` supervises the toolchain and starts every installed engine at boot (`[plugins.capture_engines] enabled = true`, `auto_start = true`):
 
-- **Daemons** (restart with backoff while `restart = true`): bettercap, hcxdumptool, kismet, wifite, airgeddon, marauder, gps.
-- **Periodic:** hcxtools (captures → hashcat `.22000`), hashcat.
-- **Built-in helpers:** wpa-sec, onlinehashcrack, wigle, webgpsmap.
+- **Daemons** (8; restart with backoff while `restart = true`): bettercap, kismet, wifite2, airgeddon, airodump, metasploit, marauder, gps.
+- **Periodic** (3): hcxtools (captures → hashcat `.22000`), hashcat, mimikatz.
+- **Built-in helpers** (4): wpa-sec, onlinehashcrack (cloud-optional: need an API key / email to upload), wigle, webgpsmap.
 
-Captures land in `run_dir` (default `~/.local/share/loki/captures`).
+That is all 15 engines. Airodump runs `airodump-ng --band abg --output-format pcap --write <run_dir>/handshakes/airodump --write-interval 30 <iface>` (options from `[plugins.capture_engines.engines.airodump]`; the interface is the trailing positional argument because `-i` is `--ivs` and clashes with the pcap output), rewriting `airodump-01.cap` in the handshakes dir for hcxtools/hashcat to pick up; the binary comes from the `aircrack-ng` package. Metasploit runs `msfconsole -q -x "<script>"` with `eval` from `[plugins.capture_engines.engines.metasploit]` (default `workspace -a loki`); a missing trailing `sleep N` keepalive is appended (3600 s) and any `sleep` is clamped to 1–86400 s so the console stays alive and recycles cleanly. While `msfconsole` is absent a Python scan stand-in (`not msfconsole`) keeps its slot running. Bettercap's default eval writes handshakes to `<run_dir>/handshakes/bettercap.pcap` and turns `wifi.recon on; net.probe on`. The supervisor also collects structured handshake/crack events — one per capture file (`handshake:<file>`) and one per crack (`crack:<ssid>|<passwd>`), deduplicated by id — writes the newest 64 to `<run_dir>/handshakes/metasploit_queue.json` and publishes them as `shared_state["metasploit_queue"]` for an optional Metasploit automation module. **Wifite2** (`wifite2`) runs `wifite --interface <iface> --kill --no-crack` (binary `wifite`, or `wifite2`; extra flags from `[plugins.capture_engines.engines.wifite2] args`) — apt's `wifite` package on Debian 13 is the wifite2 line, and the installer falls back to cloning kimocoder/wifite2 with a launcher wrapper in `/usr/local/bin/wifite2`. **Mimikatz** (`mimikatz`) is the Windows credential loot parser: drop an LSASS minidump (`*.dmp`) or a `SAM`+`SYSTEM`(+`SECURITY`) hive set into `<run_dir>/loot` (or `loot_dir`), and each new item is parsed once — `mimikatz` console (`sekurlsa::minidump` + `sekurlsa::logonpasswords`/`ekeys`, `lsadump::sam`, `lsadump::secrets`) or the `pypykatz` CLI (`lsa minidump` / `registry`) — with the `account:secret` pairs appended to `<run_dir>/handshakes/mimikatz.potfile` (so they show up in the cracks feed) and the parsed loot remembered in `<run_dir>/mimikatz_seen.json`. A git clone of gentilkiwi/mimikatz in the checkout (`/opt/loki/mimikatz`, or any directory under `/opt/loki`; `clone_dir`/`clone_dirs` overrides, `clone_discovery = false` turns it off) is discovered at runtime: its `x64/mimikatz.exe` (or `Win32/mimikatz.exe`, any `*/mimikatz.exe` in the clone) is launched through `wine64`/`wine` when present (`wine` config key overrides), and it appears in the tools list as a `mimikatz clone` row plus `shared_state["capture_engines"]["mimikatz_clone"]` and the engine record's `clone`/`binary_source`. A source-only clone is reported as such and `pypykatz` or the Python stand-in takes over. Without a binary the Python stand-in reports how many loot items are waiting (and what the clone is missing). Captures land in `run_dir` (default `~/.local/share/loki/captures`).
 
 ## Building the C firmware
 
@@ -450,19 +641,28 @@ Loki/
 ├── main.py               # Python runtime entry point
 ├── web_ui.py             # dashboard, status API, config editor
 ├── templates/index.html  # dashboard page
+├── templates/badusb.html # BadUSB payloads + safety switch page (+ badusb.js)
 ├── loki_ui.py            # shared screen compositor
 ├── display.py            # framebuffer / Tk preview wrapper
 ├── dragon/               # dragon state, leveling, animation, CLI demo
 ├── themes.py             # theme scenes + `python3 -m themes` CLI
-├── plugins/              # loki_animation, display-password, ai_brain, capture_engines, themes
+├── loki_tiles.py         # coordinate-tagged plugin tiles for the tools page
+├── plugins/              # loki_animation, display-password, ai_brain, capture_engines, companions, companion_brain, loki_controls, themes, krawl_honeypot, pet_actions, memtemp, badusb, dragon_art, _standins
+├── payloads/badusb/      # bundled .duck payloads (user payloads live in payloads_dir)
+├── scripts/              # setup_krawl_pi.sh, setup_badusb_gadget.sh, capture_screenshots.py, loki-recover.sh
+├── docs/screenshots/     # 480x320 screen gallery (README.md + PNGs, regenerated by the script)
 ├── tests/                # unit tests
 ├── config.toml           # master configuration
 ├── loki.service          # systemd unit
 ├── update.sh             # Pi pull + restart
+├── loki-setup            # one-command setup after clone (tools/loki_setup.py; see docs/SETUP.md)
+├── loki_recovery.py      # boot guard, crash frame, safe mode (see docs/recovery.md)
+├── loki_control_api.py   # /api/controls, /api/live, /api/control/<id> (see docs/control_plane.md)
+├── NOTICE.md             # short creator / liability notice (full text: docs/LEGAL.md)
 ├── start.sh              # manual wlan1 monitor + launch
 ├── diagnose.sh           # Pi diagnostics to /var/log/loki_diagnostics.log
 ├── network/              # systemd-networkd USB profile
-├── tools/                # gen_config.py, install_capture_engines.sh, update_pi.ps1
+├── tools/                # gen_config.py, loki_setup.py, preflight.py, provision_engines.sh, engine_ids.py/.txt, selfcheck.py, install_capture_engines.sh, badusb_catalog.py, diagnose_white.py, marauder_cli.py, repo_audit.py, update_pi.ps1
 ├── main.c, system.c      # C entry point and lifecycle
 ├── loki_life.c           # C life-cycle system
 ├── gpio/spi/i2c/uart/pwm # C hardware abstraction modules
@@ -479,7 +679,16 @@ Loki/
 - [`RASPBERRY_PI_UART_SETUP.md`](RASPBERRY_PI_UART_SETUP.md) — UART + RS-485
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — contributing guidelines
 - [`INTEGRATION_GUIDE.md`](INTEGRATION_GUIDE.md), [`SUBMODULE_GUIDE.md`](SUBMODULE_GUIDE.md), [`VERSION_COMPATIBILITY.md`](VERSION_COMPATIBILITY.md) — using Loki as a submodule
-- [`tools/README.md`](tools/README.md) — config header generation
+- [`tools/README.md`](tools/README.md) — config header generation and the capture-engine tools (provision, preflight, selfcheck)
+- [`docs/SETUP.md`](docs/SETUP.md) — one-command setup guide: `./loki-setup` steps, flags, the capture-engine roster, config validation and troubleshooting
+- [`docs/companions.md`](docs/companions.md) — theme companions, their jobs, quirks and the companion brain / control-plane inputs
+- [`docs/control_plane.md`](docs/control_plane.md) — live control plane: `shared_state["loki_controls"]`, the SCAN/MSF/FIX/CRK scene pills and action queue, `/api/controls` / `/api/live` / `/api/control/<id>`
+
+- [docs/LEGAL.md](docs/LEGAL.md) — creator, liability and use disclaimer with the case-law sources behind it (short version: [NOTICE.md](NOTICE.md))
+- [docs/RELEASE.md](docs/RELEASE.md) — release checklist before pushing to GitHub: no keys or local state, python3 tools/repo_audit.py, screenshots and docs
+- [`docs/badusb-payloads.md`](docs/badusb-payloads.md) — generated catalog of the 392 bundled DuckyScript payloads, one table per category (title, OS, risk, requires, usage, keystrokes)
+- [`docs/recovery.md`](docs/recovery.md) — white-screen recovery: boot guard, crash frame, safe mode, `scripts/loki-recover.sh`, `tools/diagnose_white.py`
+- [`docs/screenshots/README.md`](docs/screenshots/README.md) — screenshot gallery and how to regenerate it with `scripts/capture_screenshots.py`
 
 ## License
 

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# loki-setup - one command after `git clone`: installs every optional Loki tool.
+#
+# Thin launcher: finds Python 3.11+ (prefers the repo .venv) and runs
+# tools/loki_setup.py with your arguments.
+#
+#   ./loki-setup              full install (dirs, venv, config, engines, BadUSB, service, verify)
+#   ./loki-setup --list       list the steps
+#   ./loki-setup --dry-run    show every command without changing anything
+#   ./loki-setup --help       all flags
+#
+# White TFT after install?  sudo bash scripts/loki-recover.sh
+# then  LOKI_SAFE_MODE=1 sudo systemctl restart loki
+set -u
+
+SELF="$0"
+while [ -L "$SELF" ]; do
+    LINK="$(readlink "$SELF" 2>/dev/null || true)"
+    [ -n "$LINK" ] || break
+    case "$LINK" in
+        /*) SELF="$LINK" ;;
+        *) SELF="$(dirname "$SELF")/$LINK" ;;
+    esac
+done
+HERE="$(cd "$(dirname "$SELF")" && pwd)"
+
+for py in "${LOKI_PYTHON:-}" "$HERE/.venv/bin/python3" python3 python; do
+    [ -n "$py" ] || continue
+    if command -v "$py" >/dev/null 2>&1 && "$py" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1; then
+        exec "$py" "$HERE/tools/loki_setup.py" "$@"
+    fi
+done
+
+echo "[loki-setup] Python 3.11+ is required (install python3 and python3-venv, then re-run)." >&2
+exit 1

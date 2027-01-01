@@ -1,0 +1,20 @@
+REM TITLE: Opens Notepad and types a mysterious ghost message with pauses
+REM OS: Windows 10/11
+REM RISK: low - harmless fun
+REM REQUIRES: Run dialog
+REM USAGE: arm + run on the target
+DELAY 600
+GUI r
+DELAY 700
+STRING notepad
+ENTER
+DELAY 1000
+STRINGLN hello...
+DELAY 900
+STRINGLN it is me, your keyboard
+DELAY 900
+STRINGLN i can type on my own now
+DELAY 900
+STRINGLN do not unplug me
+DELAY 900
+STRINGLN - loki

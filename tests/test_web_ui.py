@@ -128,6 +128,54 @@ class TestConfigWebUI(unittest.TestCase):
             finally:
                 ui.stop()
 
+    def test_bind_failure_falls_back_to_ephemeral_loopback_port(self):
+        import web_ui as web_ui_module
+
+        real_server = web_ui_module.ThreadingHTTPServer
+        attempts = []
+
+        class _FlakyServer:
+            def __init__(self, address, handler):
+                attempts.append(tuple(address))
+                if len(attempts) < 3:
+                    raise OSError("address unavailable")
+                self._server = real_server(address, handler)
+
+            def __getattr__(self, name):
+                return getattr(self._server, name)
+
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.toml"
+            config_path.write_text("enabled = true\n")
+            ui = ConfigWebUI(config_path, host="10.0.0.2", port=8123)
+            with mock.patch.object(web_ui_module, "ThreadingHTTPServer", _FlakyServer):
+                try:
+                    ui.start()
+                    self.assertEqual(
+                        attempts,
+                        [("10.0.0.2", 8123), ("127.0.0.1", 8123), ("127.0.0.1", 0)],
+                    )
+                    self.assertEqual(ui.host, "127.0.0.1")
+                    self.assertEqual(str(ui.client_network), "127.0.0.0/8")
+                    self.assertEqual(ui.port, ui.server.server_address[1])
+                    self.assertNotEqual(ui.port, 8123)
+                    with urlopen(f"http://127.0.0.1:{ui.port}/api/status") as response:
+                        self.assertEqual(response.status, HTTPStatus.OK)
+                finally:
+                    ui.stop()
+
+    def test_start_records_bound_ephemeral_port(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.toml"
+            config_path.write_text("enabled = true\n")
+            ui = ConfigWebUI(config_path, host="127.0.0.1", port=0)
+            try:
+                ui.start()
+                self.assertEqual(ui.port, ui.server.server_address[1])
+                self.assertGreater(ui.port, 0)
+            finally:
+                ui.stop()
+
     def test_empty_host_falls_back_to_loopback_default(self):
         ui = ConfigWebUI("config.toml", host="")
         self.assertEqual(ui.host, "127.0.0.1")
@@ -171,6 +219,39 @@ class TestConfigWebUI(unittest.TestCase):
 
         ui.shared_state["ai_brain"] = "not a dict"
         self.assertNotIn("ai_brain", ui._status_snapshot())
+
+    def test_status_snapshot_includes_companion_brain(self):
+        ui = ConfigWebUI("config.toml")
+        ui.shared_state["companion_brain"] = {
+            "updates": 12, "value": 1.5, "advantage": 0.25, "best": "feed",
+            "top": "a3", "summary": "A3C upd 12 · best feed · top Snack 21%",
+            "actors": [{"id": "a3", "name": "Snack", "weight": 0.21}],
+        }
+        brain = ui._status_snapshot()["companion_brain"]
+        self.assertEqual(brain["updates"], 12)
+        self.assertEqual(brain["best"], "feed")
+        self.assertEqual(brain["actors"][0]["name"], "Snack")
+        self.assertEqual(brain["summary"], "A3C upd 12 · best feed · top Snack 21%")
+        ui.shared_state["companion_brain"] = "not a dict"
+        self.assertEqual(ui._status_snapshot()["companion_brain"], {})
+
+    def test_status_snapshot_exposes_the_mimikatz_clone(self):
+        ui = ConfigWebUI("config.toml")
+        clone = {"found": True, "path": "/opt/loki/mimikatz", "exe_rel": "x64/mimikatz.exe",
+                 "launchable": True, "via": "wine", "wine": "/usr/bin/wine64"}
+        ui.shared_state["capture_engines"] = {
+            "summary": {"total": 15, "running": 5},
+            "engines": {"mimikatz": {"state": "RUN", "clone": clone, "binary_source": "clone"}},
+            "cracks": [],
+            "mimikatz_clone": clone,
+        }
+        snap = ui._status_snapshot()["capture_engines"]
+        self.assertEqual(snap["mimikatz_clone"]["exe_rel"], "x64/mimikatz.exe")
+        self.assertEqual(snap["engines"]["mimikatz"]["clone"]["exe_rel"], "x64/mimikatz.exe")
+        ui.shared_state["capture_engines"] = {
+            "summary": {}, "engines": {}, "cracks": [], "mimikatz_clone": {"found": False},
+        }
+        self.assertNotIn("mimikatz_clone", ui._status_snapshot()["capture_engines"])
 
     def test_status_snapshot_includes_themes_and_system_fields(self):
         ui = ConfigWebUI("config.toml")

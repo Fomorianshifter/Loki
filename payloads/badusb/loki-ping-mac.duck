@@ -1,0 +1,12 @@
+REM TITLE: Pings loki-rpi.local four times
+REM OS: macOS
+REM RISK: low - opens or queries Loki
+REM REQUIRES: macOS Terminal, Loki Pi reachable as loki-rpi.local:8082
+REM USAGE: arm + run on the target
+DELAY 600
+CMD SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN ping -c 4 loki-rpi.local

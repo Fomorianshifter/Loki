@@ -37,6 +37,7 @@ _STATIC_ASSETS = {
     **_MAP_ASSETS,
     "/static/loki_stats.js": ("loki_stats.js", "text/javascript; charset=utf-8"),
     "/static/loki_stats.css": ("loki_stats.css", "text/css; charset=utf-8"),
+    "/static/badusb.js": ("badusb.js", "text/javascript; charset=utf-8"),
 }
 
 # Scene values LokiUI understands ([plugins.display] scene).
@@ -378,6 +379,12 @@ _INTERACTION_MESSAGES = {
     "talk": "Talked to Loki!",
     "rest": "Loki rested!",
 }
+# FEED / PLAY are owned by plugins/pet_actions.py when it is running; the
+# other kinds go straight to the dragon.
+PET_ACTION_KINDS = ("feed", "play")
+# Newest-N cap on the queued pet action lists so a hammering client cannot
+# grow shared_state["pet_actions"] / ["pet_actions_queue"] without bound.
+PET_ACTIONS_QUEUE_LIMIT = 64
 _DRAGON_STATUS_KEYS = (
     "stage",
     "level",
@@ -522,10 +529,18 @@ _RUN_ENGINE_STATES = frozenset({"running", "ok", "idle", "waiting", "restarting"
 _HW_ENGINES = frozenset({"marauder"})
 _OPTIONAL_ENGINES = frozenset({"wpa_sec", "onlinehashcrack"})
 _RESTART_COMMAND = "sudo systemctl restart loki"
+# Curated overrides only. Every other engine's fix command (metasploit
+# included) is derived from plugins/capture_engines.py - fix_cmd first, then
+# install - so adding an engine there gives it a web fix command automatically.
+# tests/test_provision_engines.py asserts these keys and the derived catalog
+# match the 15 engine ids in capture_engines.ENGINES.
 _FIXED_INSTALL_COMMANDS = {
-    "wifite": (
-        "sudo git clone --depth 1 https://github.com/derv82/wifite2 /opt/wifite2 "
-        "&& sudo ln -sf /opt/wifite2/Wifite.py /usr/local/bin/wifite"
+    "wifite2": (
+        "sudo apt-get install -y wifite || (sudo git clone --depth 1 "
+        "https://github.com/kimocoder/wifite2 /opt/wifite2 && printf "
+        "'#!/bin/sh\\nexec python3 /opt/wifite2/wifite.py \"$@\"\\n' | "
+        "sudo tee /usr/local/bin/wifite2 >/dev/null && "
+        "sudo chmod +x /usr/local/bin/wifite2)"
     ),
     "airgeddon": (
         "sudo git clone --depth 1 https://github.com/v1s1t0r1sh3r3/airgeddon /opt/airgeddon "
@@ -590,11 +605,36 @@ def _engine_specs() -> dict:
             "summary": str(getattr(item, "summary", "") or ""),
             "binaries": [str(binary) for binary in (getattr(item, "binaries", ()) or ())],
             "mode": str(getattr(item, "mode", "") or ""),
+            "kind": str(getattr(item, "kind", "") or ""),
             "install": str(getattr(item, "install", "") or ""),
+            "fix_cmd": str(getattr(item, "fix_cmd", "") or ""),
         }
     if catalog:
         _ENGINE_SPEC_CACHE = catalog
     return catalog
+
+
+def _engine_ids() -> list[str]:
+    """Engine ids in catalog order (straight from capture_engines.ENGINES)."""
+    return list(_engine_specs())
+
+
+def _hardware_engine_ids() -> frozenset:
+    """Hardware-only engines: manifest kind == hardware plus the known set."""
+    derived = {
+        name for name, spec in _engine_specs().items()
+        if str(spec.get("kind") or "").lower() == "hardware"
+    }
+    return frozenset(derived) | _HW_ENGINES
+
+
+def _optional_engine_ids() -> frozenset:
+    """Cloud-optional engines: manifest kind cloud-optional/optional plus the known set."""
+    derived = {
+        name for name, spec in _engine_specs().items()
+        if str(spec.get("kind") or "").lower() in ("cloud-optional", "optional", "cloud")
+    }
+    return frozenset(derived) | _OPTIONAL_ENGINES
 
 
 def _format_uptime(seconds) -> str:
@@ -633,14 +673,27 @@ def _engine_detail(engine: dict) -> str:
     return ""
 
 
+def _clean_fix_command(text: str) -> str:
+    """"cmd (or alternative)" -> "cmd" so the first one-step fix is shown."""
+    value = str(text or "").strip()
+    if " (or " in value:
+        value = value.split(" (or ", 1)[0].strip()
+    return value
+
+
 def _engine_install_command(name: str, engine: dict, spec: dict | None) -> str:
     if name in _FIXED_INSTALL_COMMANDS:
         return _FIXED_INSTALL_COMMANDS[name]
     spec = spec or {}
     install = str(spec.get("install") or engine.get("install") or "").strip()
+    if install.startswith("apt "):
+        return "sudo " + install
+    # Non-apt engines (metasploit, wifite2, mimikatz, ...) carry a one-step fix_cmd in
+    # capture_engines.py; fall back to the install string when they do not.
+    fix_cmd = _clean_fix_command(spec.get("fix_cmd") or "")
+    if fix_cmd:
+        return fix_cmd
     if install:
-        if install.startswith("apt "):
-            return "sudo " + install
         if install.startswith("http"):
             return f"sudo apt install {name}"
         if " or " in install:
@@ -649,6 +702,14 @@ def _engine_install_command(name: str, engine: dict, spec: dict | None) -> str:
     if spec and (spec.get("mode") == "helper" or not spec.get("binaries")):
         return _RESTART_COMMAND
     return f"sudo apt install {name}"
+
+
+def _engine_fix_catalog() -> dict:
+    """name -> one-step fix command for every engine id in the live catalog."""
+    return {
+        name: _engine_install_command(name, {}, spec)
+        for name, spec in _engine_specs().items()
+    }
 
 
 def _safe_status_code(raw: str) -> str:
@@ -665,8 +726,8 @@ def _engine_tool_row(name: str, engine: dict, spec: dict | None = None) -> dict:
     provided_fix = str(engine.get("fix_command") or engine.get("fix") or "").strip()
     install_cmd = provided_fix or _engine_install_command(name, engine, spec)
     binaries = spec.get("binaries") or []
-    optional_engine = name in _OPTIONAL_ENGINES or kind in ("cloud-optional", "optional", "cloud")
-    hardware_engine = name in _HW_ENGINES or kind == "hardware"
+    optional_engine = name in _optional_engine_ids() or kind in ("cloud-optional", "optional", "cloud")
+    hardware_engine = name in _hardware_engine_ids() or kind == "hardware"
     row = {
         "name": name,
         "kind": "engine",
@@ -785,7 +846,7 @@ def _safe_engine_summary(summary) -> dict:
 
 
 def _safe_tools_state(raw):
-    """Sanitized copy of shared_state['tools'] (w5 capture_engines interface)."""
+    """Sanitized copy of shared_state['tools'] (the capture_engines interface)."""
     if not isinstance(raw, dict):
         return None
     items = []
@@ -801,6 +862,35 @@ def _safe_tools_state(raw):
         items.append(cleaned)
     out = {"updated": raw.get("updated"), "summary": _safe_engine_summary(raw.get("summary")), "items": items}
     return out
+
+
+def _json_safe(value, _depth: int = 0):
+    """JSON-safe copy of a shared_state block (plain types only, NaN/inf dropped)."""
+    if value is None or isinstance(value, (bool, str)):
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if value != value or value in (float("inf"), float("-inf")):
+            return None
+        return value
+    if _depth >= 4:
+        return None
+    if isinstance(value, dict):
+        return {
+            str(key): _json_safe(item, _depth + 1)
+            for key, item in value.items()
+            if isinstance(key, (str, int))
+        }
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item, _depth + 1) for item in list(value)[:64]]
+    return None
+
+
+def _safe_companion_state(value) -> dict:
+    """shared_state["companion"] / ["companions"] as a plain JSON dict (or {})."""
+    cleaned = _json_safe(value)
+    return cleaned if isinstance(cleaned, dict) else {}
 
 
 def _tool_row_from_shared(item: dict) -> dict | None:
@@ -827,7 +917,7 @@ def _tool_row_from_shared(item: dict) -> dict | None:
     optional_kind = (
         kind in ("cloud-optional", "optional", "cloud")
         or category in ("optional", "cloud-optional", "cloud")
-        or name in _OPTIONAL_ENGINES
+        or name in _optional_engine_ids()
     )
     if state == "FALLBACK" and optional_kind:
         state = "OPTIONAL"
@@ -1053,6 +1143,40 @@ class ConfigWebUI:
                 "engines": capture.get("engines", {}),
                 "cracks": capture.get("cracks", []),
             }
+            clone = capture.get("mimikatz_clone")
+            if isinstance(clone, dict) and clone.get("found"):
+                payload["capture_engines"]["mimikatz_clone"] = clone
+
+        pet = self.shared_state.get("pet")
+        if isinstance(pet, dict) and pet:
+            payload["pet"] = dict(pet)
+
+        badusb = self.shared_state.get("badusb")
+        if isinstance(badusb, dict) and badusb:
+            last = badusb.get("last_result")
+            current = badusb.get("current")
+            payload["badusb"] = {
+                "enabled": bool(badusb.get("enabled", True)),
+                "armed": bool(badusb.get("armed", False)),
+                "armed_until": badusb.get("armed_until"),
+                "arm_remaining": badusb.get("arm_remaining", 0),
+                "running": bool(badusb.get("running", False)),
+                "backend": badusb.get("backend", ""),
+                "payload_count": len(badusb.get("payloads") or []),
+                "queue_len": len(badusb.get("queue") or []),
+                "queue_active": bool(badusb.get("queue_active", False)),
+                "current": (
+                    {
+                        "id": current.get("id"),
+                        "name": current.get("name"),
+                        "sent": current.get("sent", 0),
+                        "total": current.get("total", 0),
+                    }
+                    if isinstance(current, dict)
+                    else None
+                ),
+                "last_result": dict(last) if isinstance(last, dict) else None,
+            }
 
         tools_state = self.shared_state.get("tools")
         if isinstance(tools_state, dict):
@@ -1089,6 +1213,15 @@ class ConfigWebUI:
                 "start_page": ui.get("start_page"),
                 "touch_swipe": ui.get("touch_swipe"),
                 "rotate_seconds": ui.get("rotate_seconds", 0),
+                "tiles": list(ui.get("tiles") or []) if isinstance(ui.get("tiles"), (list, tuple)) else [],
+                "buttons": ui.get("buttons") if isinstance(ui.get("buttons"), dict) else {},
+                "control_buttons": ui.get("control_buttons") if isinstance(ui.get("control_buttons"), dict) else {},
+                "controls": [dict(item) for item in ui.get("controls") if isinstance(item, dict)]
+                if isinstance(ui.get("controls"), (list, tuple))
+                else [],
+                "companion": dict(ui["companion"]) if isinstance(ui.get("companion"), dict) else None,
+                "control_action": dict(ui["control_action"]) if isinstance(ui.get("control_action"), dict) else None,
+                "badusb": dict(ui["badusb"]) if isinstance(ui.get("badusb"), dict) else None,
             }
 
         themes = self.shared_state.get("themes")
@@ -1105,6 +1238,39 @@ class ConfigWebUI:
                 "scene": theme_scene if isinstance(theme_scene, str) else "",
                 "scenes": [str(item) for item in theme_scenes],
             }
+        # Virtual pet + page layout: shared_state["pet"] / shared_state["pages"]
+        # when a companion publishes them, else the UI's page list.
+        pet = self.shared_state.get("pet")
+        payload["pet"] = dict(pet) if isinstance(pet, dict) else {}
+        actions = self.shared_state.get("pet_actions")
+        queue = self.shared_state.get("pet_actions_queue")
+        if isinstance(actions, (list, tuple)):
+            payload["pet_actions"] = [dict(item) for item in actions if isinstance(item, dict)]
+        elif isinstance(queue, (list, tuple)):
+            payload["pet_actions"] = [dict(item) for item in queue if isinstance(item, dict)]
+        else:
+            payload["pet_actions"] = []
+        if isinstance(queue, (list, tuple)):
+            payload["pet_actions_queue"] = [dict(item) for item in queue if isinstance(item, dict)]
+        else:
+            payload["pet_actions_queue"] = []
+        pages = self.shared_state.get("pages")
+        if not isinstance(pages, (list, tuple)):
+            ui_block = payload.get("ui") if isinstance(payload.get("ui"), dict) else {}
+            pages = ui_block.get("pages") or []
+        payload["pages"] = [str(page) for page in pages]
+        # Theme companion (plugins/companions.py): shared_state["companion"] is
+        # the live snapshot (name, role, line, voice, ...) and
+        # shared_state["companions"] the plugin state + catalogue.  Exposed as
+        # "theme_companion" because "companion" is already the dragon's
+        # stage/level block in /api/stats (and the dashboard reads it there).
+        payload["theme_companion"] = _safe_companion_state(self.shared_state.get("companion"))
+        payload["companions"] = _safe_companion_state(self.shared_state.get("companions"))
+        # A3C companion brain (plugins/companion_brain.py): actors, value,
+        # advantage, updates, best and the one-line summary; {} when absent.
+        payload["companion_brain"] = _safe_companion_state(
+            self.shared_state.get("companion_brain")
+        )
         return payload
 
     def _tool_engine_rows(self, engines) -> list[dict]:
@@ -1248,7 +1414,10 @@ class ConfigWebUI:
     def _stats_snapshot(self) -> dict:
         status = self._stats_status()
         cache = self._stats_cache
-        for key in ("ui", "themes", "ai_brain", "krawl", "capture_engines", "tools"):
+        for key in (
+            "ui", "themes", "ai_brain", "krawl", "capture_engines", "tools",
+            "theme_companion", "companions",
+        ):
             value = status.get(key)
             if value:
                 cache[key] = value
@@ -1362,6 +1531,15 @@ class ConfigWebUI:
             "active_scene": ui_status.get("active_scene"),
             "start_page": ui_status.get("start_page"),
             "touch_swipe": ui_status.get("touch_swipe"),
+            "tiles": list(ui_status.get("tiles") or []) if isinstance(ui_status.get("tiles"), (list, tuple)) else [],
+            "buttons": ui_status.get("buttons") if isinstance(ui_status.get("buttons"), dict) else {},
+            "control_buttons": ui_status.get("control_buttons") if isinstance(ui_status.get("control_buttons"), dict) else {},
+            "controls": [dict(item) for item in ui_status.get("controls") if isinstance(item, dict)]
+            if isinstance(ui_status.get("controls"), (list, tuple))
+            else [],
+            "companion": dict(ui_status["companion"]) if isinstance(ui_status.get("companion"), dict) else None,
+            "control_action": dict(ui_status["control_action"]) if isinstance(ui_status.get("control_action"), dict) else None,
+            "badusb": dict(ui_status["badusb"]) if isinstance(ui_status.get("badusb"), dict) else None,
         }
 
         raw_engines = capture.get("engines")
@@ -1387,6 +1565,10 @@ class ConfigWebUI:
                 "uptime_seconds": uptime_seconds,
             },
             "companion": companion,
+            # Theme companion (plugins/companions.py) — the dragon block above
+            # keeps the legacy "companion" key the dashboard already reads.
+            "theme_companion": status.get("theme_companion") if isinstance(status.get("theme_companion"), dict) else {},
+            "companions": status.get("companions") if isinstance(status.get("companions"), dict) else {},
             "stage": companion["stage"],
             "level": companion["level"],
             "xp": companion["xp"],
@@ -1415,6 +1597,12 @@ class ConfigWebUI:
                 "summary": _safe_engine_summary(capture.get("summary")),
                 "engines": safe_engines,
                 "cracks": list(capture.get("cracks") or []) if isinstance(capture.get("cracks"), (list, tuple)) else [],
+                "mimikatz_clone": (
+                    capture.get("mimikatz_clone")
+                    if isinstance(capture.get("mimikatz_clone"), dict)
+                    and capture.get("mimikatz_clone", {}).get("found")
+                    else {}
+                ),
             },
             "plugins": loaded_plugins,
             "plugin_catalog": catalog if isinstance(catalog, list) else [],
@@ -1441,6 +1629,173 @@ class ConfigWebUI:
             return {"enabled": True, "online": False, "entries": [], "error": "Map unavailable", "version": 0}
         return snapshot if isinstance(snapshot, dict) else {"enabled": False, "online": False, "entries": []}
 
+    # -- BadUSB page API (plugins/badusb.py) --------------------------------
+
+    _BADUSB_POST_ACTIONS = {
+        "/api/badusb/arm": "arm",
+        "/api/badusb/disarm": "disarm",
+        "/api/badusb/run": "run",
+        "/api/badusb/run-queue": "run_queue",
+        "/api/badusb/stop": "stop",
+        "/api/badusb/queue": "enqueue",
+        "/api/badusb/queue/remove": "dequeue",
+        "/api/badusb/queue/clear": "clear_queue",
+        "/api/badusb/payloads": "save",
+        "/api/badusb/payloads/delete": "delete",
+    }
+
+    def _badusb_command(self):
+        """The badusb plugin's command(action, payload) callable, when published."""
+        shared = getattr(self, "shared_state", None)
+        if not isinstance(shared, dict):
+            return None
+        hook = shared.get("badusb_command")
+        if callable(hook):
+            return hook
+        plugin = shared.get("badusb_plugin")
+        hook = getattr(plugin, "command", None)
+        return hook if callable(hook) else None
+
+    def _badusb_snapshot(self) -> dict:
+        hook = self._badusb_command()
+        if hook is not None:
+            try:
+                result = hook("state", {})
+            except Exception:
+                _logger.debug("Reading BadUSB state failed", exc_info=True)
+                result = None
+            if isinstance(result, dict) and isinstance(result.get("state"), dict):
+                return result["state"]
+        shared = getattr(self, "shared_state", None)
+        raw = shared.get("badusb") if isinstance(shared, dict) else None
+        if isinstance(raw, dict):
+            return raw
+        return {
+            "enabled": False,
+            "armed": False,
+            "can_run": False,
+            "running": False,
+            "backend": "unavailable",
+            "payloads": [],
+            "history": [],
+            "error": "badusb plugin is not running",
+        }
+
+    def _badusb_post(self, action: str, payload: dict):
+        hook = self._badusb_command()
+        if hook is None:
+            return HTTPStatus.SERVICE_UNAVAILABLE, {
+                "ok": False,
+                "code": "unavailable",
+                "error": "badusb plugin is not running",
+            }
+        try:
+            result = hook(action, payload if isinstance(payload, dict) else {})
+        except Exception:
+            _logger.exception("badusb command failed")
+            return HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": "badusb command failed"}
+        if not isinstance(result, dict):
+            result = {"ok": bool(result)}
+        if result.get("ok"):
+            return HTTPStatus.OK, result
+        status = {
+            "unknown_payload": HTTPStatus.NOT_FOUND,
+            "not_found": HTTPStatus.NOT_FOUND,
+            "not_queued": HTTPStatus.NOT_FOUND,
+            "busy": HTTPStatus.CONFLICT,
+            "queue_full": HTTPStatus.CONFLICT,
+            "not_running": HTTPStatus.CONFLICT,
+            "disabled": HTTPStatus.SERVICE_UNAVAILABLE,
+            "unavailable": HTTPStatus.SERVICE_UNAVAILABLE,
+        }.get(result.get("code"), HTTPStatus.BAD_REQUEST)
+        return status, result
+
+    def _badusb_payloads(self, query) -> dict:
+        """Filtered payload-library view for GET /api/badusb/payloads.
+
+        Query keys: q (substring over id/name/description/category/tags),
+        category (exact; "none" matches uncategorized), tag (exact),
+        source (bundled|user), valid (1|0), limit (int).
+        """
+        state = self._badusb_snapshot()
+        payloads = [item for item in (state.get("payloads") or []) if isinstance(item, dict)]
+        params = query if isinstance(query, dict) else {}
+
+        def first(key):
+            value = params.get(key)
+            if isinstance(value, (list, tuple)):
+                value = value[0] if value else ""
+            return str(value or "").strip()
+
+        q = first("q").lower()
+        category = first("category").lower()
+        tag = first("tag").lower()
+        source = first("source").lower()
+        valid = first("valid").lower()
+        uncategorized = category in ("none", "uncategorized", "other")
+        if uncategorized:
+            category = ""
+        items = []
+        for item in payloads:
+            item_category = str(item.get("category") or "").lower()
+            if uncategorized:
+                if item_category and item_category != "general":
+                    continue
+            elif category and item_category != category:
+                continue
+            item_tags = [str(value).lower() for value in (item.get("tags") or [])]
+            if tag and tag not in item_tags:
+                continue
+            if source and str(item.get("source") or "").lower() != source:
+                continue
+            if valid in ("1", "true", "yes") and item.get("valid") is False:
+                continue
+            if valid in ("0", "false", "no") and item.get("valid") is not False:
+                continue
+            if q:
+                haystack = " ".join(
+                    [
+                        str(item.get("id", "")),
+                        str(item.get("name", "")),
+                        str(item.get("title", "")),
+                        str(item.get("description", "")),
+                        str(item.get("category", "")),
+                        str(item.get("os", "")),
+                        str(item.get("risk", "")),
+                        str(item.get("requires", "")),
+                        str(item.get("usage", "")),
+                        " ".join(str(value) for value in (item.get("tags") or [])),
+                    ]
+                ).lower()
+                if q not in haystack:
+                    continue
+            items.append(item)
+        limit_raw = first("limit")
+        if limit_raw:
+            try:
+                limit = int(limit_raw)
+            except ValueError:
+                limit = 0
+            if limit > 0:
+                items = items[:limit]
+        all_tags = []
+        for item in payloads:
+            for value in item.get("tags") or []:
+                if value not in all_tags:
+                    all_tags.append(value)
+        queue = [item for item in (state.get("queue") or []) if isinstance(item, dict)]
+        return {
+            "ok": True,
+            "count": len(items),
+            "total": len(payloads),
+            "categories": list(state.get("categories") or []),
+            "tags": sorted(all_tags),
+            "payloads": items,
+            "queue": queue,
+            "queue_len": len(queue),
+            "queue_active": bool(state.get("queue_active", False)),
+        }
+
     def _interact_handler(self):
         handler = self.shared_state.get("interact_handler")
         if callable(handler):
@@ -1454,10 +1809,127 @@ class ConfigWebUI:
             return plugin.interact
         return None
 
+    def _pet_action_hook(self):
+        """The pet_actions plugin's synchronous callable, when published."""
+        shared = getattr(self, "shared_state", None)
+        if not isinstance(shared, dict):
+            return None
+        hook = shared.get("pet_action")
+        return hook if callable(hook) else None
+
+    def _call_pet_action(self, action: str):
+        """Run FEED/PLAY through pet_actions; None when there is no hook."""
+        hook = self._pet_action_hook()
+        if hook is None:
+            return None
+        try:
+            result = hook(action)
+        except Exception:
+            _logger.exception("pet_action hook failed")
+            return None
+        if isinstance(result, dict) and result.get("ok", True):
+            return result
+        return None
+
+    @staticmethod
+    def _trim_pet_log(entries: list) -> None:
+        overflow = len(entries) - PET_ACTIONS_QUEUE_LIMIT
+        if overflow > 0:
+            del entries[:overflow]
+
+    def record_pet_action(self, action: str) -> dict:
+        """Queue {"action": action, "ts": time.time()} for the pet_actions plugin.
+
+        Fallback used when no shared_state["pet_action"] callable is published
+        (plugin disabled or not started yet): the entry is appended to
+        shared_state["pet_actions"] when that is a list (or missing) and to the
+        shared_state["pet_actions_queue"] log; both are trimmed to the newest
+        PET_ACTIONS_QUEUE_LIMIT entries.  Safe no-op when shared_state is
+        missing: the entry is still returned so POST /api/pet/feed and
+        POST /api/pet/play always answer 200.
+        """
+        entry = {"action": str(action), "ts": time.time()}
+        shared = getattr(self, "shared_state", None)
+        if isinstance(shared, dict):
+            actions = shared.get("pet_actions")
+            if isinstance(actions, list):
+                actions.append(entry)
+                self._trim_pet_log(actions)
+            elif actions is None:
+                shared["pet_actions"] = [entry]
+            queue = shared.get("pet_actions_queue")
+            if not isinstance(queue, list):
+                queue = []
+                shared["pet_actions_queue"] = queue
+            queue.append(entry)
+            self._trim_pet_log(queue)
+        return entry
+
+    def apply_pet_action(self, action: str) -> dict:
+        """POST /api/pet/feed|play: apply now through pet_actions, else queue.
+
+        With the pet_actions plugin running (shared_state["pet_action"] is
+        callable) the action is applied synchronously and the reply is the
+        plugin's result: {ok, action, ts, source, xp_gained, message, fed,
+        plays, pet}.  Without the hook the queue-only reply {ok, action, ts}
+        is returned, exactly as before.
+        """
+        result = self._call_pet_action(action)
+        if result is not None:
+            payload = dict(result)
+            payload["ok"] = True
+            payload["action"] = str(payload.get("action") or action)
+            ts = payload.get("ts")
+            if not isinstance(ts, (int, float)) or isinstance(ts, bool):
+                payload["ts"] = time.time()
+            return payload
+        entry = self.record_pet_action(action)
+        return {"ok": True, "action": entry["action"], "ts": entry["ts"]}
+
+    def _pet_interaction_payload(self, kind: str, result: dict) -> dict:
+        """Build the /api/interact reply for a feed/play handled by pet_actions."""
+        live = self._dragon_snapshot()
+        pet = result.get("pet")
+        pet = dict(pet) if isinstance(pet, dict) else {}
+        if not pet:
+            shared_pet = self.shared_state.get("pet")
+            pet = dict(shared_pet) if isinstance(shared_pet, dict) else {}
+        companion = {}
+        for key in _DRAGON_STATUS_KEYS:
+            if key in live:
+                companion[key] = live[key]
+            elif key in pet:
+                companion[key] = pet[key]
+        payload = {"ok": True, "kind": kind}
+        payload.update(companion)
+        message = result.get("message")
+        if isinstance(message, str) and message.strip():
+            payload["message"] = message
+        else:
+            payload["message"] = _INTERACTION_MESSAGES.get(kind, kind)
+        xp_gained = result.get("xp_gained")
+        if isinstance(xp_gained, (int, float)) and not isinstance(xp_gained, bool):
+            payload["xp_gained"] = xp_gained
+        for key in ("fed", "plays", "source"):
+            if key in result:
+                payload[key] = result[key]
+        payload["dragon"] = companion
+        if pet:
+            payload["pet"] = pet
+        return payload
+
     def _perform_interaction(self, kind: str):
         """Run a companion interaction. Returns (status, payload)."""
         if kind not in INTERACTION_KINDS:
             return HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid interaction"}
+        # FEED / PLAY go through pet_actions (shared_state["pet_action"]) so
+        # the dashboard buttons bump pet fed/plays, relay to the dragon once
+        # and pay the AI brain's pet reward.  The dragon handler is only the
+        # fallback when no pet_actions plugin is published.
+        if kind in PET_ACTION_KINDS:
+            pet_result = self._call_pet_action(kind)
+            if pet_result is not None:
+                return HTTPStatus.OK, self._pet_interaction_payload(kind, pet_result)
         handler = self._interact_handler()
         if handler is None:
             return HTTPStatus.SERVICE_UNAVAILABLE, {
@@ -1856,10 +2328,30 @@ button:hover {{ background: #374151; }}
                     self._send_bytes("application/json; charset=utf-8", body, "no-store")
                     return
 
-                if route.path in ("/", "/stats"):
-                    name = "index.html" if route.path == "/" else "stats.html"
+                if route.path in ("/", "/stats", "/badusb"):
+                    name = {"/": "index.html", "/stats": "stats.html", "/badusb": "badusb.html"}[route.path]
                     template_path = Path(__file__).parent / "templates" / name
                     self._send_bytes("text/html; charset=utf-8", template_path.read_bytes(), "no-cache")
+                    return
+
+                if route.path == "/api/badusb/payloads":
+                    try:
+                        body = json.dumps(server_instance._badusb_payloads(parse_qs(route.query))).encode("utf-8")
+                    except Exception:
+                        _logger.exception("BadUSB payload browse failed")
+                        self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": "badusb unavailable"})
+                        return
+                    self._send_bytes("application/json; charset=utf-8", body, "no-store")
+                    return
+
+                if route.path == "/api/badusb":
+                    try:
+                        body = json.dumps(server_instance._badusb_snapshot()).encode("utf-8")
+                    except Exception:
+                        _logger.exception("BadUSB snapshot failed")
+                        self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "badusb unavailable"})
+                        return
+                    self._send_bytes("application/json; charset=utf-8", body, "no-store")
                     return
 
                 if route.path == "/config":
@@ -2033,6 +2525,40 @@ button:hover {{ background: #374151; }}
                     self._send_json(HTTPStatus.OK, result)
                     return
 
+                badusb_action = ConfigWebUI._BADUSB_POST_ACTIONS.get(route.path)
+                if badusb_action is not None:
+                    try:
+                        length = int(self.headers.get("Content-Length", "0") or "0")
+                    except ValueError:
+                        length = -1
+                    if length < 0 or length > 65536:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid request"})
+                        return
+                    raw = self.rfile.read(length).decode("utf-8", errors="replace") if length else ""
+                    payload = {}
+                    if raw.lstrip().startswith("{"):
+                        try:
+                            parsed = json.loads(raw)
+                        except json.JSONDecodeError:
+                            self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid json"})
+                            return
+                        if isinstance(parsed, dict):
+                            payload = parsed
+                    elif raw:
+                        form = parse_qs(raw, keep_blank_values=True)
+                        payload = {key: values[0] for key, values in form.items() if values}
+                    status, result = server_instance._badusb_post(badusb_action, payload)
+                    self._send_json(status, result)
+                    return
+
+                if route.path in ("/api/pet/feed", "/api/pet/play"):
+                    action = "feed" if route.path.endswith("/feed") else "play"
+                    self._send_json(
+                        HTTPStatus.OK,
+                        server_instance.apply_pet_action(action),
+                    )
+                    return
+
                 if route.path == "/api/interact":
                     kind = self._read_interaction_kind()
                     if kind is None:
@@ -2090,20 +2616,35 @@ button:hover {{ background: #374151; }}
 
     def start(self) -> None:
         ThreadingHTTPServer.allow_reuse_address = True
-        try:
-            self.server = ThreadingHTTPServer((self.host, self.port), self._handler())
-        except OSError:
-            if self.host == "127.0.0.1":
-                raise
-            self.client_networks = (_LOOPBACK_NETWORK,)
-            self.client_network = _LOOPBACK_NETWORK
-            _logger.warning(
-                "Web UI address %s unavailable; falling back to 127.0.0.1:%d",
-                self.host,
-                self.port,
-            )
-            self.host = "127.0.0.1"
-            self.server = ThreadingHTTPServer((self.host, self.port), self._handler())
+        candidates = [(self.host, self.port)]
+        if self.host != "127.0.0.1":
+            candidates.append(("127.0.0.1", self.port))
+        candidates.append(("127.0.0.1", 0))
+        last_error = None
+        for host, port in candidates:
+            try:
+                server = ThreadingHTTPServer((host, port), self._handler())
+            except OSError as error:
+                last_error = error
+                continue
+            if (host, port) != (self.host, self.port):
+                actual_port = server.server_address[1]
+                _logger.warning(
+                    "Web UI address %s:%s unavailable; falling back to %s:%d",
+                    self.host,
+                    self.port,
+                    host,
+                    actual_port,
+                )
+                if host == "127.0.0.1":
+                    self.client_networks = (_LOOPBACK_NETWORK,)
+                    self.client_network = _LOOPBACK_NETWORK
+                self.host = host
+            self.server = server
+            break
+        else:
+            raise last_error
+        self.port = self.server.server_address[1]
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
 

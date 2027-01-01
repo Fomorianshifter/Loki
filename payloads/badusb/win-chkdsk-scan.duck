@@ -1,0 +1,15 @@
+REM TITLE: Runs a read-only NTFS check of C: as admin (chkdsk /scan)
+REM OS: Windows 10/11
+REM RISK: medium - changes the system
+REM REQUIRES: admin: click Yes on UAC, Run dialog + cmd
+REM USAGE: arm + run on the target; click Yes on UAC
+DELAY 700
+GUI r
+DELAY 800
+STRING cmd
+CTRL SHIFT ENTER
+DELAY 1600
+LEFT
+ENTER
+DELAY 1800
+STRINGLN chkdsk C: /scan

@@ -1,0 +1,16 @@
+REM TITLE: Opens the Rickroll plus two more browser tabs
+REM OS: Windows 10/11
+REM RISK: low - harmless fun
+REM REQUIRES: Run dialog + cmd
+REM USAGE: arm + run on the target
+DELAY 700
+GUI r
+DELAY 800
+STRING cmd
+ENTER
+DELAY 1200
+STRINGLN start https://youtu.be/dQw4w9WgXcQ
+STRINGLN DELAY 800
+STRINGLN start https://en.wikipedia.org/wiki/Special:Random
+STRINGLN DELAY 400
+STRINGLN start https://www.google.com/search?q=loki+badusb

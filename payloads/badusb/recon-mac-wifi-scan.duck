@@ -1,0 +1,12 @@
+REM TITLE: Scans nearby Wi-Fi networks with airport -s
+REM OS: macOS
+REM RISK: low - read only
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+CMD SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN /System/Library/PrivateFrameworks/Apple80211.framework/Versions/Current/Resources/airport -s

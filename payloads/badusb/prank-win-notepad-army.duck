@@ -1,0 +1,12 @@
+REM TITLE: Opens 10 Notepad windows
+REM OS: Windows 10/11
+REM RISK: low - harmless fun
+REM REQUIRES: Run dialog + cmd
+REM USAGE: arm + run on the target
+DELAY 700
+GUI r
+DELAY 800
+STRING cmd
+ENTER
+DELAY 1200
+STRINGLN for /l %i in (1,1,10) do @start notepad

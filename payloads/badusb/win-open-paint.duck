@@ -1,0 +1,10 @@
+REM TITLE: Opens Microsoft Paint (mspaint)
+REM OS: Windows 10/11
+REM RISK: low - no lasting change
+REM REQUIRES: Run dialog
+REM USAGE: arm + run on the target
+DELAY 500
+GUI r
+DELAY 700
+STRING mspaint
+ENTER

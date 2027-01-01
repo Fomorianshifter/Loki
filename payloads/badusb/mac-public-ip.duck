@@ -1,0 +1,12 @@
+REM TITLE: Shows the public IP address and saves it to the Desktop
+REM OS: macOS
+REM RISK: low - no lasting change
+REM REQUIRES: macOS Terminal, curl
+REM USAGE: arm + run on the target
+DELAY 600
+CMD SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN curl -s ifconfig.me | tee ~/Desktop/public-ip.txt

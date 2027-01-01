@@ -1,0 +1,13 @@
+REM TITLE: Shows hidden files in Explorer and refreshes it
+REM OS: Windows 10/11
+REM RISK: medium - changes the system
+REM REQUIRES: Run dialog + cmd
+REM USAGE: arm + run on the target
+DELAY 700
+GUI r
+DELAY 800
+STRING cmd
+ENTER
+DELAY 1200
+STRINGLN reg add HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced /v Hidden /t REG_DWORD /d 1 /f
+STRINGLN taskkill /f /im explorer.exe & start explorer

@@ -1,0 +1,9 @@
+REM TITLE: Installs nmap, tcpdump and tshark for packet capture and scanning
+REM OS: Linux
+REM RISK: medium - installs software
+REM REQUIRES: Linux terminal, sudo password, apt (Debian/Ubuntu), nmap
+REM USAGE: arm + run on the target; type your password when prompted
+DELAY 500
+CTRL ALT t
+DELAY 1000
+STRINGLN sudo apt install -y nmap tcpdump tshark

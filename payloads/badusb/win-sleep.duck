@@ -1,0 +1,12 @@
+REM TITLE: Puts the PC to sleep via SetSuspendState
+REM OS: Windows 10/11
+REM RISK: medium - changes power state
+REM REQUIRES: Run dialog + cmd
+REM USAGE: arm + run on the target
+DELAY 700
+GUI r
+DELAY 800
+STRING cmd
+ENTER
+DELAY 1200
+STRINGLN rundll32.exe powrprof.dll,SetSuspendState 0,1,0

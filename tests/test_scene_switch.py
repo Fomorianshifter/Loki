@@ -1,7 +1,9 @@
 """Tests for the LokiUI scene switch, touch page layer and TFT status pages."""
 
 import json
+import sys
 import tempfile
+import time
 import tomllib
 import types
 import unittest
@@ -20,11 +22,19 @@ from loki_ui import (
     ABS_X,
     ABS_Y,
     BTN_TOUCH,
+    BUTTON_EDGE,
+    BUTTON_FILL,
+    DEFAULT_PAGES,
+    PAGE_NAMES,
     LokiUI,
     TouchGesture,
+    TouchPageReader,
+    _reward_terms,
     capture_counts,
     classify_engine,
     count_text,
+    host_ip_text,
+    local_ips,
     sanitize_terms,
 )
 
@@ -101,9 +111,9 @@ SHARED = {
     "capture_engines": {
         "engines": {
             "bettercap": {"status": "running", "pid": 123, "summary": "WiFi recon"},
-            "hcxdumptool": {"status": "missing", "install": "apt install hcxdumptool"},
+            "mimikatz": {"status": "missing", "install": "apt install mimikatz"},
             "kismet": {"status": "ok"},
-            "wifite": {"status": "missing", "install": "pip install wifite"},
+            "wifite2": {"status": "missing", "install": "apt install wifite"},
             "airgeddon": {"status": "unconfigured", "detail": "set api key"},
             "marauder": {"status": "missing", "install": "flash ESP32"},
             "gps": {"status": "idle"},
@@ -142,18 +152,42 @@ SHARED = {
 
 
 class SceneSwitchTests(unittest.TestCase):
-    def test_stock_config_shows_theme_alone_by_default(self):
+    def test_stock_config_boots_on_dragon_scene_without_page_cycling(self):
         config = tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8"))
         display_cfg = config["plugins"]["display"]
-        self.assertEqual(display_cfg["scene"], "theme")
+        self.assertEqual(display_cfg["scene"], "both")
         self.assertEqual(display_cfg["rotate_seconds"], 0)
-        self.assertEqual(display_cfg["pages"], ["scene", "stats", "tools"])
+        self.assertEqual(display_cfg["pages"], ["scene", "brain", "tools", "krawl"])
         self.assertEqual(display_cfg["start_page"], "scene")
         self.assertIs(display_cfg["touch_swipe"], True)
         self.assertIs(display_cfg["dock"], True)
         self.assertIs(display_cfg["status_bar"], True)
         self.assertIs(config["plugins"]["loki_animation"]["enabled"], True)
 
+        calls = []
+        display, ui = _make_ui(
+            scene=display_cfg["scene"],
+            rotate_seconds=display_cfg["rotate_seconds"],
+            pages=display_cfg["pages"],
+            start_page=display_cfg["start_page"],
+        )
+        ui.set_background(_theme_background(calls))
+        ui.register_renderer("loki_animation", _dragon_renderer(calls), priority=10)
+        self.assertTrue(ui.render(now=1.0, force=True))
+        frame = display.frames[-1]
+        self.assertEqual(_count_pixels(frame, DRAGON_COLOR), 1)
+        self.assertEqual(frame.getpixel((0, 0)), DRAGON_COLOR)
+        self.assertEqual(frame.getpixel((5, 5)), THEME_COLOR)
+        self.assertEqual(calls, ["theme", "dragon"])
+        self.assertEqual(ui.state["scene"], "both")
+        self.assertEqual(ui.state["active_scene"], "both")
+        self.assertEqual(ui.state["active_renderer"], "themes+loki_animation")
+
+        # No auto page ticking: a later frame without a gesture stays on the scene page.
+        self.assertTrue(ui.render(now=60.0, force=True))
+        self.assertEqual(ui.current_page(), "scene")
+
+    def test_ui_without_scene_key_defaults_to_theme_alone(self):
         calls = []
         display, ui = _make_ui()  # no scene key -> default "theme"
         ui.set_background(_theme_background(calls))
@@ -167,6 +201,19 @@ class SceneSwitchTests(unittest.TestCase):
         self.assertEqual(ui.state["scene"], "theme")
         self.assertEqual(ui.state["active_scene"], "theme")
         self.assertEqual(ui.state["active_renderer"], "themes")
+
+    def test_page_indicator_draws_direction_arrows_both_sides(self):
+        display, ui = _make_ui(width=480, height=320, scene="both")
+        ui.render(now=1.0, force=True)
+        arrows = ui.state["page_arrows"]
+        self.assertEqual(set(arrows), {"left", "right"})
+        frame = display.frames[-1]
+        for side, tri in arrows.items():
+            cx = sum(p[0] for p in tri) // 3
+            cy = sum(p[1] for p in tri) // 3
+            self.assertEqual(frame.getpixel((cx, cy)), (150, 180, 220), side)
+        self.assertLess(max(p[0] for p in arrows["left"]), 20)
+        self.assertGreater(min(p[0] for p in arrows["right"]), 460)
 
     def test_scene_theme_has_zero_dragon_pixels_even_with_both_registered(self):
         calls = []
@@ -264,7 +311,13 @@ class SceneSwitchTests(unittest.TestCase):
         ui.set_shared_state(SHARED)
         ui.set_chip("theme", "THEME rick_and_morty", color=(255, 0, 0))
 
-        expected = [(0.0, "scene"), (10.0, "stats"), (20.0, "tools"), (30.0, "scene")]
+        expected = [
+            (0.0, "scene"),
+            (10.0, "brain"),
+            (20.0, "tools"),
+            (30.0, "krawl"),
+            (40.0, "scene"),
+        ]
         for now, page in expected:
             self.assertTrue(ui.render(now=now, force=True))
             self.assertEqual(ui.state["page"], page)
@@ -379,14 +432,16 @@ class LiveSceneSwitchTests(unittest.TestCase):
 class PageLayerTests(unittest.TestCase):
     def test_defaults_start_page_and_page_normalization(self):
         _, ui = _make_ui()
-        self.assertEqual(ui.pages, ["scene", "stats", "tools"])
+        self.assertEqual(ui.pages, ["scene", "brain", "tools", "krawl"])
         self.assertEqual(ui.current_page(), "scene")
         self.assertEqual(ui.state["start_page"], "scene")
 
-        _, stats = _make_ui(start_page="stats")
-        self.assertEqual(stats.current_page(), "stats")
-        self.assertEqual(stats.state["page"], "stats")
-        self.assertEqual(stats.state["start_page"], "stats")
+        # Legacy "stats" is an alias for brain (start_page and set_page too).
+        _, brain = _make_ui(start_page="stats")
+        self.assertEqual(brain.current_page(), "brain")
+        self.assertEqual(brain.state["page"], "brain")
+        self.assertEqual(brain.state["start_page"], "brain")
+        self.assertEqual(brain.set_page("stats"), "brain")
 
         _, indexed = _make_ui(start_page=2)
         self.assertEqual(indexed.current_page(), "tools")
@@ -399,19 +454,28 @@ class PageLayerTests(unittest.TestCase):
         self.assertEqual(stringy.pages, ["tools", "scene"])
 
         _, empty = _make_ui(pages=[])
-        self.assertEqual(empty.pages, ["scene", "stats", "tools"])
+        self.assertEqual(empty.pages, ["scene", "brain", "tools", "krawl"])
+
+        # The old three-page default upgrades so the krawl page is reachable.
+        _, legacy = _make_ui(pages=["scene", "stats", "tools"])
+        self.assertEqual(legacy.pages, ["scene", "brain", "tools", "krawl"])
+
+        # Aliases resolve inside an explicit page list too.
+        _, aliases = _make_ui(pages=["stats", "map", "game"])
+        self.assertEqual(aliases.pages, ["brain", "krawl", "scene"])
 
     def test_swipe_and_tap_advance_pages(self):
         _, ui = _make_ui()
         self.assertTrue(ui.touch_swipe)
-        self.assertEqual(ui.swipe("left"), "stats")
+        self.assertEqual(ui.swipe("left"), "brain")
         self.assertEqual(ui.swipe("left"), "tools")
+        self.assertEqual(ui.swipe("left"), "krawl")
         self.assertEqual(ui.swipe("left"), "scene")
-        self.assertEqual(ui.swipe("right"), "tools")
+        self.assertEqual(ui.swipe("right"), "krawl")
         self.assertEqual(ui.tap(), "scene")
-        self.assertEqual(ui.tap(), "stats")
+        self.assertEqual(ui.tap(), "brain")
         self.assertIsNone(ui.swipe("diagonal"))
-        self.assertEqual(ui.current_page(), "stats")
+        self.assertEqual(ui.current_page(), "brain")
         self.assertEqual(ui.set_page("tools"), "tools")
         self.assertEqual(ui.set_page(0), "scene")
         self.assertIsNone(ui.set_page("nope"))
@@ -436,7 +500,8 @@ class PageLayerTests(unittest.TestCase):
             (EV_ABS, ABS_X, 120), (EV_ABS, ABS_Y, 90),
             (EV_KEY, BTN_TOUCH, 1), (EV_KEY, BTN_TOUCH, 0),
         )
-        self.assertEqual(gesture.feed(tap), [("tap",)])
+        # Taps carry the release pixel so the scene FEED/PLAY buttons can hit-test.
+        self.assertEqual(gesture.feed(tap), [("tap", 120, 90)])
 
         swipe_left = events(
             (EV_ABS, ABS_X, 200), (EV_ABS, ABS_Y, 100),
@@ -460,14 +525,22 @@ class PageLayerTests(unittest.TestCase):
             (EV_ABS, ABS_Y, 140),
             (EV_KEY, BTN_TOUCH, 0),
         )
-        self.assertEqual(gesture.feed(vertical), [("tap",)])
+        self.assertEqual(gesture.feed(vertical), [("tap", 100, 140)])
 
+        # Pressure-only taps (no X/Y reported) keep the plain ("tap",) shape.
         pressure_tap = events((EV_ABS, ABS_PRESSURE, 10), (EV_ABS, ABS_PRESSURE, 0))
-        self.assertEqual(gesture.feed(pressure_tap), [("tap",)])
+        self.assertEqual(TouchGesture(swipe_min_px=40).feed(pressure_tap), [("tap",)])
+
+        # Touch-down without trailing moves still carries the pre-down pixel.
+        pre_down_tap = events(
+            (EV_ABS, ABS_X, 30), (EV_ABS, ABS_Y, 290),
+            (EV_KEY, BTN_TOUCH, 1), (EV_KEY, BTN_TOUCH, 0),
+        )
+        self.assertEqual(TouchGesture(swipe_min_px=40).feed(pre_down_tap), [("tap", 30, 290)])
 
         # Two gestures in one read are both reported in order.
         combined = tap + swipe_left
-        self.assertEqual(gesture.feed(combined), [("tap",), ("swipe", "left")])
+        self.assertEqual(gesture.feed(combined), [("tap", 120, 90), ("swipe", "left")])
 
     def test_state_exposes_page_scene_and_renderer(self):
         display, ui = _make_ui(scene="dragon")
@@ -478,8 +551,11 @@ class PageLayerTests(unittest.TestCase):
         self.assertEqual(state["scene"], "dragon")
         self.assertEqual(state["active_scene"], "dragon")
         self.assertEqual(state["page"], "scene")
-        self.assertEqual(state["pages"], ["scene", "stats", "tools"])
+        self.assertEqual(state["pages"], ["scene", "brain", "tools", "krawl"])
         self.assertEqual(state["start_page"], "scene")
+        self.assertIn("buttons", state)
+        self.assertEqual(state["buttons"], {})  # 64x48 is too small for buttons
+        self.assertIn("tiles", state)
         self.assertIs(state["touch_swipe"], True)
         self.assertEqual(state["rotate_seconds"], 0.0)
         self.assertEqual(state["active_renderer"], "loki_animation")
@@ -495,26 +571,42 @@ class PageLayerTests(unittest.TestCase):
         self.assertEqual(display.frames[-1].getpixel((5, 5)), THEME_COLOR)
         self.assertEqual(_count_pixels(display.frames[-1], DRAGON_COLOR), 0)
 
-        ui.tap()  # -> stats
+        ui.tap()  # -> brain
         ui.render(now=2.0, force=True)
-        stats_text = "\n".join(ui.page_lines("stats"))
-        self.assertIn("STATS", stats_text)
-        self.assertIn("AI RUN", stats_text)
-        self.assertIn("KRAWL RUN", stats_text)
-        self.assertIn("CHIPS", stats_text)
-        self.assertIn("bettercap", stats_text)
+        self.assertEqual(ui.state["page"], "brain")
+        brain_text = "\n".join(ui.page_lines("brain"))
+        self.assertIn("BRAIN", brain_text)
+        self.assertIn("AI RUN", brain_text)
+        self.assertIn("REWARD", brain_text)
+        self.assertIn("KRAWL RUN", brain_text)
+        self.assertIn("CHIPS", brain_text)
+        self.assertIn("5 run 4 fb 3 opt 1 hw", brain_text)
 
         ui.tap()  # -> tools
         ui.render(now=3.0, force=True)
+        self.assertEqual(ui.state["page"], "tools")
         tools_text = "\n".join(ui.page_lines("tools"))
         for engine in (
-            "bettercap", "hcxdumptool", "kismet", "wifite", "airgeddon",
+            "bettercap", "mimikatz", "kismet", "wifite2", "airgeddon",
             "marauder", "gps", "hcxtools", "hashcat", "wpa_sec",
             "onlinehashcrack", "webgpsmap", "wigle",
         ):
             self.assertIn(engine, tools_text)
         for plugin in ("capture_engines", "ai_brain", "krawl_honeypot", "themes", "display-password", "loki_animation"):
             self.assertIn(plugin, tools_text)
+        for tile in ("PASSWORD:", "MEMTEMP:", "IP:", "ENGINES:", "KRAWL:"):
+            self.assertIn(tile, tools_text)
+        self.assertIn("AI BRAIN:", tools_text)
+
+        ui.tap()  # -> krawl
+        ui.render(now=4.0, force=True)
+        self.assertEqual(ui.state["page"], "krawl")
+        krawl_text = "\n".join(ui.page_lines("krawl"))
+        self.assertIn("KRAWL", krawl_text)
+        self.assertIn("on map", krawl_text)
+
+        ui.tap()  # wraps to scene
+        self.assertEqual(ui.current_page(), "scene")
 
 
 class StatsAndToolsPageTests(unittest.TestCase):
@@ -545,7 +637,7 @@ class StatsAndToolsPageTests(unittest.TestCase):
         self.assertNotIn("missing", joined.lower())
         self.assertNotIn("unconfigured", joined.lower())
         for engine in (
-            "bettercap", "hcxdumptool", "kismet", "wifite", "airgeddon",
+            "bettercap", "mimikatz", "kismet", "wifite2", "airgeddon",
             "marauder", "gps", "hcxtools", "hashcat", "wpa_sec",
             "onlinehashcrack", "webgpsmap", "wigle",
         ):
@@ -553,16 +645,24 @@ class StatsAndToolsPageTests(unittest.TestCase):
         for plugin in ("capture_engines", "ai_brain", "krawl_honeypot", "themes", "display-password", "loki_animation"):
             self.assertIn(plugin, joined)
 
+        # Tiles come first (PASSWORD/MEMTEMP/IP/ENGINES/AI/KRAWL/THEME/LOKI),
+        # drawn by loki_tiles: one line per tile as "TITLE: body".
+        for tile in ("PASSWORD:", "MEMTEMP:", "IP:", "ENGINES:", "AI BRAIN:", "KRAWL:", "THEME:", "LOKI:"):
+            self.assertTrue(any(line.startswith(tile) for line in lines), tile)
+        self.assertIn("PASSWORD: Cafe: latte cracked — tap to show QR", lines)
+        self.assertIn("ENGINES: 5/13 run · 4 fb 3 opt 1 hw crack Cafe: latte", lines)
+
         rows = {}
         for line in lines[1:]:
             parts = line.split()
-            self.assertIn(parts[0], ("RUN", "FB", "OPT", "HW"))
+            if parts[0] not in ("RUN", "FB", "OPT", "HW"):
+                continue
             self.assertGreaterEqual(len(parts), 3, line)
             rows[parts[1]] = (parts[0], line)
 
         self.assertEqual(rows["bettercap"][0], "RUN")
-        self.assertEqual(rows["hcxdumptool"][0], "FB")
-        self.assertIn("apt install hcxdumptool", rows["hcxdumptool"][1])
+        self.assertEqual(rows["mimikatz"][0], "FB")
+        self.assertIn("apt install mimikatz", rows["mimikatz"][1])
         self.assertEqual(rows["marauder"][0], "HW")
         self.assertIn("attach ESP32", rows["marauder"][1])
         self.assertEqual(rows["wpa_sec"][0], "OPT")
@@ -578,7 +678,7 @@ class StatsAndToolsPageTests(unittest.TestCase):
             "capture_engines": {
                 "engines": {
                     "bettercap": {"state": "running", "reason": "pid 42", "fix": ""},
-                    "hcxdumptool": {
+                    "mimikatz": {
                         "state": "degraded",
                         "reason": "python stand-in capturing",
                         "fix": "bash tools/install_capture_engines.sh",
@@ -602,11 +702,13 @@ class StatsAndToolsPageTests(unittest.TestCase):
         rows = {}
         for line in ui.page_lines("tools")[1:]:
             parts = line.split()
+            if parts[0] not in ("RUN", "FB", "OPT", "HW"):
+                continue
             rows[parts[1]] = (parts[0], " ".join(parts[2:]))
         self.assertEqual(rows["bettercap"], ("RUN", "pid 42"))
-        self.assertEqual(rows["hcxdumptool"][0], "FB")
-        self.assertIn("python stand-in capturing", rows["hcxdumptool"][1])
-        self.assertIn("bash tools/install_capture_engines.sh", rows["hcxdumptool"][1])
+        self.assertEqual(rows["mimikatz"][0], "FB")
+        self.assertIn("python stand-in capturing", rows["mimikatz"][1])
+        self.assertIn("bash tools/install_capture_engines.sh", rows["mimikatz"][1])
         self.assertEqual(rows["wpa_sec"][0], "RUN")
         self.assertIn("local queue active", rows["wpa_sec"][1])
         self.assertEqual(rows["marauder"][0], "HW")
@@ -619,25 +721,131 @@ class StatsAndToolsPageTests(unittest.TestCase):
         self.assertTrue(reason)
         self.assertTrue(fix)
 
-    def test_stats_page_summarises_engines_ai_krawl_and_chips(self):
+    def test_tools_page_lists_a_mimikatz_clone_row_when_the_clone_is_found(self):
+        shared = {
+            "plugins": [{"name": "capture_engines", "status": "active"}],
+            "capture_engines": {
+                "engines": {"mimikatz": {"state": "waiting", "reason": "waiting for loot",
+                                          "fix": ""}},
+                "mimikatz_clone": {
+                    "found": True, "path": "/opt/loki/mimikatz", "source": "opt",
+                    "exe": "/opt/loki/mimikatz/x64/mimikatz.exe",
+                    "exe_rel": "x64/mimikatz.exe", "git": True,
+                    "wine": "/usr/bin/wine64", "launchable": True, "via": "wine",
+                },
+            },
+        }
+        ui = self._page_ui("tools", shared=shared)
+        row = next(line for line in ui.page_lines("tools")
+                   if line.startswith("RUN mimikatz clone "))
+        self.assertIn("/opt/loki/mimikatz", row)
+        self.assertIn("x64/mimikatz.exe", row)
+        self.assertIn("wine", row)
+
+    def test_tools_page_clone_row_is_fb_when_the_clone_cannot_launch_yet(self):
+        shared = {
+            "plugins": [{"name": "capture_engines", "status": "active"}],
+            "capture_engines": {
+                "engines": {"mimikatz": {"state": "degraded", "reason": "stand-in",
+                                          "fix": "install mimikatz"}},
+                "mimikatz_clone": {
+                    "found": True, "path": "/opt/loki/mimikatz", "source": "opt",
+                    "exe": "", "exe_rel": "", "git": True, "wine": "",
+                    "launchable": False, "via": "",
+                },
+            },
+        }
+        ui = self._page_ui("tools", shared=shared)
+        row = next(line for line in ui.page_lines("tools")
+                   if line.startswith("FB mimikatz clone "))
+        self.assertIn("/opt/loki/mimikatz", row)
+        self.assertIn("source only", row)
+        self.assertIn("add x64/mimikatz.exe", row)
+
+    def test_brain_page_shows_reward_breakdown_ai_krawl_and_chips(self):
         shared = dict(SHARED)
-        _, ui = _make_ui(width=480, height=320, scene="theme", pages=["stats"], start_page="stats")
+        shared["ai_brain"] = dict(
+            SHARED["ai_brain"],
+            last_reward=3.85,
+            last_value=0.12,
+            reward_clip=10.0,
+            reward_breakdown={
+                "terms": {
+                    "cracks": 3.0,
+                    "engines_up": 0.5,
+                    "pet": 0.5,
+                    "metasploit_actions": -0.15,
+                },
+                "total": 3.85,
+                "clip": 10.0,
+                "capped": False,
+                "reason": "ok",
+            },
+            observation={
+                "ap_count": 3,
+                "client_count": 5,
+                "error_count": 0,
+                "running_count": 6,
+                "crack_count": 2,
+                "delta_cracks": 1,
+            },
+            action_probs={"scan": 0.64, "probe": 0.18, "attack": 0.1, "idle": 0.08},
+            hint="scan the airwaves",
+        )
+        shared["pet"] = {"fed": 3, "plays": 1, "mood": "happy", "level": 1}
+        _, ui = _make_ui(width=480, height=320, scene="theme", pages=["brain"], start_page="brain")
         ui.set_shared_state(shared)
         ui.set_chip("theme", "THEME rick_and_morty")
         ui.set_chip("ai", "AI L scan 64%")
         ui.render(now=1.0, force=True)
-        text = "\n".join(ui.page_lines("stats"))
-        self.assertIn("STATS", text)
-        self.assertIn("CAP 5 run 4 fb 3 opt 1 hw", text)
-        self.assertIn("bettercap", text)
-        self.assertIn("CRACK Cafe: latte", text)
+        lines = ui.page_lines("brain")
+        text = "\n".join(lines)
+        self.assertTrue(lines[0].startswith("BRAIN"))
         self.assertIn("AI RUN scan 64%", text)
+        self.assertIn("REWARD +3.85 / 10.0 clip", text)
+        self.assertIn("  cracks +3.00", lines)
+        self.assertIn("  engines_up +0.50", lines)
+        self.assertIn("  pet +0.50", lines)
+        self.assertIn("  metasploit_actions -0.15", lines)
+        self.assertIn("OBS ap 3 cl 5 err 0 run 6 crack 2 +cr 1", text)
+        self.assertIn("PROBS scan 64% probe 18% attack 10% idle 8%", text)
+        self.assertIn("HINT scan the airwaves", text)
+        self.assertIn("PET fed 3 · plays 1 · happy · L1", text)
         self.assertIn("KRAWL RUN online", text)
-        self.assertIn("CHIPS", text)
-        self.assertIn("THEME rick_and_morty", text)
-        self.assertIn("AI L scan 64%", text)
+        self.assertIn("ENGINES 5 run 4 fb 3 opt 1 hw / 13", text)
+        self.assertIn("CHIPS THEME rick_and_morty | AI L scan 64%", text)
         self.assertNotIn("missing", text.lower())
         self.assertNotIn("unconfigured", text.lower())
+
+        # Without a breakdown the page still shows the reward line + note.
+        plain = self._page_ui("brain")
+        plain_text = "\n".join(plain.page_lines("brain"))
+        self.assertIn("BRAIN", plain_text)
+        self.assertIn("REWARD n/a", plain_text)
+        self.assertIn("terms: not reported yet", plain_text)
+
+        # Legacy "stats" is an alias: same page, same text.
+        legacy = self._page_ui("stats")
+        self.assertEqual(legacy.state["page"], "brain")
+        self.assertTrue(legacy.page_lines("stats")[0].startswith("BRAIN"))
+
+        # Capped reward is flagged on the reward line.
+        capped = dict(shared)
+        capped["ai_brain"] = dict(
+            shared["ai_brain"],
+            last_reward=10.0,
+            reward_breakdown={
+                "terms": {"cracks": 12.0},
+                "total": 10.0,
+                "clip": 10.0,
+                "capped": True,
+                "reason": "capped",
+            },
+        )
+        _, capped_ui = _make_ui(width=480, height=320, scene="theme", pages=["brain"], start_page="brain")
+        capped_ui.set_shared_state(capped)
+        capped_ui.render(now=1.0, force=True)
+        self.assertIn("REWARD +10.00 / 10.0 clip capped", "\n".join(capped_ui.page_lines("brain")))
 
     def test_chip_dock_and_status_never_print_missing_or_unconfigured(self):
         _, ui = _make_ui(width=200, height=80, scene="theme", rotate_seconds=0)
@@ -665,7 +873,7 @@ class StatsAndToolsPageTests(unittest.TestCase):
         ui.set_background(_theme_background())
         ui.set_shared_state(SHARED)
         ui.set_chip("theme", "THEME rick_and_morty", color=(255, 0, 0))
-        for page in ("scene", "stats", "tools"):
+        for page in ("scene", "brain", "tools", "krawl"):
             ui.set_page(page)
             self.assertTrue(ui.render(now=1.0 + len(page), force=True))
             frame = display.frames[-1]
@@ -857,6 +1065,147 @@ class MainWiringTests(unittest.TestCase):
             reader.stop.assert_called_once()
 
 
+    def test_system_stats_include_host_ip_fields(self):
+        import main
+
+        stats = main._system_stats()
+        self.assertIn("ip", stats)
+        self.assertIn("ips", stats)
+        self.assertIsInstance(stats["ips"], list)
+        self.assertIsInstance(stats["ip"], str)
+        if stats["ips"]:
+            self.assertEqual(stats["ip"], stats["ips"][0])
+        with mock.patch.object(main, "host_ipv4s", return_value=["192.168.1.50"]):
+            self.assertEqual(main._system_stats()["ip"], "192.168.1.50")
+        self.assertIsInstance(main.host_ipv4s(), list)
+
+    def test_main_loop_publishes_krawl_map_and_keeps_pet_actions_list(self):
+        import main
+
+        seen = {"states": []}
+
+        class _Krawl:
+            def __init__(self, config=None):
+                self.config = config
+
+            def map_snapshot(self):
+                return {"enabled": True, "online": True, "entries": [{"ip": "1.2.3.4"}]}
+
+        class _Demo:
+            def __init__(self, config=None):
+                self.config = config
+
+            def on_start(self, loki):
+                seen["shared"] = loki.shared_state
+
+            def on_tick(self, state):
+                seen["states"].append(state)
+                if len(seen["states"]) == 1:
+                    state["pet_actions"].append(
+                        {"action": "feed", "ts": 1.0, "source": "screen"}
+                    )
+
+        krawl_module = types.SimpleNamespace(Plugin=_Krawl, __name__="plugins.krawl_honeypot")
+        demo_module = types.SimpleNamespace(Plugin=_Demo, __name__="plugins.demo")
+        fake_ui = mock.Mock()
+        fake_ui.state = {"rendered": 1, "renderers": [], "status": "", "page": "scene"}
+        fake_ui.render = mock.Mock(return_value=True)
+        fake_display = mock.Mock()
+        fake_display.available = True
+
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.toml"
+            config_path.write_text("[plugins.demo]\nenabled = true\n", encoding="utf-8")
+            with (
+                mock.patch.object(main, "get_config_path", return_value=config_path),
+                mock.patch.object(
+                    main,
+                    "discover_plugins",
+                    return_value={"krawl_honeypot": krawl_module, "demo": demo_module},
+                ),
+                mock.patch.object(main, "init_display", return_value=fake_display),
+                mock.patch("loki_ui.LokiUI", return_value=fake_ui),
+                mock.patch.object(main.time, "sleep", side_effect=[None, None, KeyboardInterrupt]),
+            ):
+                main.main()
+
+        first, second = seen["states"][0], seen["states"][1]
+        self.assertIn("krawl_map", first)
+        self.assertEqual(first["krawl_map"]["entries"], [{"ip": "1.2.3.4"}])
+        self.assertIn("krawl_map", second)
+        self.assertIn("ip", first["system"])
+        self.assertIsInstance(first["system"]["ips"], list)
+        self.assertIsInstance(first["pet_actions"], list)
+        # Same list object across the frame swap; the queued tap survives.
+        self.assertIs(first["pet_actions"], second["pet_actions"])
+        self.assertEqual(
+            second["pet_actions"], [{"action": "feed", "ts": 1.0, "source": "screen"}]
+        )
+
+    def test_main_detaches_dragon_attacker_map_when_krawl_page_is_configured(self):
+        import main
+
+        def run(pages):
+            calls = []
+
+            class _Dragon:
+                def __init__(self, config=None):
+                    self.config = config
+
+                def set_attacker_map(self, source):
+                    calls.append(source)
+
+                def set_plugin_summary(self, lines, screen_size=None):
+                    pass
+
+                def on_tick(self, state):
+                    pass
+
+            class _Krawl:
+                def __init__(self, config=None):
+                    self.config = config
+
+                def bind_dragon(self, dragon):
+                    calls.append("bind")
+
+                def map_snapshot(self):
+                    return {"enabled": True, "online": False, "entries": []}
+
+            dragon_module = types.SimpleNamespace(Plugin=_Dragon, __name__="plugins.loki_animation")
+            krawl_module = types.SimpleNamespace(Plugin=_Krawl, __name__="plugins.krawl_honeypot")
+            fake_ui = mock.Mock()
+            fake_ui.state = {"rendered": 1, "renderers": [], "status": "", "page": "scene"}
+            fake_ui.pages = list(pages)
+            fake_ui.render = mock.Mock(return_value=True)
+            fake_display = mock.Mock()
+            fake_display.available = True
+
+            with tempfile.TemporaryDirectory() as directory:
+                config_path = Path(directory) / "config.toml"
+                config_path.write_text("[plugins.demo]\nenabled = true\n", encoding="utf-8")
+                with (
+                    mock.patch.object(main, "get_config_path", return_value=config_path),
+                    mock.patch.object(
+                        main,
+                        "discover_plugins",
+                        return_value={
+                            "loki_animation": dragon_module,
+                            "krawl_honeypot": krawl_module,
+                        },
+                    ),
+                    mock.patch.object(main, "init_display", return_value=fake_display),
+                    mock.patch("loki_ui.LokiUI", return_value=fake_ui),
+                    mock.patch.object(main.time, "sleep", side_effect=KeyboardInterrupt),
+                ):
+                    main.main()
+            return calls
+
+        self.assertEqual(
+            run(["scene", "brain", "tools", "krawl"]), ["bind", None]
+        )
+        self.assertEqual(run(["scene", "brain", "tools"]), ["bind"])
+
+
 class SceneApiAgreementTests(unittest.TestCase):
     """POST /api/scene, /api/status["ui"], /api/stats and the live frame agree."""
 
@@ -1024,6 +1373,446 @@ class SceneApiAgreementTests(unittest.TestCase):
         self.assertEqual(ui.state["active_renderer"], "themes")
 
 
+class SceneButtonsTests(unittest.TestCase):
+    def _scene_ui(self, shared=None, **display_cfg):
+        cfg = {"scene": "theme"}
+        cfg.update(display_cfg)
+        display, ui = _make_ui(width=480, height=320, **cfg)
+        ui.set_background(_theme_background())
+        ui.register_renderer("loki_animation", _dragon_renderer(), priority=10)
+        ui.set_shared_state(dict(SHARED) if shared is None else shared)
+        ui.render(now=50.0, force=True)
+        return display, ui
+
+    @staticmethod
+    def _center(rect):
+        return ((rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2)
+
+    def test_scene_draws_feed_play_buttons_with_hit_rects_only_on_scene(self):
+        display, ui = self._scene_ui()
+        buttons = ui.state["buttons"]
+        self.assertEqual(set(buttons), {"feed", "play"})
+        frame = display.frames[-1]
+        for action, rect in buttons.items():
+            x0, y0, x1, y1 = rect
+            self.assertLess(x0, x1)
+            self.assertLess(y0, y1)
+            self.assertGreaterEqual(x0, 0)
+            self.assertLessEqual(x1, 480)
+            self.assertLessEqual(y1, 320 - 12)  # above the page strip
+            colors = {
+                frame.getpixel((x, y))
+                for x in range(x0, x1 + 1)
+                for y in range(y0, y1 + 1)
+            }
+            self.assertIn(BUTTON_FILL, colors, action)
+            self.assertIn(BUTTON_EDGE, colors, action)
+        self.assertLess(buttons["feed"][0], buttons["play"][0])
+
+        # Buttons are a scene-page overlay: other pages expose no hit boxes.
+        ui.set_page("brain")
+        ui.render(now=51.0, force=True)
+        self.assertEqual(ui.state["buttons"], {})
+
+    def test_tap_feed_and_play_call_pet_action_once_and_never_the_interact_handler(self):
+        calls = []
+        interactions = []
+
+        def pet_action(kind):
+            calls.append(kind)
+            return {"ok": True, "action": kind, "message": f"+2 XP — {kind} Loki", "xp_gained": 2}
+
+        shared = dict(SHARED)
+        shared["pet_action"] = pet_action
+        shared["interact_handler"] = lambda kind: interactions.append(kind)
+        display, ui = self._scene_ui(shared)
+        buttons = ui.state["buttons"]
+
+        self.assertEqual(ui.tap_at(*self._center(buttons["feed"])), "+2 XP — feed Loki")
+        self.assertEqual(calls, ["feed"])
+        self.assertEqual(interactions, [])  # never double-fed through the dragon
+        self.assertEqual(ui.state["page"], "scene")
+        self.assertEqual(
+            ui.state["pet_action"],
+            {"action": "feed", "ok": True, "message": "+2 XP — feed Loki"},
+        )
+
+        self.assertEqual(ui.tap_at(*self._center(buttons["play"])), "+2 XP — play Loki")
+        self.assertEqual(calls, ["feed", "play"])
+        self.assertEqual(interactions, [])
+        self.assertEqual(ui.state["pet_action"]["action"], "play")
+
+        # Toast is drawn while fresh and gone once expired (buttons unchanged).
+        ui.render(now=time.monotonic(), force=True)
+        with_toast = display.frames[-1].tobytes()
+        ui.render(now=ui._toast["until"] + 1.0, force=True)
+        without_toast = display.frames[-1].tobytes()
+        self.assertNotEqual(with_toast, without_toast)
+        self.assertEqual(ui.state["buttons"], buttons)
+
+    def test_tap_feed_and_play_drive_the_real_pet_actions_plugin(self):
+        from plugins.pet_actions import PetActionsPlugin
+
+        root = {}
+        plugin = PetActionsPlugin({"persist": False})
+        plugin.on_start(types.SimpleNamespace(shared_state=root))
+        self.assertTrue(callable(root.get("pet_action")))
+
+        display, ui = self._scene_ui(root)
+        toast = ui.tap_at(*self._center(ui.state["buttons"]["feed"]))
+        self.assertIn("munched", toast)
+        pet = root["pet"]
+        self.assertEqual((pet["fed"], pet["plays"]), (1, 0))
+
+        ui.render(now=51.0, force=True)
+        toast = ui.tap_at(*self._center(ui.state["buttons"]["play"]))
+        self.assertIn("chased", toast)
+        pet = root["pet"]
+        self.assertEqual((pet["fed"], pet["plays"]), (1, 1))
+        self.assertEqual(pet["last_message"], toast)
+
+        # The same counts show up on the BRAIN page's PET line.
+        ui.set_page("brain")
+        ui.render(now=52.0, force=True)
+        pet_lines = [line for line in ui.page_lines("brain") if line.startswith("PET ")]
+        self.assertTrue(pet_lines, ui.page_lines("brain"))
+        self.assertIn("fed 1 · plays 1", pet_lines[0])
+
+    def test_tap_play_appends_to_pet_actions_queue_when_no_hook(self):
+        shared = dict(SHARED)
+        shared["pet_actions"] = []
+        display, ui = self._scene_ui(shared)
+        rect = ui.state["buttons"]["play"]
+        message = ui.tap_at(*self._center(rect))
+        self.assertEqual(len(shared["pet_actions"]), 1)
+        entry = shared["pet_actions"][0]
+        self.assertEqual(entry["action"], "play")
+        self.assertEqual(entry["source"], "screen")
+        self.assertIsInstance(entry["ts"], float)
+        self.assertTrue(message)
+
+    def test_tap_falls_back_to_interact_handler_without_pet_hook_or_queue(self):
+        calls = []
+        shared = dict(SHARED)
+        shared["interact_handler"] = lambda kind: (
+            calls.append(kind) or {"message": f"+3 XP — {kind}"}
+        )
+        display, ui = self._scene_ui(shared)
+        rect = ui.state["buttons"]["feed"]
+        message = ui.tap_at(*self._center(rect))
+        self.assertEqual(calls, ["feed"])
+        self.assertEqual(message, "+3 XP — feed")
+
+    def test_tap_away_from_buttons_and_on_arrows_switches_pages(self):
+        shared = dict(SHARED)
+        shared["pet_actions"] = []
+        display, ui = self._scene_ui(shared)
+        # Middle of the screen: advances to the next page.
+        self.assertEqual(ui.tap_at(240, 150), "brain")
+        self.assertEqual(ui.state["page"], "brain")
+        # Right arrow zone advances; left arrow goes back.
+        self.assertEqual(ui.tap_at(474, 310), "tools")
+        self.assertEqual(ui.tap_at(6, 310), "brain")
+        ui.set_page("scene")
+        self.assertEqual(ui.tap_at(6, 310), "krawl")  # wraps backwards from scene
+        self.assertEqual(ui.tap_at(474, 310), "scene")
+        self.assertEqual(shared["pet_actions"], [])  # no button was hit
+
+    def test_touch_reader_forwards_tap_coordinates_and_falls_back_to_plain_call(self):
+        taps = []
+        swipes = []
+        reader = TouchPageReader(
+            on_tap=lambda x, y: taps.append((x, y)), on_swipe=swipes.append
+        )
+        reader._dispatch([("tap", 12, 34), ("swipe", "left")])
+        self.assertEqual(taps, [(12, 34)])
+        self.assertEqual(swipes, ["left"])
+
+        plain = []
+        reader2 = TouchPageReader(on_tap=lambda: plain.append(1), on_swipe=swipes.append)
+        reader2._dispatch([("tap", 12, 34), ("tap",)])
+        self.assertEqual(plain, [1, 1])
+
+
+class ToolsTilesAndHelpersTests(unittest.TestCase):
+    def _tools_ui(self, shared, **display_cfg):
+        cfg = {"scene": "theme", "pages": ["tools"], "start_page": "tools"}
+        cfg.update(display_cfg)
+        _, ui = _make_ui(width=480, height=320, **cfg)
+        ui.set_shared_state(shared)
+        ui.render(now=1.0, force=True)
+        return ui
+
+    def test_tools_tiles_show_passwords_memtemp_ip_engines_krawl_theme_dragon_pet(self):
+        shared = dict(SHARED)
+        shared["system"] = {
+            "cpu_temp": 52.3,
+            "cpu_load": 14.0,
+            "ram": "512 / 1024 MB",
+            "ram_pct": 42.0,
+            "ip": "192.168.1.42",
+            "ips": ["192.168.1.42", "10.0.0.5"],
+        }
+        shared["pet"] = {"fed": 3, "plays": 1, "mood": "happy", "level": 1}
+        shared["plugins"] = list(SHARED["plugins"]) + [{"name": "pet_actions", "status": "active"}]
+        ui = self._tools_ui(shared)
+        tiles = ui.state["tiles"]
+        by_id = {tile["id"]: tile for tile in tiles}
+        self.assertEqual(by_id["display-password"]["lines"], ["Cafe: latte", "cracked — tap to show QR"])
+        self.assertEqual(by_id["memtemp"]["lines"], ["CPU 52.3C 14%", "RAM 42% 512 / 1024 MB"])
+        self.assertEqual(by_id["network"]["lines"][0], "192.168.1.42")
+        self.assertIn("10.0.0.5", by_id["network"]["lines"][1])
+        self.assertEqual(by_id["capture_engines"]["lines"], ["5/13 run · 4 fb 3 opt 1 hw", "crack Cafe: latte"])
+        self.assertEqual(by_id["ai_brain"]["lines"], ["scan 64% · 27 steps", "src capture"])
+        self.assertEqual(by_id["krawl_honeypot"]["lines"], ["online · 1 hits", "2 creds captured"])
+        self.assertEqual(by_id["themes"]["lines"], ["Rick And Morty", "rick_and_morty"])
+        self.assertEqual(by_id["loki_animation"]["lines"][0], "adult · L3 · happy")
+        self.assertEqual(by_id["pet_actions"]["lines"], ["fed 3 · plays 1", "happy"])
+        for expected in (
+            "display-password", "memtemp", "network", "capture_engines", "ai_brain",
+            "krawl_honeypot", "themes", "loki_animation", "pet_actions",
+        ):
+            self.assertIn(expected, by_id)
+        lines = ui.page_lines("tools")
+        for tile_line in (
+            "PASSWORD: Cafe: latte cracked — tap to show QR",
+            "MEMTEMP: CPU 52.3C 14% RAM 42% 512 / 1024 MB",
+            "ENGINES: 5/13 run · 4 fb 3 opt 1 hw crack Cafe: latte",
+            "AI BRAIN: scan 64% · 27 steps src capture",
+            "KRAWL: online · 1 hits 2 creds captured",
+            "THEME: Rick And Morty rick_and_morty",
+            "LOKI: adult · L3 · happy XP 0",
+            "PET ACTIONS: fed 3 · plays 1 happy",
+        ):
+            self.assertIn(tile_line, lines)
+        self.assertTrue(any(line.startswith("IP: 192.168.1.42 ") for line in lines))
+        for tile in tiles:
+            self.assertEqual(tile["page"], "tools")
+            self.assertGreater(tile["w"], 0)
+            self.assertGreater(tile["h"], 0)
+            self.assertGreaterEqual(tile["x"], 0)
+            self.assertLessEqual(tile["x"] + tile["w"], 480)
+            self.assertLessEqual(tile["y"] + tile["h"], 320)
+            self.assertTrue(tile["title"])
+            self.assertTrue(tile["lines"])
+        rects = [(t["x"], t["y"], t["x"] + t["w"], t["y"] + t["h"]) for t in tiles]
+        for index, first in enumerate(rects):
+            for second in rects[index + 1:]:
+                overlap = (
+                    first[0] < second[2] and second[0] < first[2]
+                    and first[1] < second[3] and second[1] < first[3]
+                )
+                self.assertFalse(overlap, (first, second))
+
+    def test_tools_tiles_handle_no_system_data_and_display_password_value_fallback(self):
+        shared = dict(SHARED)
+        shared["capture_engines"] = dict(SHARED["capture_engines"], cracks=[])
+        _, ui = _make_ui(width=480, height=320, scene="theme", pages=["tools"], start_page="tools")
+        ui.set_shared_state(shared)
+        ui.set("display-password", "HomeNet: hunter2")
+        ui.render(now=1.0, force=True)
+        lines = ui.page_lines("tools")
+        self.assertIn("PASSWORD: HomeNet: hunter2", lines)
+        self.assertIn("MEMTEMP: waiting for stats no CPU/RAM yet", lines)
+        self.assertTrue(any(line.startswith("IP: ") for line in lines))
+
+    def test_tools_page_uses_loki_tiles_module_when_available_and_falls_back_on_error(self):
+        recorded = {}
+
+        def render_tiles(shared, width, height, renderer_names=None, top=0, bottom=0):
+            recorded.update(
+                width=width, height=height, top=top, bottom=bottom,
+                renderer_names=list(renderer_names or []),
+            )
+            frame = Image.new("RGB", (width, height), (10, 14, 24))
+            tiles = [{
+                "id": "display-password",
+                "title": "PASSWORDS",
+                "tag": "RUN",
+                "color": (255, 210, 120),
+                "lines": ["Cafe: latte"],
+                "text": "Cafe: latte",
+                "x": 4, "y": 4, "w": 100, "h": 30,
+                "col": 0, "row": 0, "cols": 1, "rows": 1,
+                "page": "tools",
+            }]
+            return frame, tiles
+
+        def tiles_to_lines(tiles):
+            return [f"{tile['title']}: {' '.join(tile['lines'])}" for tile in tiles]
+
+        fake = types.SimpleNamespace(render_tiles=render_tiles, tiles_to_lines=tiles_to_lines)
+        with mock.patch.dict(sys.modules, {"loki_tiles": fake}):
+            _, ui = _make_ui(width=480, height=320, scene="theme", pages=["tools"], start_page="tools")
+            ui.register_renderer("ai_brain", lambda w, h: None, priority=5)
+            ui.set_shared_state(dict(SHARED))
+            ui.render(now=1.0, force=True)
+        self.assertEqual(ui.state["tiles"][0]["id"], "display-password")
+        self.assertIn("PASSWORDS: Cafe: latte", ui.page_lines("tools"))
+        self.assertEqual(recorded["width"], 480)
+        self.assertEqual(recorded["height"], 320)
+        self.assertEqual(recorded["top"], 0)
+        self.assertGreater(recorded["bottom"], 0)
+        self.assertIn("ai_brain", recorded["renderer_names"])
+
+        def broken(*args, **kwargs):
+            raise RuntimeError("boom")
+
+        fake_broken = types.SimpleNamespace(render_tiles=broken, tiles_to_lines=tiles_to_lines)
+        with mock.patch.dict(sys.modules, {"loki_tiles": fake_broken}):
+            ui2 = self._tools_ui(dict(SHARED))
+        lines2 = ui2.page_lines("tools")
+        self.assertTrue(lines2[0].startswith("TOOLS"))
+        self.assertIn("PASSWORDS: Cafe: latte", lines2)
+        self.assertIn("MEMTEMP: no temp yet", lines2)
+
+    def test_host_ip_text_prefers_system_and_falls_back_to_local_probe(self):
+        self.assertEqual(host_ip_text({"system": {"ip": "10.1.2.3"}}), "10.1.2.3")
+        self.assertEqual(
+            host_ip_text({"system": {"ips": ["10.1.2.3", "10.1.2.4"]}}),
+            "10.1.2.3 +1",
+        )
+        self.assertEqual(
+            host_ip_text({"system": {"ip": "10.1.2.3", "ips": ["10.1.2.3"]}}),
+            "10.1.2.3",
+        )
+        with mock.patch("loki_ui.local_ips", return_value=[]):
+            self.assertEqual(host_ip_text({}), "no ip")
+        with mock.patch("loki_ui.local_ips", return_value=["192.168.0.9"]):
+            self.assertEqual(host_ip_text({}), "192.168.0.9")
+        self.assertIsInstance(local_ips(), list)
+
+    def test_reward_terms_reads_dict_list_and_flat_breakdowns(self):
+        self.assertEqual(
+            _reward_terms({"reward_breakdown": {"terms": {"cracks": 3.0, "pet": 0.5}, "total": 3.5}}),
+            [("cracks", 3.0), ("pet", 0.5)],
+        )
+        self.assertEqual(
+            _reward_terms({"breakdown": [
+                {"name": "cracks", "points": 3},
+                {"term": "pet", "value": 0.5},
+            ]}),
+            [("cracks", 3.0), ("pet", 0.5)],
+        )
+        self.assertEqual(_reward_terms({"terms": {"cracks": 1.25}}), [("cracks", 1.25)])
+        self.assertEqual(_reward_terms({"last_reward": 1.0}), [])
+        self.assertEqual(_reward_terms(None), [])
+
+
+KRAWL_MAP = {
+    "enabled": True,
+    "online": True,
+    "error": "",
+    "entries": [
+        {
+            "ip": "1.2.3.4", "city": "Berlin", "country": "DE",
+            "lat": 52.52, "lon": 13.4, "requests": 5, "age": 12,
+            "category": "attacker", "local": False,
+        },
+        {
+            "ip": "5.6.7.8", "city": "Tokyo", "country": "JP",
+            "lat": 35.68, "lon": 139.69, "requests": 40, "age": 125,
+            "category": "bad_crawler", "local": False, "pulse": 0.4,
+        },
+    ],
+}
+
+
+class KrawlPageTests(unittest.TestCase):
+    def _krawl_ui(self, shared, width=480, height=320):
+        display, ui = _make_ui(
+            width=width, height=height, scene="theme", pages=["krawl"], start_page="krawl"
+        )
+        ui.set_shared_state(shared)
+        ui.render(now=1.0, force=True)
+        return display, ui
+
+    def test_krawl_page_draws_world_map_markers_and_entry_lines(self):
+        from dragon.attacker_map import project
+
+        shared = dict(SHARED, krawl_map=KRAWL_MAP)
+        display, ui = self._krawl_ui(shared)
+        lines = ui.page_lines("krawl")
+        self.assertEqual(lines[0], "KRAWL  online · 1 hits · 2 creds · 2 on map")
+        self.assertIn("1.2.3.4 Berlin DE 5req 12s", lines)
+        self.assertIn("5.6.7.8 Tokyo JP 40req 2m", lines)
+        frame = display.frames[-1]
+        map_pixels = {
+            frame.getpixel((x, y))
+            for x in range(4, 260)
+            for y in range(15, 290)
+        }
+        self.assertIn((34, 35, 39), map_pixels)  # basemap ocean
+        self.assertIn((63, 63, 65), map_pixels)  # basemap land
+        # The Berlin attacker lands as a red HIT dot at the projected pixel.
+        map_w = max(80, int((480 - 10) * 0.56))
+        content_top = 3 + 12
+        content_h = max(16, (320 - 4) - content_top)  # single page: no page strip
+        px, py = project(52.52, 13.4, map_w, content_h)
+        self.assertEqual(frame.getpixel((4 + int(px), content_top + int(py))), (255, 92, 82))
+
+    def test_krawl_page_status_messages_for_offline_disabled_and_errors(self):
+        offline_krawl = dict(SHARED["krawl_honeypot"], online=False)
+        offline = dict(
+            SHARED,
+            krawl_honeypot=offline_krawl,
+            krawl_map={"enabled": True, "online": False, "error": "", "entries": []},
+        )
+        _, ui = self._krawl_ui(offline)
+        text = "\n".join(ui.page_lines("krawl"))
+        self.assertIn("KRAWL  offline", text)
+        self.assertIn("krawl offline — waiting for attacker hits", text)
+
+        disabled = dict(
+            SHARED,
+            krawl_map={"enabled": False, "online": False, "entries": []},
+        )
+        _, ui = self._krawl_ui(disabled)
+        self.assertIn("krawl map off", "\n".join(ui.page_lines("krawl")))
+
+        errored = dict(
+            SHARED,
+            krawl_map={
+                "enabled": True, "online": True,
+                "error": "Krawl is unreachable", "entries": [],
+            },
+        )
+        _, ui = self._krawl_ui(errored)
+        self.assertIn("Krawl is unreachable", "\n".join(ui.page_lines("krawl")))
+
+        # Without krawl_map at all the page still renders its header.
+        _, ui = self._krawl_ui(dict(SHARED))
+        lines = ui.page_lines("krawl")
+        self.assertTrue(lines[0].startswith("KRAWL"))
+        self.assertIn("krawl map off", "\n".join(lines))
+
+    def test_krawl_page_caps_long_entry_lists_with_more_count(self):
+        entries = [
+            {
+                "ip": f"10.0.0.{i}", "city": "Nowhere", "country": "XX",
+                "lat": 0.0, "lon": 0.0, "requests": i, "age": i,
+                "category": "attacker",
+            }
+            for i in range(40)
+        ]
+        shared = dict(
+            SHARED,
+            krawl_map={"enabled": True, "online": True, "error": "", "entries": entries},
+        )
+        _, ui = self._krawl_ui(shared)
+        lines = ui.page_lines("krawl")
+        self.assertTrue(lines[-1].startswith("+"), lines[-1])
+        self.assertIn("more attackers", lines[-1])
+        self.assertLess(len(lines), 40)
+
+    def test_krawl_page_small_screen_falls_back_to_list_page(self):
+        shared = dict(SHARED, krawl_map=KRAWL_MAP)
+        display, ui = self._krawl_ui(shared, width=200, height=100)
+        lines = ui.page_lines("krawl")
+        self.assertTrue(lines[0].startswith("KRAWL"))
+        self.assertIn("1.2.3.4 Berlin DE 5req 12s", "\n".join(lines))
+
+
 class ReadmeKeyTests(unittest.TestCase):
     def test_readme_lists_every_display_key_with_default(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -1037,7 +1826,6 @@ class ReadmeKeyTests(unittest.TestCase):
         for needle in (
             "| `scene` | `\"theme\"` |",
             "| `rotate_seconds` | `0` |",
-            "| `pages` | `[\"scene\", \"stats\", \"tools\"]` |",
             "| `start_page` | `\"scene\"` |",
             "| `touch_swipe` | `true` |",
             "| `touch_device` | `\"auto\"` |",
@@ -1045,6 +1833,9 @@ class ReadmeKeyTests(unittest.TestCase):
             "| `status_bar` | `true` |",
         ):
             self.assertIn(needle, section)
+        # The pages row documents the four shipped pages (scene/brain/tools/krawl).
+        self.assertIn("| `pages` |", section)
+        self.assertIn('["scene", "brain", "tools", "krawl"]', section)
         self.assertIn("/api/status[\"ui\"]", section)
         self.assertIn("/api/scene", section)
         self.assertIn("LokiUI.set_scene()", section)

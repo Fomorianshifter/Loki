@@ -1,0 +1,12 @@
+REM TITLE: Renames the Mac hostname to loki-mac
+REM OS: macOS
+REM RISK: medium - changes settings
+REM REQUIRES: macOS Terminal, sudo password
+REM USAGE: arm + run on the target; type your password when prompted
+DELAY 600
+CMD SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN sudo scutil --set HostName loki-mac; sudo scutil --set LocalHostName loki-mac; sudo scutil --set ComputerName LokiMac

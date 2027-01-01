@@ -198,6 +198,185 @@ class ThemeRenderTests(unittest.TestCase):
             self.assertIn(name, message)
 
 
+class CompanionArtTests(unittest.TestCase):
+    """The redrawn scenes: companion anchors, idle motion and the masked caption band."""
+
+    EXPECTED_COMPANIONS = {
+        "lair": ("ember", "Ember"),
+        "rick_and_morty": ("rick", "Rick"),
+        "adventure_land": ("finn", "Finn"),
+        "cyber": ("volt", "Volt"),
+        "space": ("cosmo", "Cosmo"),
+        "forest": ("hoot", "Hoot"),
+    }
+
+    def test_every_theme_has_a_companion_spot_within_the_left_stage(self):
+        self.assertEqual(set(themes.THEME_COMPANIONS), set(themes.THEMES))
+        seen_ids = set()
+        for name in themes.THEMES:
+            spot = themes.theme_companion(name)
+            self.assertIsNotNone(spot, name)
+            self.assertEqual(spot["theme"], name)
+            self.assertEqual(set(spot), {"id", "name", "title", "kind", "theme", "anchor", "box"})
+            self.assertTrue(spot["id"] and spot["name"] and spot["title"] and spot["kind"], name)
+            self.assertNotIn(spot["id"], seen_ids)
+            seen_ids.add(spot["id"])
+            x0, y0, x1, y1 = spot["box"]
+            ax, ay = spot["anchor"]
+            self.assertTrue(0 <= x0 < x1 <= themes.SCENE_W and 0 <= y0 < y1 <= themes.SCENE_H, name)
+            self.assertTrue(x0 <= ax <= x1 and y0 <= ay <= y1, name)
+            # left stage: clear of the dragon (centre), the HUD (top-left),
+            # the bottom strip and the nameplate band the scene overlay masks
+            self.assertLessEqual(x1, 160, name)
+            self.assertGreaterEqual(y0, 64, name)
+            self.assertLessEqual(y1, 296, name)
+            self.assertFalse(x0 < 302 and y0 < 313 and x1 > 302 and y1 > 283, name)
+
+    def test_companion_ids_match_the_names_the_companion_plugin_uses(self):
+        for name, (cid, cname) in self.EXPECTED_COMPANIONS.items():
+            spot = themes.theme_companion(name)
+            self.assertEqual(spot["id"], cid)
+            self.assertEqual(spot["name"], cname)
+
+    def test_theme_companion_resolves_aliases_and_returns_a_copy(self):
+        self.assertEqual(themes.theme_companion("rick"), themes.theme_companion("rick_and_morty"))
+        self.assertEqual(themes.theme_companion("adventure time")["id"], "finn")
+        self.assertEqual(themes.theme_companion("synthwave")["id"], "volt")
+        self.assertIsNone(themes.theme_companion("not-a-theme"))
+        self.assertIsNone(themes.theme_companion(None))
+        first = themes.theme_companion("cyber")
+        first["name"] = "mutated"
+        self.assertEqual(themes.theme_companion("cyber")["name"], "Volt")
+
+    def test_companion_figure_itself_animates(self):
+        frames = (0, 3, 7, 13, 29)
+        for name in themes.THEMES:
+            x0, y0, x1, y1 = themes.theme_companion(name)["box"]
+            crops = []
+            for frame in frames:
+                image = themes.render_theme(name, 480, 320, frame=frame, seed=0)
+                crops.append(image.crop((x0, y0, x1, y1)).tobytes())
+            self.assertGreater(len(set(crops)), 1, name)
+
+    def test_idle_animation_keeps_changing_across_seconds(self):
+        for name in themes.THEMES:
+            hashes = {themes.render_theme(name, 480, 320, frame=frame, seed=0).tobytes()
+                      for frame in range(0, 31, 3)}
+            self.assertGreaterEqual(len(hashes), 8, name)
+
+    def test_idle_frames_stay_complete_and_deterministic(self):
+        for name in themes.THEMES:
+            scene = themes._paint_scene(themes._REGISTRY[name], frame=17, seed=3)
+            colors = scene.getcolors(maxcolors=1 << 20)
+            self.assertIsNotNone(colors, name)
+            self.assertNotIn(themes.UNPAINTED, [color for _, color in colors], name)
+            self.assertEqual(themes.render_theme(name, 480, 320, frame=17, seed=3).tobytes(),
+                             themes.render_theme(name, 480, 320, frame=17, seed=3).tobytes(), name)
+
+    def test_caption_pill_stays_in_the_bottom_right_mask_band(self):
+        from PIL import Image, ImageDraw
+
+        def paint(with_caption):
+            image = Image.new("RGB", (themes.SCENE_W, themes.SCENE_H), (0, 0, 0))
+            canvas = themes.Canvas(image=image, draw=ImageDraw.Draw(image), frame=0, seed=0,
+                                   palette=themes.theme_palette("lair"))
+            themes._sky(canvas)
+            if with_caption:
+                themes._caption(canvas, "LOKI")
+            return image
+
+        plain, capped = paint(False), paint(True)
+        changed = [(x, y) for y in range(themes.SCENE_H) for x in range(themes.SCENE_W)
+                   if plain.getpixel((x, y)) != capped.getpixel((x, y))]
+        self.assertTrue(changed)
+        # the scene overlay draws the companion nameplate over x >= 302, y >= 283
+        self.assertGreaterEqual(min(x for x, _ in changed), 280)
+        self.assertGreaterEqual(min(y for _, y in changed), 280)
+
+    def test_idle_helpers_are_bounded_and_deterministic(self):
+        for frame in range(0, 240, 7):
+            self.assertLessEqual(abs(themes._wave(frame, 60.0)), 1.0)
+            self.assertLessEqual(abs(themes._bob(frame, 60.0, 3.0)), 3.0)
+            self.assertTrue(0.0 <= themes._pulse(frame, 60.0) <= 1.0)
+        closed = [frame for frame in range(157) if themes._blink(frame, 157, 30, 6)]
+        self.assertEqual(closed, [127, 128, 129, 130, 131, 132])
+        values = [themes._scatter(i, 5) for i in range(50)]
+        self.assertEqual(values, [themes._scatter(i, 5) for i in range(50)])
+        self.assertTrue(all(0.0 <= v <= 1.0 for v in values))
+        self.assertGreater(len(set(values)), 40)
+
+
+
+class MergedSceneCompositeTests(unittest.TestCase):
+    """Theme art under the real 480x320 scene chrome (LokiUI, FEED/PLAY, overlay).
+
+    The standalone renders above paint the theme alone; this class runs the
+    merged scene page the device actually shows: theme backdrop, FEED/PLAY
+    buttons, page strip and the companion nameplate + status bubble.  The
+    companion figure has to stay visible (not covered by the chrome) and the
+    overlay must stay off the companion box.
+    """
+
+    @staticmethod
+    def _overlap(a, b):
+        return not (a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1])
+
+    def _compose(self, name):
+        from loki_ui import LokiUI
+
+        class _Display:
+            def __init__(self):
+                self.frames = []
+                self.fb = object()
+                self.available = True
+
+            def draw_frame(self, image):
+                self.frames.append(image)
+                return True
+
+        config = {"plugins": {"display": {"pages": ["scene", "brain", "tools", "krawl"],
+                                          "scene": "theme", "status_bar": True,
+                                          "start_page": "scene"}}}
+        display = _Display()
+        ui = LokiUI(display, config=config, width=480, height=320, fps=1000)
+        ui.set_background(lambda width, height: themes.render_theme(name, width, height, frame=0, seed=0))
+        spot = themes.theme_companion(name)
+        ui.set_shared_state({
+            "companion": {"id": spot["id"], "name": spot["name"], "role": spot["title"],
+                          "theme": name, "line": "watching the screen"},
+            "themes": {"active": name},
+        })
+        self.assertTrue(ui.render(force=True), name)
+        self.assertTrue(display.frames, name)
+        return ui, display.frames[-1]
+
+    def test_companion_art_survives_the_full_scene_chrome(self):
+        for name in themes.THEMES:
+            ui, frame = self._compose(name)
+            self.assertEqual(ui.state.get("page"), "scene", name)
+            self.assertTrue(ui.state.get("buttons"), name)
+            box = themes.theme_companion(name)["box"]
+            plain = themes.render_theme(name, 480, 320, frame=0, seed=0).crop(box).tobytes()
+            shown = frame.crop(box).tobytes()
+            pixels = len(plain) // 3
+            same = sum(1 for i in range(0, len(plain), 3) if plain[i:i + 3] == shown[i:i + 3])
+            # FEED/PLAY clips the bottom of Cosmo's tractor beam (space); every
+            # other companion box is untouched by the chrome.
+            floor = 0.90 if name == "space" else 0.99
+            self.assertGreaterEqual(same / pixels, floor, name)
+
+    def test_companion_overlay_never_covers_the_companion_figure(self):
+        for name in themes.THEMES:
+            ui, _frame = self._compose(name)
+            overlay = ui.state.get("companion") or {}
+            self.assertTrue(overlay, name)
+            box = themes.theme_companion(name)["box"]
+            for key in ("nameplate", "bubble"):
+                rect = overlay.get(key)
+                if rect:
+                    self.assertFalse(self._overlap(rect, box), (name, key, rect, box))
+
+
 class ThemeSelectionTests(unittest.TestCase):
     def test_save_and_read_selected_roundtrip(self):
         with tempfile.TemporaryDirectory() as directory:

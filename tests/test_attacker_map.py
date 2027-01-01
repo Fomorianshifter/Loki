@@ -286,10 +286,13 @@ class WebTests(unittest.TestCase):
         self.assertIn("text/javascript", headers["Content-Type"])
         self.assertNotIn(b"innerHTML", js)
 
-    def test_dashboard_places_map_under_stats(self):
+    def test_dashboard_places_map_in_krawl_pane(self):
         page = (ROOT / "templates" / "index.html").read_text(encoding="utf-8")
+        # The map card lives on the KRAWL pane (the device krawl page), after brain and tools.
         self.assertLess(page.index('id="ram-usage"'), page.index('id="kmap-card"'))
-        self.assertLess(page.index('id="kmap-card"'), page.index('id="terminal-log"'))
+        self.assertLess(page.index('id="pane-brain"'), page.index('id="kmap-card"'))
+        self.assertLess(page.index('id="terminal-log"'), page.index('id="kmap-card"'))
+        self.assertLess(page.index('id="pane-krawl"'), page.index('id="kmap-card"'))
 
 
 if __name__ == "__main__":

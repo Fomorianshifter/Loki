@@ -1,0 +1,21 @@
+# Loki capture-engine ids - generated from plugins/capture_engines.py.
+# Regenerate with: python3 tools/engine_ids.py --write
+# Read by tools/preflight.py, tools/install_capture_engines.sh,
+# tools/provision_engines.sh and web_ui.py's fix catalog. Do not edit.
+# Columns (TAB separated): id <TAB> binaries <TAB> mode <TAB> kind
+# binaries is a comma separated list, or '-' for built-in helpers.
+bettercap	bettercap	daemon	native
+kismet	kismet	daemon	native
+wifite2	wifite,wifite2	daemon	native
+airgeddon	airgeddon,airgeddon.sh	daemon	native
+airodump	airodump-ng	daemon	native
+metasploit	msfconsole	daemon	native
+mimikatz	mimikatz,mimikatz.exe,pypykatz	periodic	native
+marauder	marauder	daemon	hardware
+gps	gpspipe	daemon	native
+hcxtools	hcxpcapngtool	periodic	native
+hashcat	hashcat	periodic	native
+wpa_sec	-	helper	cloud-optional
+onlinehashcrack	-	helper	cloud-optional
+webgpsmap	-	helper	helper
+wigle	-	helper	helper

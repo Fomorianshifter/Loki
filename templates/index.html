@@ -13,7 +13,7 @@
         .bar > div { height: 100%; background: #4ade80; transition: width 0.3s; }
         #loki-screen { width: 100%; aspect-ratio: 3 / 2; object-fit: contain; background: #000;
                         border-radius: 6px; border: 1px solid #333; image-rendering: pixelated; }
-        /* Swipeable 3-page pager: screen / stats / tools. */
+        /* Swipeable 4-page pager mirroring the device pages: scene / brain / tools / krawl. */
         .tabs { display: flex; gap: 0.5rem; margin-bottom: 0.75rem; }
         .tab { flex: 1 1 0; background: #161616; color: #9ca3af; border: 1px solid #333; border-radius: 8px;
                padding: 0.55rem 0.75rem; font-size: 0.95rem; font-weight: 600; cursor: pointer; }
@@ -39,20 +39,22 @@
         <h1 class="text-2xl font-semibold">Loki</h1>
         <div class="text-sm text-gray-400 flex flex-wrap items-center gap-3">
             <span id="system-time">--:--:--</span>
+            <a href="/badusb" class="inline-block bg-gray-800 hover:bg-gray-700 text-green-400 px-3 py-1 rounded">BadUSB</a>
             <a href="/stats" class="inline-block bg-gray-800 hover:bg-gray-700 text-green-400 px-3 py-1 rounded">Stats page</a>
             <a href="/config" class="inline-block bg-gray-800 hover:bg-gray-700 text-green-400 px-3 py-1 rounded">Settings</a>
         </div>
     </header>
 
     <nav class="tabs" role="tablist" aria-label="Loki pages">
-        <button type="button" class="tab" role="tab" id="tab-screen" data-page="screen" aria-controls="pane-screen" aria-selected="true">Screen</button>
-        <button type="button" class="tab" role="tab" id="tab-stats" data-page="stats" aria-controls="pane-stats" aria-selected="false">Stats</button>
+        <button type="button" class="tab" role="tab" id="tab-scene" data-page="scene" aria-controls="pane-scene" aria-selected="true">Scene</button>
+        <button type="button" class="tab" role="tab" id="tab-brain" data-page="brain" aria-controls="pane-brain" aria-selected="false">Brain</button>
         <button type="button" class="tab" role="tab" id="tab-tools" data-page="tools" aria-controls="pane-tools" aria-selected="false">Tools</button>
+        <button type="button" class="tab" role="tab" id="tab-krawl" data-page="krawl" aria-controls="pane-krawl" aria-selected="false">Krawl</button>
     </nav>
-    <div class="swipe-hint">Swipe left / right or tap a tab. Links: <a class="text-green-400" href="/stats">/stats</a> · <a class="text-green-400" href="/api/stats">/api/stats</a></div>
+    <div class="swipe-hint">Swipe left / right or tap a tab — scene → brain → tools → krawl, the same four pages as the device. Links: <a class="text-green-400" href="/stats">/stats</a> · <a class="text-green-400" href="/api/stats">/api/stats</a> · <a class="text-green-400" href="/api/state">/api/state</a></div>
 
     <div id="pager" class="pager">
-        <section class="pane" id="pane-screen" data-page="screen" role="tabpanel" aria-labelledby="tab-screen">
+        <section class="pane" id="pane-scene" data-page="scene" role="tabpanel" aria-labelledby="tab-scene">
             <div class="pane-inner">
                 <div class="card p-4">
                     <div class="flex flex-wrap justify-between items-center mb-3 gap-2">
@@ -71,10 +73,16 @@
                     <img id="loki-screen" alt="Loki screen" src="/screen.png">
                     <div id="screen-note" class="text-xs text-gray-500 mt-2">Connecting to Loki's screen…</div>
                     <div id="scene-note" class="text-xs text-gray-400 mt-1" aria-live="polite"></div>
+                    <div class="mt-3 flex flex-wrap items-center gap-2">
+                        <button type="button" class="scene-action bg-gray-800 hover:bg-gray-700 text-green-400 text-sm px-3 py-1 rounded" data-kind="feed">FEED</button>
+                        <button type="button" class="scene-action bg-gray-800 hover:bg-gray-700 text-green-400 text-sm px-3 py-1 rounded" data-kind="play">PLAY</button>
+                        <span id="scene-action-status" class="text-xs text-gray-400" aria-live="polite"></span>
+                    </div>
                     <div class="mt-3 text-sm text-gray-400 flex flex-wrap gap-4">
                         <a class="text-green-400" href="/stats">Open full stats page</a>
-                        <a class="text-green-400" href="#stats" data-goto="stats">Stats tab</a>
+                        <a class="text-green-400" href="#brain" data-goto="brain">Brain tab</a>
                         <a class="text-green-400" href="#tools" data-goto="tools">Tools tab</a>
+                        <a class="text-green-400" href="#krawl" data-goto="krawl">Krawl tab</a>
                         <a class="text-green-400" href="/config">Settings</a>
                         <a class="text-green-400" href="/api/stats">/api/stats JSON</a>
                     </div>
@@ -82,8 +90,9 @@
             </div>
         </section>
 
-        <section class="pane" id="pane-stats" data-page="stats" role="tabpanel" aria-labelledby="tab-stats">
+        <section class="pane" id="pane-brain" data-page="brain" role="tabpanel" aria-labelledby="tab-brain">
             <div class="pane-inner">
+                <p class="swipe-hint">The device BRAIN page in full: AI brain, reward, engines and metrics — plus the companion and system cards.</p>
                 <div class="stat-grid">
                     <div class="card p-4">
                         <h2 class="text-lg mb-3">System</h2>
@@ -192,6 +201,16 @@
                     </div>
                 </div>
 
+                <div class="card p-4">
+                    <h2 class="text-lg mb-2">Logs</h2>
+                    <div id="terminal-log" class="stat-card logs bg-black text-green-400 text-xs font-mono h-32 overflow-y-auto p-2 rounded" data-stat="logs"></div>
+                </div>
+            </div>
+        </section>
+
+        <section class="pane" id="pane-krawl" data-page="krawl" role="tabpanel" aria-labelledby="tab-krawl">
+            <div class="pane-inner">
+                <p class="swipe-hint">Krawl attackers — the same world map and hit list the device shows on its KRAWL page.</p>
                 <section id="kmap-card" class="card kmap-card" hidden>
                     <div class="kmap-head">
                         <h2 class="kmap-title"><span id="kmap-dot" class="kmap-dot"></span>Krawl Attackers</h2>
@@ -227,11 +246,6 @@
                         </div>
                     </div>
                 </section>
-
-                <div class="card p-4">
-                    <h2 class="text-lg mb-2">Logs</h2>
-                    <div id="terminal-log" class="stat-card logs bg-black text-green-400 text-xs font-mono h-32 overflow-y-auto p-2 rounded" data-stat="logs"></div>
-                </div>
             </div>
         </section>
     </div>
@@ -248,10 +262,10 @@
         // relative URL when the address bar carries http://user:pass@host.
         const apiUrl = (path) => (window.LokiStats && LokiStats.originPath ? LokiStats.originPath(path, window) : path);
 
-        const PAGES = ['screen', 'stats', 'tools'];
+        const PAGES = ['scene', 'brain', 'tools', 'krawl'];
         const pager = document.getElementById('pager');
         const tabs = Array.from(document.querySelectorAll('.tab'));
-        let currentPage = 'screen';
+        let currentPage = 'scene';
 
         function setActiveTab(name) {
             currentPage = name;
@@ -330,7 +344,10 @@
         pager.addEventListener('pointercancel', endDrag);
         window.addEventListener('resize', () => goTo(currentPage, false));
 
-        const initialPage = (window.location.hash || '').replace('#', '');
+        // Old bookmarks / links may carry the pre-4-page names (screen, stats); map them.
+        const HASH_ALIASES = { screen: 'scene', game: 'scene', stats: 'brain', ai: 'brain', map: 'krawl', crawl: 'krawl' };
+        const rawHash = (window.location.hash || '').replace('#', '');
+        const initialPage = HASH_ALIASES[rawHash] || rawHash;
         if (PAGES.indexOf(initialPage) >= 0) {
             setActiveTab(initialPage);
             window.requestAnimationFrame(() => goTo(initialPage, false));
@@ -490,7 +507,9 @@
         });
 
         async function interact(kind) {
-            const status = document.getElementById('companion-action-status');
+            const statuses = ['companion-action-status', 'scene-action-status']
+                .map(id => document.getElementById(id)).filter(Boolean);
+            const show = (text) => statuses.forEach(node => { node.textContent = text; });
             try {
                 const res = await fetch(apiUrl('/api/interact'), {
                     method: 'POST',
@@ -500,17 +519,17 @@
                 let data = {};
                 try { data = await res.json(); } catch (e) { data = {}; }
                 if (!res.ok) {
-                    status.textContent = data.error || 'Could not reach Loki';
+                    show(data.error || 'Could not reach Loki');
                     return;
                 }
-                status.textContent = data.message || '';
+                show(data.message || '');
                 await refreshStatus();
             } catch (e) {
-                status.textContent = 'Could not reach Loki';
+                show('Could not reach Loki');
             }
         }
 
-        document.querySelectorAll('.companion-action').forEach(button => {
+        document.querySelectorAll('.companion-action, .scene-action').forEach(button => {
             button.addEventListener('click', () => interact(button.dataset.kind));
         });
 

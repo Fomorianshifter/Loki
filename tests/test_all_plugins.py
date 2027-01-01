@@ -16,6 +16,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from plugins import _standins as standins
 from plugins import capture_engines as capture_engines_module
@@ -86,6 +87,7 @@ def _supervisor(td, installed=None, procs=None, clock=None, config=None, **kwarg
     cfg = {"run_dir": td, "iface": "wlan1", "auto_start": True}
     if config:
         cfg.update(config)
+    kwargs.setdefault("serial_probe", lambda: [])
     return CaptureEngineSupervisor(
         cfg,
         proc_factory=procs or _Procs(),
@@ -168,10 +170,10 @@ def _write_pcapng(path, frames, linktype=105):
 
 
 class RegistryAndSummaryTests(unittest.TestCase):
-    def test_all_thirteen_engines_registered_with_fix_commands(self):
+    def test_all_fifteen_engines_registered_with_fix_commands(self):
         expected = {
-            "bettercap", "hcxdumptool", "kismet", "wifite", "airgeddon",
-            "marauder", "gps", "hcxtools", "hashcat",
+            "bettercap", "kismet", "wifite2", "airgeddon", "airodump",
+            "metasploit", "mimikatz", "marauder", "gps", "hcxtools", "hashcat",
             "wpa_sec", "onlinehashcrack", "webgpsmap", "wigle",
         }
         self.assertEqual({spec.name for spec in ENGINES}, expected)
@@ -193,7 +195,7 @@ class RegistryAndSummaryTests(unittest.TestCase):
             self.assertEqual(summary["hardware"], 1)
             self.assertEqual(state["engines"]["marauder"]["status"], "hardware")
             self.assertEqual(
-                summary["running"] + summary["degraded"] + summary["hardware"], 13
+                summary["running"] + summary["degraded"] + summary["hardware"], 15
             )
             for name, engine in state["engines"].items():
                 self.assertNotIn(engine["status"], ("missing", "unconfigured"), name)
@@ -235,8 +237,8 @@ class RegistryAndSummaryTests(unittest.TestCase):
 
     def test_installed_binaries_report_running_and_no_degraded_on_pi_set(self):
         installed = {
-            "bettercap", "hcxdumptool", "kismet", "wifite", "airgeddon",
-            "gpspipe", "hcxpcapngtool", "hashcat",
+            "bettercap", "kismet", "wifite", "airgeddon",
+            "airodump-ng", "msfconsole", "mimikatz", "gpspipe", "hcxpcapngtool", "hashcat",
         }
         with tempfile.TemporaryDirectory() as td:
             procs = _Procs()
@@ -245,8 +247,10 @@ class RegistryAndSummaryTests(unittest.TestCase):
             sup.tick(100.0)
             sup.tick(400.0)
             state = sup.state
-            for name in ("bettercap", "hcxdumptool", "kismet", "wifite", "airgeddon", "gps"):
+            for name in ("bettercap", "kismet", "wifite2", "airgeddon", "airodump", "metasploit", "gps"):
                 self.assertEqual(state["engines"][name]["status"], "running", name)
+            self.assertIn(state["engines"]["mimikatz"]["status"], ("waiting", "running"))
+            self.assertEqual(state["engines"]["mimikatz"]["state"], "RUN")
             self.assertIn(state["engines"]["hashcat"]["status"], ("running", "waiting"))
             self.assertEqual(state["engines"]["hashcat"]["state"], "RUN")
             helpers_status = {
@@ -263,14 +267,14 @@ class RegistryAndSummaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             net = Path(td) / "net"
             (net / "wlan0").mkdir(parents=True)
-            installed = {"bettercap", "hcxdumptool", "kismet", "wifite", "airgeddon",
-                         "gpspipe", "hcxpcapngtool", "hashcat"}
+            installed = {"bettercap", "kismet", "wifite", "airgeddon",
+                         "airodump-ng", "msfconsole", "mimikatz", "gpspipe", "hcxpcapngtool", "hashcat"}
             procs = _Procs()
             sup = _supervisor(td, installed, procs=procs, config={"iface": "wlan1"}, iface_dir=net)
             sup.start()
             sup.tick(100.0)
             state = sup.state
-            for name in ("bettercap", "hcxdumptool", "kismet", "wifite", "airgeddon"):
+            for name in ("bettercap", "kismet", "wifite2", "airgeddon", "airodump"):
                 engine = state["engines"][name]
                 self.assertEqual(engine["status"], "degraded", name)
                 self.assertIn("iface wlan1 not present", engine["reason"], name)
@@ -613,7 +617,7 @@ class StandinGpsAndScanTests(unittest.TestCase):
                 return {"frames": 7, "mode": "af_packet", "error": ""}
 
         env = {"store": {"bettercap": _Fake()}, "name": "bettercap", "iface": "wlan1",
-               "paths": {"handshakes": Path(tempfile.gettempdir()) / "loki-w11-hs"}}
+               "paths": {"handshakes": Path(tempfile.gettempdir()) / "loki-test-hs"}}
         detail = capture_engines_module._standin_sniffer({}, env, "x.pcap")["detail"]
         self.assertIn("7 frames captured", detail)
         self.assertIn("not monitor mode", detail)
@@ -786,7 +790,7 @@ class ToolsSnapshotTests(unittest.TestCase):
             "themes": {"active": "rick_and_morty", "available": ["lair", "rick_and_morty"]},
         }
 
-    def test_tools_snapshot_lists_all_13_engines_and_6_plugins_with_reason_and_fix(self):
+    def test_tools_snapshot_lists_all_15_engines_and_6_plugins_with_reason_and_fix(self):
         with tempfile.TemporaryDirectory() as td:
             sup = _supervisor(td, set())
             sup.start()
@@ -795,7 +799,7 @@ class ToolsSnapshotTests(unittest.TestCase):
             shared = self._shared(snapshot)
             tools = build_tools_snapshot(shared, snapshot)
             items = tools["items"]
-            self.assertEqual(len(items), 19)
+            self.assertEqual(len(items), 21)
             names = {item["name"] for item in items}
             self.assertTrue({spec.name for spec in ENGINES}.issubset(names))
             self.assertTrue({"ai_brain", "capture_engines", "display-password",
@@ -847,7 +851,9 @@ class ToolsSnapshotTests(unittest.TestCase):
                 self.ui = _FakeUI()
                 self.shared_state = {"plugins": [{"name": "capture_engines", "status": "active"}]}
 
-        with tempfile.TemporaryDirectory() as td:
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(capture_engines_module, "serial_ports", return_value=[]), \
+                mock.patch.object(capture_engines_module.shutil, "which", return_value=None):
             plugin = CaptureEnginesPlugin({"run_dir": td, "tick_interval": 0, "iface": "wlan1"})
             loki = _FakeLoki()
             plugin.on_start(loki)
@@ -856,7 +862,7 @@ class ToolsSnapshotTests(unittest.TestCase):
             self.assertIn("tools", shared)
             plugin.on_tick(shared)
             self.assertIn("tools", shared)
-            self.assertEqual(len(shared["tools"]["items"]), 14)  # 13 engines + capture_engines plugin
+            self.assertEqual(len(shared["tools"]["items"]), 16)  # 15 engines + capture_engines plugin
             self.assertEqual(shared["tools"]["summary"]["missing"], 0)
             self.assertEqual(shared["tools"]["summary"]["unconfigured"], 0)
             self.assertEqual(shared["tools"]["summary"]["hardware"], 1)
@@ -878,11 +884,13 @@ class InstallerScriptTests(unittest.TestCase):
         script = (ROOT / "tools" / "install_capture_engines.sh").read_text(encoding="utf-8")
         # "hcxtool" does not exist in Debian 13's hcxtools package; the engine
         # only recruits hcxpcapngtool, so the check list must not demand it.
-        required = ["bettercap", "hcxdumptool", "hcxpcapngtool", "kismet",
-                    "wifite", "airgeddon", "hashcat", "gpspipe", "gpsd", "aircrack-ng"]
+        required = ["bettercap", "hcxpcapngtool", "kismet",
+                    "wifite", "airgeddon", "hashcat", "gpspipe", "gpsd", "aircrack-ng",
+                    "mimikatz", "pypykatz", "kimocoder/wifite2"]
         for name in required:
             self.assertIn(name, script)
-        required_line = [l for l in script.splitlines() if l.startswith("REQUIRED_BINS=(")][0]
+        self.assertNotIn("hcxdumptool", script)
+        required_line = [l for l in script.splitlines() if l.startswith("REQUIRED_ROWS=(")][0]
         self.assertNotIn("hcxtool", required_line)
         self.assertIn("/usr/sbin", script)            # command -v finds iw/gpsd/kismet
         self.assertIn("link_bin", script)             # non-root symlinks get sudo
@@ -891,11 +899,11 @@ class InstallerScriptTests(unittest.TestCase):
         self.assertIn("libsqlite3-dev", script)
         self.assertIn("kismet_repo_ensure", script)            # Debian 13 dropped kismet from apt
         self.assertIn("kismetwireless.net/repos/apt", script)
-        for url in ("github.com/derv82/wifite2", "github.com/v1s1t0r1sh3r3/airgeddon",
-                    "github.com/ZerBea/hcxtools", "github.com/ZerBea/hcxdumptool"):
+        for url in ("github.com/kimocoder/wifite2", "github.com/v1s1t0r1sh3r3/airgeddon",
+                    "github.com/ZerBea/hcxtools"):
             self.assertIn(url, script)
         self.assertIn("command -v", script)
-        self.assertIn("REQUIRED_BINS=(", script)
+        self.assertIn("REQUIRED_ROWS=(", script)
         self.assertIn("apt-get install", script)
         self.assertIn("pip install", script)
         self.assertIn("--auto", script)

@@ -1,0 +1,7 @@
+REM TITLE: Opens the Log Out confirmation (Cmd+Shift+Q)
+REM OS: macOS
+REM RISK: medium - changes power state
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 300
+CMD SHIFT q

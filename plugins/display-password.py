@@ -36,13 +36,10 @@ except Exception:  # not a Raspberry Pi (e.g. Windows dev machine)
 import logging
 import os
 import glob
-import operator
 import random
 import time
 import re
-import socket
-from datetime import datetime, date
-from urllib.parse import urlparse, unquote
+from datetime import datetime
 
 try:
     from dateutil.parser import isoparse
@@ -679,6 +676,38 @@ class DisplayPassword(plugins.Plugin):
         except Exception as e:
             logging.exception(e)
             return "<html><body>Error! %s</body></html>" % (e)
+
+    # Loki shared-state snapshot (main loop copies it to shared_state["display-password"])
+
+    @property
+    def state(self):
+        """JSON snapshot of what the password tile/dock should show right now.
+
+        Published by the main loop as shared_state["display-password"] so
+        loki_tiles can always draw the PASSWORD tile: waiting (tag OPT) until
+        the first crack arrives, then SSID: password (tag RUN).
+        """
+        entry = self._lastpass if isinstance(self._lastpass, dict) else {}
+        ssid = str(entry.get("ssid", "") or "").strip()
+        passwd = str(entry.get("passwd", "") or "").strip()
+        rssi = entry.get("rssi", "")
+        line = "%s: %s" % (ssid, passwd) if ssid else ""
+        if line and rssi not in (None, ""):
+            line += " (%s)" % rssi
+        found = self.found if isinstance(self.found, dict) else {}
+        cracked = len(found) if found else (1 if ssid else 0)
+        return {
+            "enabled": True,
+            "active": bool(ssid),
+            "waiting": not ssid,
+            "ssid": ssid,
+            "passwd": passwd,
+            "rssi": "" if rssi is None else str(rssi),
+            "line": line,
+            "cracked": cracked,
+            "demo": bool(self.options.get("demo", False)),
+            "source": "display-password",
+        }
 
     # Loki lifecycle: the same plugin now runs on Loki's shared screen
 

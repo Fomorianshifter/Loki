@@ -1,0 +1,54 @@
+# Loki local overrides — copy to config.local.toml and fill in your values.
+#
+#   cp config.local.toml.example config.local.toml
+#
+# config.local.toml is gitignored and deep-merged over config.toml at boot
+# (loki_config.py): tables merge key by key, anything you set here wins.
+# Keep real API keys and personal settings ONLY in config.local.toml, never in
+# the tracked config.toml, so git pull stays conflict-free and nothing leaks.
+#
+# Check the release tree without printing secrets:
+#   python3 tools/repo_audit.py
+# Environment variables that work instead of a file:
+#   LOKI_WPA_SEC_API_KEY, LOKI_OHC_EMAIL, WIGLE_API_NAME, WIGLE_API_TOKEN
+# Another overlay location:  LOKI_CONFIG_LOCAL=/path/to/my-keys.toml
+
+# wpa-sec upload key (https://wpa-sec.stanev.org)
+[plugins.capture_engines.engines.wpa_sec]
+api_key = ""
+
+# onlinehashcrack e-mail
+[plugins.capture_engines.engines.onlinehashcrack]
+email = ""
+
+# WiGLE upload (https://wigle.net)
+[plugins.capture_engines.engines.wigle]
+api_name = ""
+api_token = ""
+
+# Web dashboard login (http://<pi-ip>:8082)
+[ui.web]
+username = "login"
+password = "change-me"
+
+# Bearer token for API clients ([main.auth] method = "token")
+[main.auth]
+token = "change-me"
+
+# Other upload / notification keys (uncomment the ones you use):
+# [main.plugins.wpa-sec]
+# api_key = ""
+# [main.plugins.onlinehashcrack]
+# email = ""
+# [main.plugins.wigle]
+# api_key = ""
+# [main.plugins.discord]
+# webhook_url = ""
+# [main.plugins.telegram]
+# bot_token = ""
+# [main.plugins.ntfy]
+# token = ""
+# [main.plugins.mastodon]
+# token = ""
+# [main.plugins.slack]
+# token = ""

@@ -1,0 +1,14 @@
+REM TITLE: Runs a 60 second powercfg energy trace, then opens the report from the Desktop
+REM OS: Windows 10/11
+REM RISK: low - no lasting change
+REM REQUIRES: Run dialog + cmd
+REM USAGE: arm + run on the target
+DELAY 700
+GUI r
+DELAY 800
+STRING cmd
+ENTER
+DELAY 1200
+STRINGLN powercfg /energy /output "%USERPROFILE%\Desktop\energy-report.html"
+DELAY 62000
+STRINGLN start "" "%USERPROFILE%\Desktop\energy-report.html"

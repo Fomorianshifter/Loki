@@ -1,0 +1,15 @@
+REM TITLE: Shows a fullscreen fake blue-screen-of-death form with a Loki message (press Esc to close)
+REM OS: Windows 10/11
+REM RISK: low - harmless fun
+REM REQUIRES: PowerShell
+REM USAGE: arm + run on the target
+DELAY 700
+GUI r
+DELAY 800
+STRING powershell -NoP
+ENTER
+DELAY 1800
+STRINGLN Add-Type -AssemblyName System.Windows.Forms
+STRINGLN $f=New-Object Windows.Forms.Form;$f.BackColor='#0078D7';$f.FormBorderStyle='None';$f.WindowState='Maximized';$f.TopMost=$true
+STRINGLN $l=New-Object Windows.Forms.Label;$l.Text=':(  Your PC ran into a problem and needs to restart. Loki was here.';$l.ForeColor='White';$l.Font=New-Object Drawing.Font('Segoe UI',24);$l.Dock='Fill';$l.TextAlign='MiddleCenter'
+STRINGLN $f.Controls.Add($l);$f.KeyPreview=$true;$f.Add_KeyDown({ if ($_.KeyCode -eq 'Escape') { $f.Close() } });$f.ShowDialog()

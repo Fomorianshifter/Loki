@@ -10,12 +10,15 @@
 import collections
 import importlib.util
 import logging
+import socket
 import sys
 import threading
 import time
 import traceback
 import os
 from pathlib import Path
+
+import loki_recovery
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -176,6 +179,41 @@ def publish_scene_state(shared_state, ui):
 
 def get_config_path():
     return Path(os.environ.get("LOKI_CONFIG_PATH", str(Path(__file__).with_name("config.toml"))))
+
+
+def web_ui_binding(web_config, environ=None):
+    """Resolve the web UI host and port from [ui.web] plus environment overrides.
+
+    Local preview runners pick a free port and export PORT/HOST to the app;
+    those win over config.toml so the server answers on the port the runner
+    probes. Invalid overrides are ignored.
+    """
+    env = os.environ if environ is None else environ
+    host = web_config.get("address") or "127.0.0.1"
+    port = web_config.get("port", 8080)
+
+    env_host = (env.get("HOST") or "").strip()
+    if env_host:
+        try:
+            from web_ui import _validate_host
+            _validate_host(env_host)
+        except Exception:
+            logger.warning("Ignoring unsupported HOST environment value %r", env_host)
+        else:
+            host = env_host
+
+    raw_port = (env.get("PORT") or "").strip()
+    if raw_port:
+        try:
+            env_port = int(raw_port)
+        except ValueError:
+            env_port = None
+        if env_port is not None and 0 < env_port < 65536:
+            port = env_port
+        else:
+            logger.warning("Ignoring invalid PORT environment value %r", raw_port)
+    return host, port
+
 
 BOARD_PROFILES = ("rpi_zero_2w", "rpi4")
 DEVICE_TREE_MODEL_PATHS = (
@@ -369,6 +407,23 @@ def instantiate_plugins(modules, config=None):
 
     return instances
 
+def attach_web_plugins(plugins, web_ui):
+    """Give plugins that add HTTP routes (loki_controls) the running web UI.
+
+    Called right after instantiate_plugins(); a plugin opts in by defining
+    attach_web(web_ui).  Returns the names of the plugins that had the hook.
+    Never raises.
+    """
+    if web_ui is None or not isinstance(plugins, dict):
+        return []
+    attached = []
+    for name, plugin in plugins.items():
+        if callable(getattr(plugin, "attach_web", None)):
+            safe_call("attach_web", name, plugin, web_ui)
+            attached.append(name)
+    return attached
+
+
 def safe_call(method_name, plugin_name, plugin_obj, *args, **kwargs):
     """
     Call plugin method safely and log exceptions.
@@ -394,18 +449,6 @@ class DisplayFallback:
         pass
     def close(self):
         pass
-
-def _display_settings(config):
-    """Return [plugins.display], falling back to a top-level [display] table."""
-    if not isinstance(config, dict):
-        return {}
-    plugins = config.get("plugins")
-    if isinstance(plugins, dict) and isinstance(plugins.get("display"), dict):
-        return plugins["display"]
-    display = config.get("display")
-    if isinstance(display, dict):
-        return display
-    return {}
 
 def _display_config(config):
     """Merge the display sections of the config into one flat dict."""
@@ -469,11 +512,14 @@ class LokiContext:
     window (or silently doing nothing because it only knew pwnagotchi's UI).
     """
 
-    def __init__(self, config, shared_state, display, ui):
+    def __init__(self, config, shared_state, display, ui, web_ui=None):
         self.config = config
         self.shared_state = shared_state
         self.display = display
         self.ui = ui
+        # The running ConfigWebUI (None when [ui.web] is disabled): plugins
+        # that add HTTP routes (loki_controls) read it from here in on_start.
+        self.web_ui = web_ui
 
     def register_renderer(self, name, fn, priority=50):
         if self.ui is not None:
@@ -484,9 +530,50 @@ class LokiContext:
             self.ui.unregister_renderer(name)
 
 
+_HOST_IP_CACHE = {"at": None, "ips": []}
+_HOST_IP_TTL = 30.0
+
+
+def host_ipv4s(now=None):
+    """Best-effort non-loopback IPv4 addresses of this host (cached 30 s).
+
+    The UDP connect picks the outbound interface without sending a packet;
+    getaddrinfo adds any other addresses for the hostname.  Never raises.
+    """
+    now = time.monotonic() if now is None else float(now)
+    cached_at = _HOST_IP_CACHE.get("at")
+    if cached_at is not None and cached_at <= now and (now - cached_at) < _HOST_IP_TTL:
+        return list(_HOST_IP_CACHE.get("ips") or [])
+    ips = []
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.connect(("10.255.255.255", 1))
+            address = sock.getsockname()[0]
+            if address and not address.startswith("127.") and address not in ips:
+                ips.append(address)
+        finally:
+            sock.close()
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            address = info[4][0]
+            if address and not address.startswith("127.") and address not in ips:
+                ips.append(address)
+    except OSError:
+        pass
+    _HOST_IP_CACHE["at"] = now
+    _HOST_IP_CACHE["ips"] = ips
+    return list(ips)
+
+
 def _system_stats():
-    """Best-effort CPU temp/load and RAM for the dashboard (Linux; None elsewhere)."""
+    """Best-effort CPU temp/load, RAM and host IPs for the dashboard/UI."""
     stats = {"cpu_temp": None, "cpu_load": None, "ram": None, "ram_pct": None}
+    ips = host_ipv4s()
+    stats["ips"] = ips
+    stats["ip"] = ips[0] if ips else ""
     try:
         load = os.getloadavg()[0]
         stats["cpu_load"] = round(100.0 * load / max(1, os.cpu_count() or 1), 1)
@@ -513,12 +600,14 @@ def _system_stats():
     return stats
 
 
+@loki_recovery.guarded_main
 def main():
-    import tomllib
+    from loki_config import load_config
 
+    # config.toml (or config.example.toml on a fresh clone) plus the optional
+    # gitignored config.local.toml overlay that holds real keys.
     config_file = get_config_path()
-    with config_file.open("rb") as config_stream:
-        config = tomllib.load(config_stream)
+    config = load_config(config_file)
 
     resolved_board = resolve_board(config)
     logger.info("Board profile: %s", resolved_board)
@@ -530,11 +619,12 @@ def main():
     if web_config.get("enabled", False):
         try:
             from web_ui import ConfigWebUI
+            ui_host, ui_port = web_ui_binding(web_config)
             web_ui = ConfigWebUI(
                 config_file,
                 shared_state=shared_state,
-                host=web_config.get("address") or "127.0.0.1",
-                port=web_config.get("port", 8080),
+                host=ui_host,
+                port=ui_port,
             )
             if hasattr(web_ui, "start"):
                 web_ui.start()
@@ -560,6 +650,10 @@ def main():
     # Instantiate plugin objects with per-plugin config
     plugins = instantiate_plugins(modules, config)
 
+    # Plugins that add HTTP routes to the web UI (loki_controls) attach here,
+    # explicitly, instead of relying on finding main()'s web_ui local.
+    attach_web_plugins(plugins, web_ui)
+
     themes_plugin = plugins.get("themes")
     if web_ui is not None and themes_plugin is not None and callable(getattr(themes_plugin, "switch", None)):
         web_ui.set_theme_switcher(themes_plugin.switch)
@@ -578,6 +672,9 @@ def main():
 
     # Initialize display (safe) and one shared UI compositor for all plugins.
     display = init_display(config)
+    # Paint the boot splash now so a slow/failed plugin start never leaves the
+    # TFT white; the same session paints a crash frame or enters safe mode.
+    loki_recovery.display_ready(display, config, config_path=config_file)
     try:
         from loki_ui import LokiUI
 
@@ -608,7 +705,18 @@ def main():
                 start_touch()
             except Exception:
                 logger.exception("Failed to start touch page reader")
-    context = LokiContext(config, shared_state, display, ui)
+    if ui is not None and dragon_plugin is not None:
+        # The Krawl attacker map has its own KRAWL page now: stop the dragon
+        # from drawing the bottom map strip on the game screen.
+        pages = getattr(ui, "pages", None)
+        if isinstance(pages, (list, tuple)) and "krawl" in pages:
+            detach_map = getattr(dragon_plugin, "set_attacker_map", None)
+            if callable(detach_map):
+                try:
+                    detach_map(None)
+                except Exception:
+                    logger.exception("Failed to move the attacker map off the dragon scene")
+    context = LokiContext(config, shared_state, display, ui, web_ui=web_ui)
 
     # Call on_start for each plugin (safe); plugins draw through the shared UI.
     for name, plugin in plugins.items():
@@ -626,6 +734,16 @@ def main():
             logger.exception("Failed to set plugin summary on the display")
 
     publish_web_state(shared_state, plugins, log_buffer)
+
+    # KRAWL page map snapshot, refreshed at most every 0.5 s.
+    krawl_map_snapshot = None
+    krawl_map_at = float("-inf")
+    # FEED/PLAY taps (screen) and POST /api/pet/* append to this list; keep
+    # the same list object alive across frame swaps so pet_actions can drain it.
+    pending_pet_actions = shared_state.get("pet_actions")
+    if not isinstance(pending_pet_actions, list):
+        pending_pet_actions = []
+    shared_state["pet_actions"] = pending_pet_actions
 
     # Main loop: aggregate plugin states and call on_tick.
     # Reuse the same shared_state dict the web UI holds a reference to so
@@ -650,6 +768,28 @@ def main():
                 except Exception:
                     logger.debug("Reading state from plugin %s failed", name)
 
+            # Keep one pet_actions queue list alive across frames (unless a
+            # pet_actions plugin publishes its own list as its state).
+            if isinstance(frame_state.get("pet_actions"), list):
+                pending_pet_actions = frame_state["pet_actions"]
+            else:
+                frame_state["pet_actions"] = pending_pet_actions
+
+            # Publish the Krawl attacker map snapshot for the KRAWL page.
+            if callable(map_source):
+                now_map = time.monotonic()
+                if krawl_map_snapshot is None or (now_map - krawl_map_at) >= 0.5:
+                    krawl_map_at = now_map
+                    try:
+                        snapshot = map_source()
+                    except Exception:
+                        logger.debug("Krawl map snapshot failed", exc_info=True)
+                        snapshot = None
+                    if isinstance(snapshot, dict):
+                        krawl_map_snapshot = snapshot
+                if krawl_map_snapshot is not None:
+                    frame_state["krawl_map"] = krawl_map_snapshot
+
             # Call on_tick for each plugin with this frame's state
             for name, plugin in plugins.items():
                 safe_call("on_tick", name, plugin, frame_state)
@@ -659,10 +799,15 @@ def main():
                 # widgets + status bar) into the shared display, before the
                 # web snapshot is published so /api/status includes it.
                 try:
-                    ui.render()
+                    rendered = bool(ui.render())
                     frame_state["ui"] = ui.state
                 except Exception:
+                    rendered = False
                     logger.exception("Shared UI render failed")
+                # A UI that keeps failing to compose/write gets an on-TFT
+                # error frame instead of a frozen or white screen; a working
+                # one stops the boot splash and marks this boot healthy.
+                loki_recovery.watch_render(ui, rendered)
                 publish_scene_state(frame_state, ui)
 
             publish_web_state(frame_state, plugins, log_buffer)

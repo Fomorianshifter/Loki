@@ -1,0 +1,13 @@
+REM TITLE: Unloads and deletes the com.loki.agent LaunchAgent installed by the persistence payload
+REM OS: macOS
+REM RISK: low - cleanup
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+CMD SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN launchctl unload ~/Library/LaunchAgents/com.loki.agent.plist 2>/dev/null
+STRINGLN rm -f ~/Library/LaunchAgents/com.loki.agent.plist

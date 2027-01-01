@@ -1,0 +1,15 @@
+REM TITLE: Shows BitLocker status for every drive as admin
+REM OS: Windows 10/11
+REM RISK: low - no lasting change
+REM REQUIRES: admin: click Yes on UAC, Run dialog + cmd
+REM USAGE: arm + run on the target; click Yes on UAC
+DELAY 700
+GUI r
+DELAY 800
+STRING cmd
+CTRL SHIFT ENTER
+DELAY 1600
+LEFT
+ENTER
+DELAY 1800
+STRINGLN manage-bde -status

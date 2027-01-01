@@ -1,0 +1,11 @@
+REM TITLE: Opens Activity Monitor via Spotlight
+REM OS: macOS
+REM RISK: low - no lasting change
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+CMD SPACE
+DELAY 900
+STRING Activity Monitor
+ENTER
+DELAY 1200

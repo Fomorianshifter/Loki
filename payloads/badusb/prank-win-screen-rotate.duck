@@ -1,0 +1,13 @@
+REM TITLE: Rotates the screen 180 degrees with Ctrl+Alt+arrows, waits, then puts it back (Intel driver shortcut)
+REM OS: Windows 10/11
+REM RISK: low - harmless fun
+REM REQUIRES: Run dialog
+REM USAGE: arm + run on the target
+DELAY 300
+CTRL ALT LEFT
+DELAY 700
+CTRL ALT LEFT
+DELAY 3000
+CTRL ALT UP
+DELAY 700
+CTRL ALT UP

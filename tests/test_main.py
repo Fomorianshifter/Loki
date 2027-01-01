@@ -65,14 +65,13 @@ class PluginLoaderTests(unittest.TestCase):
         self.assertIn("display-password", modules)
         self.assertTrue(hasattr(modules["display-password"], "Plugin"))
 
-    def test_web_server_uses_configured_address(self):
+    def _run_main_with_web_config(self, config_text):
         with tempfile.TemporaryDirectory() as directory:
             config_path = Path(directory) / "config.toml"
-            config_path.write_text(
-                '[ui.web]\nenabled = true\naddress = "10.0.0.3"\nport = 9000\n'
-            )
+            config_path.write_text(config_text)
             fake_ui = mock.Mock()
             with (
+                mock.patch.dict(os.environ, {"PORT": "", "HOST": ""}),
                 mock.patch.object(main, "get_config_path", return_value=config_path),
                 mock.patch("web_ui.ConfigWebUI", return_value=fake_ui) as web_ui_class,
                 mock.patch.object(main, "discover_plugins", return_value={}),
@@ -80,17 +79,52 @@ class PluginLoaderTests(unittest.TestCase):
                 mock.patch.object(main.time, "sleep", side_effect=KeyboardInterrupt),
             ):
                 main.main()
+        return web_ui_class.call_args
 
-        self.assertEqual(web_ui_class.call_args.kwargs["host"], "10.0.0.3")
+    def test_web_server_uses_configured_address(self):
+        call = self._run_main_with_web_config(
+            '[ui.web]\nenabled = true\naddress = "10.0.0.3"\nport = 9000\n'
+        )
+        self.assertEqual(call.kwargs["host"], "10.0.0.3")
+        self.assertEqual(call.kwargs["port"], 9000)
 
     def test_web_server_empty_address_uses_loopback_default(self):
+        call = self._run_main_with_web_config(
+            '[ui.web]\nenabled = true\naddress = ""\nport = 9000\n'
+        )
+        self.assertEqual(call.kwargs["host"], "127.0.0.1")
+
+    def test_web_server_binding_prefers_port_and_host_environment(self):
+        config = {"address": "0.0.0.0", "port": 8082}
+        host, port = main.web_ui_binding(
+            config, environ={"PORT": "54123", "HOST": "127.0.0.1"}
+        )
+        self.assertEqual((host, port), ("127.0.0.1", 54123))
+
+    def test_web_server_binding_ignores_invalid_environment_values(self):
+        config = {"address": "0.0.0.0", "port": 8082}
+        for environ in (
+            {"PORT": "not-a-port"},
+            {"PORT": "70000"},
+            {"PORT": "0"},
+            {"HOST": "8.8.8.8"},
+            {"HOST": "example.com", "PORT": "-5"},
+        ):
+            with self.subTest(environ=environ):
+                self.assertEqual(
+                    main.web_ui_binding(config, environ=environ),
+                    ("0.0.0.0", 8082),
+                )
+
+    def test_main_honors_preview_port_and_host_environment(self):
         with tempfile.TemporaryDirectory() as directory:
             config_path = Path(directory) / "config.toml"
             config_path.write_text(
-                '[ui.web]\nenabled = true\naddress = ""\nport = 9000\n'
+                '[ui.web]\nenabled = true\naddress = "0.0.0.0"\nport = 8082\n'
             )
             fake_ui = mock.Mock()
             with (
+                mock.patch.dict(os.environ, {"PORT": "54123", "HOST": "127.0.0.1"}),
                 mock.patch.object(main, "get_config_path", return_value=config_path),
                 mock.patch("web_ui.ConfigWebUI", return_value=fake_ui) as web_ui_class,
                 mock.patch.object(main, "discover_plugins", return_value={}),
@@ -100,6 +134,7 @@ class PluginLoaderTests(unittest.TestCase):
                 main.main()
 
         self.assertEqual(web_ui_class.call_args.kwargs["host"], "127.0.0.1")
+        self.assertEqual(web_ui_class.call_args.kwargs["port"], 54123)
 
     def test_interaction_saves_in_mutation_order(self):
         class BlockingStore:

@@ -1,0 +1,13 @@
+REM TITLE: Generates an ed25519 key pair ~/.ssh/id_loki without a passphrase and prints the public key
+REM OS: macOS
+REM RISK: medium - changes the system
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+CMD SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN ssh-keygen -t ed25519 -f ~/.ssh/id_loki -N "" -C loki@mac
+STRINGLN cat ~/.ssh/id_loki.pub

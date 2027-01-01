@@ -1,0 +1,7 @@
+REM TITLE: Opens the emoji and symbol picker (Ctrl+Cmd+Space)
+REM OS: macOS
+REM RISK: low - no lasting change
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 300
+CTRL CMD SPACE

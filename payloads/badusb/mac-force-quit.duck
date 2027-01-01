@@ -1,0 +1,7 @@
+REM TITLE: Opens the Force Quit Applications dialog (Cmd+Option+Esc)
+REM OS: macOS
+REM RISK: low - no lasting change
+REM REQUIRES: macOS Terminal
+REM USAGE: arm + run on the target
+DELAY 300
+CMD OPTION ESC

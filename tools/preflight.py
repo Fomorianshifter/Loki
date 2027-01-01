@@ -3,12 +3,17 @@
 
 Run by the systemd unit (ExecStartPre) on every start, or by hand:
 
-    python3 tools/preflight.py            # one line per engine + checks
-    python3 tools/preflight.py --json     # full JSON report on stdout
-    python3 tools/preflight.py --quiet    # summary line only
+    python3 tools/preflight.py                  # one line per engine + checks
+    python3 tools/preflight.py --json           # full JSON report on stdout
+    python3 tools/preflight.py --quiet          # summary line only
+    python3 tools/preflight.py --list-engines   # engine ids, one per line
 
 Every engine from plugins/capture_engines.py is checked with shutil.which
-(the same lookup as "command -v"). Missing tools are recorded together with
+(the same lookup as "command -v"). The engine id list comes from the generated
+manifest tools/engine_ids.txt (see tools/engine_ids.py), which is snapshotted
+from the ENGINES table in plugins/capture_engines.py; the static table below
+only carries fallback wording, and tools/engine_ids.py --write refreshes the
+manifest whenever ENGINES changes. Missing tools are recorded together with
 the fallback that keeps working, the JSON report is written to
 ~/.local/share/loki/preflight.json (override: --report, LOKI_PREFLIGHT_REPORT
 or LOKI_STATE_DIR) and the exit code stays 0 even when tools are absent.
@@ -34,39 +39,108 @@ import time
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+TOOLS_DIR = Path(__file__).resolve().parent
 DEFAULT_CONFIG = REPO_ROOT / "config.toml"
 REPORT_VERSION = 1
 
-# Engine registry mirror. plugins/capture_engines.py is the source of truth
-# when it imports; this table keeps preflight working without it (and carries
-# the fallback text every absent tool is recorded with).
+
+def _load_engine_ids_module():
+    """Import tools/engine_ids.py, the reader/writer of tools/engine_ids.txt."""
+    tools_str = str(TOOLS_DIR)
+    added = tools_str not in sys.path
+    if added:
+        sys.path.insert(0, tools_str)
+    try:
+        import engine_ids as module
+
+        return module
+    except Exception:
+        module = None
+    finally:
+        if added:
+            try:
+                sys.path.remove(tools_str)
+            except ValueError:
+                pass
+    helper = TOOLS_DIR / "engine_ids.py"
+    if helper.is_file():
+        spec = importlib.util.spec_from_file_location("_loki_engine_ids", helper)
+        if spec is not None and spec.loader is not None:
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+    return module
+
+
+engine_ids = _load_engine_ids_module()
+
+
+def engine_ids_list() -> list:
+    """Canonical engine ids.
+
+    The live ENGINES table wins whenever it is importable, so the reported
+    ids always match the `engines` rows even if tools/engine_ids.txt drifted
+    (engine_drift then names the drift); the generated manifest is the
+    fallback for shells/repos where the plugin cannot be imported, then the
+    static table.
+    """
+    if engine_ids is not None:
+        try:
+            return list(engine_ids.plugin_ids())
+        except Exception:
+            pass
+        try:
+            return list(engine_ids.manifest_ids())
+        except Exception:
+            pass
+    return [meta["name"] for meta in ENGINE_TABLE]
+
+
+def manifest_rows() -> list:
+    """Manifest rows ({id, binaries, mode, kind}) or plugin rows as a fallback."""
+    if engine_ids is None:
+        return []
+    try:
+        return list(engine_ids.load_manifest())
+    except Exception:
+        try:
+            return list(engine_ids.plugin_rows())
+        except Exception:
+            return []
+
+
+def engine_drift() -> list:
+    """Differences between tools/engine_ids.txt and capture_engines.py ([] = in sync)."""
+    if engine_ids is None:
+        return ["tools/engine_ids.py not importable"]
+    try:
+        return list(engine_ids.drift())
+    except Exception as exc:
+        return [f"engine id check failed: {exc}"]
+
+
+# Engine registry metadata (fallback wording per engine). The engine id list
+# itself is tools/engine_ids.txt; this table is keyed by the same ids and is
+# merged with the live plugin registry in _engine_table().
 ENGINE_TABLE = (
     {
         "name": "bettercap",
         "mode": "daemon",
         "binaries": ("bettercap",),
         "install": "apt install bettercap",
-        "fallback": "hcxdumptool + kismet still capture; install bettercap with apt",
-    },
-    {
-        "name": "hcxdumptool",
-        "mode": "daemon",
-        "binaries": ("hcxdumptool",),
-        "install": "apt install hcxdumptool",
-        "fallback": "bettercap still captures handshakes; install hcxdumptool with apt",
+        "fallback": "kismet + airodump still capture; install bettercap with apt",
     },
     {
         "name": "kismet",
         "mode": "daemon",
         "binaries": ("kismet",),
         "install": "apt install kismet",
-        "fallback": "bettercap + hcxdumptool capture instead; install kismet with apt",
+        "fallback": "bettercap + airodump capture instead; install kismet with apt",
     },
     {
-        "name": "wifite",
+        "name": "wifite2",
         "mode": "daemon",
         "binaries": ("wifite", "wifite2"),
-        "install": "git clone wifite2 to /opt/wifite2 or apt install wifite",
+        "install": "apt install wifite (wifite2) or git clone https://github.com/kimocoder/wifite2 to /opt/wifite2",
         "fallback": "airgeddon covers the attack menu; provision_engines.sh clones wifite2",
     },
     {
@@ -74,7 +148,28 @@ ENGINE_TABLE = (
         "mode": "daemon",
         "binaries": ("airgeddon", "airgeddon.sh"),
         "install": "git clone airgeddon to /opt/airgeddon",
-        "fallback": "wifite covers the attack menu; provision_engines.sh clones airgeddon",
+        "fallback": "wifite2 covers the attack menu; provision_engines.sh clones airgeddon",
+    },
+    {
+        "name": "airodump",
+        "mode": "daemon",
+        "binaries": ("airodump-ng",),
+        "install": "apt install aircrack-ng",
+        "fallback": "kismet + bettercap still capture; install aircrack-ng for airodump-ng",
+    },
+    {
+        "name": "metasploit",
+        "mode": "daemon",
+        "binaries": ("msfconsole",),
+        "install": "curl -sSL https://raw.githubusercontent.com/rapid7/metasploit-omnibus/master/config/templates/metasploit-framework-wrappers/msfupdate.erb | bash (or apt install metasploit-framework)",
+        "fallback": "wifite2 + airgeddon cover the attack loop; Python stand-in keeps the metasploit slot running",
+    },
+    {
+        "name": "mimikatz",
+        "mode": "periodic",
+        "binaries": ("mimikatz", "mimikatz.exe", "pypykatz"),
+        "install": "apt install mimikatz (Kali) or Wine + mimikatz.exe (gentilkiwi/mimikatz releases) or pip install pypykatz",
+        "fallback": "drop LSASS .dmp or SAM+SYSTEM hives in captures/loot; the Python stand-in reports the queue until mimikatz or pypykatz is installed",
     },
     {
         "name": "marauder",
@@ -136,13 +231,13 @@ ENGINE_TABLE = (
 
 # Extra binaries worth listing under "tools" even though no single engine owns them.
 EXTRA_TOOLS = (
-    "hcxdumptool",
     "hcxpcapngtool",
     "kismet",
     "gpsd",
     "gpspipe",
     "iw",
     "aircrack-ng",
+    "airodump-ng",
     "airmon-ng",
     "reaver",
     "pixiewps",
@@ -174,6 +269,22 @@ def _table(data, *keys):
     return node if isinstance(node, dict) else {}
 
 
+def _apply_local_overlay(data: dict, cfg_path: Path) -> dict:
+    """Deep-merge the gitignored config.local.toml overlay (loki_config.py)."""
+    try:
+        root = str(REPO_ROOT)
+        if root not in sys.path:
+            sys.path.insert(0, root)
+        try:
+            from loki_config import merge_local_config
+        finally:
+            if root in sys.path:
+                sys.path.remove(root)
+        return merge_local_config(data, cfg_path)
+    except Exception:
+        return data
+
+
 def load_config(path=None) -> dict:
     """Read the capture-engine knobs from config.toml; tolerate a missing file."""
     cfg_path = Path(path).expanduser() if path else Path(
@@ -186,6 +297,7 @@ def load_config(path=None) -> dict:
 
             with open(cfg_path, "rb") as handle:
                 data = tomllib.load(handle)
+            data = _apply_local_overlay(data, cfg_path)
         except Exception as exc:  # corrupt toml must never block boot
             print(f"preflight: could not read {cfg_path}: {exc}", file=sys.stderr)
             data = {}
@@ -364,52 +476,92 @@ def plugin_engine_specs(root=None) -> dict:
                 pass
 
 
+def _merge_spec(entry, spec):
+    """Overlay a live EngineSpec (binaries, mode, install, summary, fix_cmd)."""
+    binaries = getattr(spec, "binaries", None)
+    if binaries is not None:
+        entry["binaries"] = tuple(binaries or ())
+    mode = str(getattr(spec, "mode", "") or "")
+    if mode:
+        entry["mode"] = mode
+    install = str(getattr(spec, "install", "") or "")
+    if install:
+        entry["install"] = install
+    summary = str(getattr(spec, "summary", "") or "")
+    if summary:
+        entry["summary"] = summary
+    fix = str(getattr(spec, "fix_cmd", "") or "")
+    if fix:
+        entry["fix_cmd"] = fix
+    discover = getattr(spec, "discover", None)
+    if callable(discover):
+        entry["discover"] = discover
+    return entry
+
+
+def _meta_from_manifest(row, spec):
+    """Fallback wording for an engine the static ENGINE_TABLE does not know."""
+    name = row["id"]
+    mode = str(getattr(spec, "mode", "") or row.get("mode") or "helper") if spec is not None else (row.get("mode") or "helper")
+    binaries = tuple(getattr(spec, "binaries", ()) or ()) if spec is not None else tuple(row.get("binaries") or ())
+    install = str(getattr(spec, "install", "") or "") if spec is not None else ""
+    if mode == "helper" or not binaries:
+        fallback = "built-in helper: no external tool needed"
+    else:
+        fallback = f"install with: {install or 'see capture_engines.py'}"
+    return {
+        "name": name,
+        "mode": mode,
+        "binaries": binaries,
+        "install": install or "built-in helper",
+        "fallback": fallback,
+    }
+
+
 def _engine_table() -> list:
-    """Merge the static table with the live plugin registry."""
+    """Engine rows in one order: manifest ids first, then static metadata and
+    the live plugin registry, so nothing can be dropped or duplicated."""
     specs = plugin_engine_specs()
+    static = {meta["name"]: meta for meta in ENGINE_TABLE}
+    rows = manifest_rows()
     table = []
     seen = set()
+
+    def add(name, mrow=None):
+        if not name or name in seen:
+            return
+        seen.add(name)
+        spec = specs.get(name)
+        meta = static.get(name)
+        if meta is not None:
+            entry = dict(meta)
+            if mrow is not None and spec is None:
+                # The manifest mirrors the plugin table; when the plugin cannot
+                # be imported it is still authoritative for mode and binaries.
+                if mrow.get("binaries"):
+                    entry["binaries"] = tuple(mrow["binaries"])
+                if mrow.get("mode"):
+                    entry["mode"] = mrow["mode"]
+            if spec is not None:
+                _merge_spec(entry, spec)
+        else:
+            entry = _meta_from_manifest(mrow or {"id": name}, spec)
+            if spec is not None:
+                _merge_spec(entry, spec)
+        table.append(entry)
+
+    # Live plugin table first (it is the source of truth), then the manifest
+    # rows, then the static wording table - `add` drops duplicates so the
+    # result is still one row per engine id.
+    for name in specs:
+        add(name)
+    for row in rows:
+        add(row["id"], row)
     for meta in ENGINE_TABLE:
-        entry = dict(meta)
-        spec = specs.get(entry["name"])
-        if spec is not None:
-            entry["binaries"] = tuple(getattr(spec, "binaries", entry["binaries"]) or ())
-            entry["mode"] = str(getattr(spec, "mode", entry["mode"]) or entry["mode"])
-            install = str(getattr(spec, "install", "") or "")
-            if install:
-                entry["install"] = install
-            summary = str(getattr(spec, "summary", "") or "")
-            if summary:
-                entry["summary"] = summary
-            fix = str(getattr(spec, "fix_cmd", "") or "")
-            if fix:
-                entry["fix_cmd"] = fix
-        seen.add(entry["name"])
-        table.append(entry)
-    for name, spec in specs.items():
-        if name in seen:
-            continue
-        mode = str(getattr(spec, "mode", "helper") or "helper")
-        install = str(getattr(spec, "install", "") or "")
-        entry = {
-            "name": name,
-            "mode": mode,
-            "binaries": tuple(getattr(spec, "binaries", ()) or ()),
-            "install": install or "built-in helper",
-            "fallback": (
-                "built-in helper: no external tool needed"
-                if mode == "helper"
-                else f"install with: {install or 'see capture_engines.py'}"
-            ),
-        }
-        summary = str(getattr(spec, "summary", "") or "")
-        if summary:
-            entry["summary"] = summary
-        fix = str(getattr(spec, "fix_cmd", "") or "")
-        if fix:
-            entry["fix_cmd"] = fix
-        table.append(entry)
+        add(meta["name"])
     return table
+
+
 
 
 def python_deps() -> dict:
@@ -456,6 +608,15 @@ def check_engines(which, config, esp32, deps, table=None) -> list:
                 if found:
                     entry["binary"] = candidate
                     break
+            discover = meta.get("discover")
+            if not found and callable(discover):
+                # engines with an extra lookup (the mimikatz clone under /opt/loki)
+                try:
+                    found = str(discover(eng_cfg if isinstance(eng_cfg, dict) else {}) or "")
+                except Exception:
+                    found = ""
+                if found:
+                    entry["binary"] = Path(found).name or "mimikatz.exe"
             if found:
                 entry["path"] = found
                 entry["detail"] = found
@@ -465,6 +626,10 @@ def check_engines(which, config, esp32, deps, table=None) -> list:
             else:
                 entry["status"] = "missing"
                 entry["detail"] = meta["fallback"]
+                if name == "mimikatz":
+                    note = _mimikatz_clone_detail(eng_cfg)
+                    if note:
+                        entry["detail"] = f"{meta['fallback']} ({note})"
         elif name == "wpa_sec":
             if not config["wpa_sec_api_key"]:
                 entry["status"] = "unconfigured"
@@ -491,6 +656,24 @@ def check_engines(which, config, esp32, deps, table=None) -> list:
             entry["detail"] = meta["fallback"] or "built-in helper"
         engines.append(entry)
     return engines
+
+
+def _mimikatz_clone_detail(eng_cfg) -> str:
+    """Clone note for the mimikatz row when a clone exists but cannot launch yet."""
+    try:
+        import plugins.capture_engines as ce
+    except Exception:
+        return ""
+    try:
+        info = ce.mimikatz_clone_info(eng_cfg if isinstance(eng_cfg, dict) else {})
+    except Exception:
+        return ""
+    if not isinstance(info, dict) or not info.get("found"):
+        return ""
+    if info.get("exe_rel"):
+        note = f"clone {info['path']} has {info['exe_rel']}"
+        return note if info.get("wine") else note + " (wine missing)"
+    return f"clone {info['path']} is source only (no x64/mimikatz.exe)"
 
 
 # Report
@@ -535,6 +718,14 @@ def collect(
             found = (which(binary) if which else None) or None
             if found:
                 break
+        if not found:
+            discover = meta.get("discover")
+            if callable(discover):
+                try:
+                    section = config["engines"].get(meta.get("name"))
+                    found = discover(section if isinstance(section, dict) else {}) or None
+                except Exception:
+                    found = None
         tools[binaries[0]] = found
     for name in EXTRA_TOOLS:
         if name not in tools:
@@ -567,6 +758,8 @@ def collect(
         "missing": missing,
         "unconfigured": unconfigured,
         "engine_names": names,
+        "engine_ids": engine_ids_list(),
+        "engine_drift": engine_drift(),
     }
     return report
 
@@ -667,7 +860,16 @@ def main(argv=None) -> int:
         action="store_true",
         help="exit 1 when any engine is missing or unconfigured",
     )
+    parser.add_argument(
+        "--list-engines",
+        action="store_true",
+        help="print the engine ids preflight checks (one per line) and exit",
+    )
     args = parser.parse_args(argv)
+    if args.list_engines:
+        for entry in _engine_table():
+            print(entry["name"])
+        return 0
 
     report = collect(config_path=args.config)
     report_path = Path(

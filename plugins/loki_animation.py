@@ -42,6 +42,33 @@ except Exception:
 
 # Internal helpers
 
+
+def _dragon_art_module():
+    """Return the v2 sprite-art module, or None when it cannot be loaded."""
+    try:
+        from dragon.animation import dragon_art
+
+        return dragon_art
+    except Exception:
+        try:
+            from plugins import dragon_art
+
+            return dragon_art
+        except Exception:
+            return None
+
+
+def _normalize_anim(value):
+    """Normalise a reaction name/alias (eat, play, roar, ...) or None."""
+    art = _dragon_art_module()
+    if art is None:
+        return None
+    try:
+        return art.normalize_reaction(value)
+    except Exception:
+        return None
+
+
 def _resolve_dragon_config(config) -> dict:
     """Resolve dragon config from the already parsed plugin config payload."""
     if not isinstance(config, dict):
@@ -160,6 +187,12 @@ class LokiAnimationPlugin(Plugin):
         self._tantrum_until = 0.0
         self._last_touch_result = ""
         self._map_source = None
+        # Reaction cues read from the shared state (pet anim, cracks, stage-up).
+        self._shared_state = None
+        self._last_stage = None
+        self._last_crack_count = None
+        self._last_pet_cue = None
+        self._last_dragon_cue = None
 
     # Plugin lifecycle
 
@@ -180,6 +213,11 @@ class LokiAnimationPlugin(Plugin):
                 persist=self._dragon_cfg.persist,
             )
             self._state = self._store.load(self._dragon_cfg)
+            self._shared_state = getattr(loki, "shared_state", None) if loki is not None else None
+            self._last_stage = self._state.stage
+            self._last_crack_count = None
+            self._last_pet_cue = None
+            self._last_dragon_cue = None
 
             anim_cfg = dict(dragon_raw.get("animation", {}) or {})
             plugin_section = self.config.get("plugin") if isinstance(self.config, dict) else None
@@ -243,7 +281,123 @@ class LokiAnimationPlugin(Plugin):
             logger.exception("[LokiAnimation] on_start failed")
 
     def on_tick(self, shared_state) -> None:
-        """No-op: state is exposed via the ``state`` property."""
+        """Watch the shared state for dragon cues (pet actions, cracks, stage-ups).
+
+        Every cue source is optional and tolerant of junk:
+          * ``pet["anim"]`` (eat/play) and ``pet["anim_until"]`` (epoch
+            seconds) set by pet_actions when FEED / PLAY is applied;
+          * a new crack in ``capture_engines`` (summary.crack_count,
+            summary.cracks or cracks) -> roar;
+          * a life-stage change (egg -> hatchling -> juvenile -> adult) ->
+            play for the hatch, roar for later stages;
+          * an explicit ``shared_state["dragon_reaction"]`` cue: a reaction
+            name string or {"kind"|"action"|"name": ..., "seconds": ...}.
+        """
+        try:
+            self._consume_cues(shared_state)
+        except Exception:
+            logger.debug("[LokiAnimation] cue handling failed", exc_info=True)
+
+    # Reaction cues
+
+    def start_reaction(self, kind: str, seconds: float | None = None):
+        """Trigger a reaction (eat, play, roar, tickle, tantrum, blink).
+
+        Thread-safe.  Returns the normalised kind, or None when the animator
+        is not running or *kind* is unknown.
+        """
+        animator = self._animator
+        if animator is None:
+            return None
+        return animator.start_reaction(kind, seconds)
+
+    react = start_reaction
+
+    def _consume_cues(self, shared_state) -> None:
+        view = shared_state if isinstance(shared_state, dict) else {}
+        root = self._shared_state if isinstance(self._shared_state, dict) else {}
+        animator = self._animator
+        if animator is None:
+            return
+        now = time.time()
+
+        # 1) pet actions: pet["anim"] (+ anim_until) from pet_actions
+        pet = view.get("pet") if isinstance(view.get("pet"), dict) else root.get("pet")
+        if isinstance(pet, dict):
+            anim_kind = _normalize_anim(pet.get("anim"))
+            kind = anim_kind or _normalize_anim(pet.get("last_action"))
+            until = pet.get("anim_until")
+            try:
+                until = float(until) if until is not None else None
+            except (TypeError, ValueError):
+                until = None
+            if until is not None:
+                remaining = until - now
+                if kind is not None and remaining > -1.0:
+                    cue = (kind, round(until, 3))
+                    if cue != self._last_pet_cue:
+                        self._last_pet_cue = cue
+                        if remaining > 0.05:
+                            animator.start_reaction(kind, max(0.3, min(6.0, remaining)))
+                        else:
+                            animator.start_reaction(kind)
+            elif anim_kind is not None:
+                cue = (anim_kind, pet.get("last_ts"), pet.get("actions"))
+                if cue != self._last_pet_cue:
+                    self._last_pet_cue = cue
+                    animator.start_reaction(anim_kind)
+
+        # 2) new crack -> roar
+        capture = view.get("capture_engines")
+        if not isinstance(capture, dict):
+            capture = root.get("capture_engines")
+        count = None
+        if isinstance(capture, dict):
+            summary = capture.get("summary")
+            if isinstance(summary, dict):
+                raw = summary.get("crack_count")
+                if raw is None and isinstance(summary.get("cracks"), (list, tuple)):
+                    raw = len(summary["cracks"])
+                count = raw
+            if count is None and isinstance(capture.get("cracks"), (list, tuple)):
+                count = len(capture["cracks"])
+        try:
+            count = int(count) if count is not None else None
+        except (TypeError, ValueError):
+            count = None
+        if count is not None:
+            if self._last_crack_count is not None and count > self._last_crack_count:
+                animator.start_reaction("roar")
+            self._last_crack_count = count
+
+        # 3) stage-up: the hatch is a happy hop, later stages a roar
+        with self._lock:
+            stage = self._state.stage if self._state is not None else None
+        if stage is not None:
+            if self._last_stage is not None and stage != self._last_stage:
+                animator.start_reaction("play" if stage == "hatchling" else "roar")
+            self._last_stage = stage
+
+        # 4) explicit shared_state["dragon_reaction"] cue
+        cue_value = view.get("dragon_reaction")
+        if cue_value is None:
+            cue_value = root.get("dragon_reaction")
+        if cue_value is not None:
+            kind = None
+            seconds = None
+            key = None
+            if isinstance(cue_value, str):
+                kind = _normalize_anim(cue_value)
+                key = ("str", cue_value)
+            elif isinstance(cue_value, dict):
+                kind = _normalize_anim(
+                    cue_value.get("kind") or cue_value.get("action") or cue_value.get("name")
+                )
+                seconds = cue_value.get("seconds")
+                key = (kind, seconds, cue_value.get("ts"), cue_value.get("id"))
+            if kind is not None and key != self._last_dragon_cue:
+                self._last_dragon_cue = key
+                animator.start_reaction(kind, seconds)
 
     def on_stop(self) -> None:
         self._stop_flag = True
@@ -415,12 +569,15 @@ class LokiAnimationPlugin(Plugin):
         with self._lock:
             if self._state is None:
                 return None
-            return {
+            snapshot = {
                 "stage": self._state.stage,
                 "level": self._state.level,
                 "xp": self._state.xp,
                 "xp_next": self._xp_next(),
                 "mood": self._state.mood_name,
+                # Numeric 0-100 mood behind the mood name; pet_actions.py
+                # mirrors it into shared_state["pet"]["mood_score"].
+                "mood_score": self._state.mood,
                 "title": self._state.title,
                 "hunger": self._state.hunger,
                 "water": getattr(self._state, "water", 0),
@@ -429,6 +586,23 @@ class LokiAnimationPlugin(Plugin):
                 "scared": bool(self._alert_message and time.monotonic() < self._alert_until),
                 "alert": self._alert_message if (self._alert_message and time.monotonic() < self._alert_until) else "",
             }
+        animator = self._animator
+        anim_state = getattr(animator, "anim_state", None)
+        if callable(anim_state):
+            try:
+                anim = anim_state()
+            except Exception:
+                anim = None
+            if isinstance(anim, dict):
+                snapshot["anim"] = anim
+                snapshot["bbox"] = anim.get("bbox")
+                snapshot["body_bbox"] = anim.get("body_bbox")
+                snapshot["frame"] = anim.get("frame", 0)
+                snapshot["facing"] = anim.get("facing", 1)
+                snapshot["walking"] = bool(anim.get("walking"))
+                snapshot["reactions"] = anim.get("reactions") or []
+                snapshot["current_reaction"] = anim.get("reaction") or ""
+        return snapshot
 
     def _xp_next(self) -> int:
         """XP total needed to reach the next life stage (current XP once adult)."""

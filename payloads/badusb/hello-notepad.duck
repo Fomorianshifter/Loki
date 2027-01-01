@@ -1,0 +1,13 @@
+REM TITLE: Opens Notepad and types a hello message - the safe first test payload
+REM OS: Windows 10/11
+REM RISK: low - types text only
+REM REQUIRES: Run dialog
+REM USAGE: arm + run on the target
+DELAY 600
+GUI r
+DELAY 500
+STRING notepad
+ENTER
+DELAY 900
+STRING Hello from Loki BadUSB!
+ENTER

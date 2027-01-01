@@ -116,6 +116,63 @@ class DisplayPasswordPluginTests(unittest.TestCase):
         finally:
             plugin.on_stop()
 
+    def test_state_snapshot_reports_waiting_then_cracked_entry(self):
+        plugin, ui, loki = self._make({"demo": False})
+        # Before any crack the tile data says "waiting" instead of vanishing.
+        fresh = plugin.state
+        self.assertTrue(fresh["enabled"])
+        self.assertFalse(fresh["active"])
+        self.assertTrue(fresh["waiting"])
+        self.assertEqual(fresh["line"], "")
+        self.assertEqual(fresh["cracked"], 0)
+        plugin.on_start(loki)
+        try:
+            self.assertTrue(plugin.state["waiting"])
+            plugin.on_tick({
+                "capture_engines": {
+                    "cracks": [
+                        {"ssid": "CafeNet", "passwd": "latte", "mac": "aabbccddeeff", "source": "wpa-sec"}
+                    ]
+                }
+            })
+            state = plugin.state
+            self.assertTrue(state["active"])
+            self.assertFalse(state["waiting"])
+            self.assertEqual(state["ssid"], "CafeNet")
+            self.assertEqual(state["passwd"], "latte")
+            self.assertEqual(state["line"], "CafeNet: latte")
+            self.assertEqual(state["cracked"], 1)
+        finally:
+            plugin.on_stop()
+
+    def test_state_snapshot_in_demo_mode_and_tile_integration(self):
+        from loki_tiles import collect_tiles
+
+        plugin, ui, loki = self._make({"demo": True})
+        plugin.on_start(loki)
+        try:
+            state = plugin.state
+            self.assertTrue(state["active"])
+            self.assertTrue(state["demo"])
+            self.assertEqual(state["line"], "Wu-Tang LAN: NutN2F*Wit (69)")
+            shared = {"display-password": state}
+            password_tile = next(
+                tile for tile in collect_tiles(shared) if tile["id"] == "display-password"
+            )
+            self.assertEqual(password_tile["tag"], "RUN")
+            self.assertEqual(password_tile["lines"][0], "Wu-Tang LAN: NutN2F*Wit")
+        finally:
+            plugin.on_stop()
+
+        waiting_plugin = self.module.Plugin({"demo": False})
+        waiting_tile = next(
+            tile
+            for tile in collect_tiles({"display-password": waiting_plugin.state})
+            if tile["id"] == "display-password"
+        )
+        self.assertEqual(waiting_tile["tag"], "OPT")
+        self.assertIn("waiting", waiting_tile["text"].lower())
+
     def test_on_start_without_ui_is_safe(self):
         plugin = self.module.Plugin({"demo": False})
         plugin.on_start(None)
