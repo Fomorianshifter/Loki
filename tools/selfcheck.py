@@ -78,15 +78,20 @@ PAGE_ALIASES = {
 # breakdown when the plugin does not publish its own terms.  The reward block
 # always carries a residual so a formula change in ai_brain.py shows up as an
 # "unattributed" term instead of silently mis-attributing the tick.
-W_AP_GAIN = 1.2
-W_CLIENT_GAIN = 0.6
+W_AP_GAIN = 0.3
+W_CLIENT_GAIN = 0.15
 W_ERROR_PENALTY = 0.25
 W_ERROR_RECOVERY = 0.15
 W_NEW_CRACK = 3.0
 W_ENGINE_UP = 0.5
 W_RUNNING_DRIP = 0.05
-W_PASSIVE = 0.05
+W_PASSIVE = 0.15
+W_PASSIVE_STREAK = 0.15
 W_HTTP_ERROR = 0.08
+W_FOCUS_AP = 0.15
+W_HOP_AP = 0.06
+W_HOP_EMPTY = 0.06
+W_REPEAT = 0.15
 
 SIM_SSID = "loki-selfcheck-sim"
 SIM_PASSWD = "simulated-handshake"
@@ -853,8 +858,10 @@ def builtin_reward_terms(prev: dict, cur: dict, action: str, passive_actions) ->
     up = max(0, r_cur - r_prev)
     add("engine_up", W_ENGINE_UP * up, f"+{W_ENGINE_UP:g} x {up} engine(s) coming up")
     add("running_drip", W_RUNNING_DRIP * max(0, r_cur), f"+{W_RUNNING_DRIP:g} x {max(0, r_cur)} running engine(s)")
-    if action in tuple(passive_actions or ()):
-        add("passive_penalty", -W_PASSIVE, f"-{W_PASSIVE:g} for passive action '{action}'")
+    if action == "idle":
+        add("passive_penalty", -W_PASSIVE, f"-{W_PASSIVE:g} for passive action 'idle'")
+    elif action == "cooldown":
+        add("passive_penalty", 0.0, "cooldown backoff is free (0.00)")
     else:
         add("passive_penalty", 0.0, f"action '{action}' is active (no penalty)")
     http_status = int(cur.get("http_status", 0) or 0)
@@ -974,9 +981,15 @@ _PLUGIN_WEIGHT_DEFAULTS = {
     "penalty_new_error": W_ERROR_PENALTY,
     "reward_error_recovery": W_ERROR_RECOVERY,
     "penalty_passive": W_PASSIVE,
+    "penalty_passive_streak": W_PASSIVE_STREAK,
     "penalty_http_error": W_HTTP_ERROR,
+    "reward_focus_ap": W_FOCUS_AP,
+    "reward_hop_ap": W_HOP_AP,
+    "penalty_hop_empty": W_HOP_EMPTY,
+    "penalty_repeat": W_REPEAT,
     "reward_pet_fed": 0.5,
     "reward_pet_plays": 0.1,
+    "reward_companion": 0.3,
 }
 
 
@@ -1017,7 +1030,25 @@ def plugin_term_details(prev: dict, cur: dict, action: str, passive_actions, wei
     d_pet_fed = max(0, _metric_int(cur, "delta_pet_fed"))
     d_pet_plays = max(0, _metric_int(cur, "delta_pet_plays"))
     http_status = _metric_int(cur, "http_status")
-    is_passive = action in tuple(passive_actions or ())
+    ap_count = _metric_int(cur, "ap_count")
+    client_count = _metric_int(cur, "client_count")
+    source = str(cur.get("source") or prev.get("source") or "")
+    if source != "bettercap":
+        targeting_why = "no bettercap AP/client feed this tick (capture_engines source)"
+    elif action == "focus_ap":
+        targeting_why = (
+            f"+{w['reward_focus_ap']:g} focus_ap on AP with {client_count} client(s)"
+            if client_count > 0
+            else "focus_ap with no clients seen (0)"
+        )
+    elif action == "channel_hop":
+        targeting_why = (
+            f"+{w['reward_hop_ap']:g} channel_hop with {ap_count} AP(s)"
+            if ap_count > 0
+            else f"-{w['penalty_hop_empty']:g} channel_hop with no APs seen"
+        )
+    else:
+        targeting_why = f"action '{action}' has no AP targeting reward"
 
     return {
         "cracks": (
@@ -1038,9 +1069,19 @@ def plugin_term_details(prev: dict, cur: dict, action: str, passive_actions, wei
             f"+{w['reward_error_recovery']:g} x {cleared} cleared, HTTP {http_status}"
         ),
         "passive": (
-            f"-{w['penalty_passive']:g} for passive action '{action}'" if is_passive
-            else f"action '{action}' is active (no penalty)"
+            f"-{w['penalty_passive']:g} for passive action 'idle'"
+            if action == "idle"
+            else (
+                "cooldown backoff is free (0.00)"
+                if action == "cooldown"
+                else f"action '{action}' is active (no penalty)"
+            )
         ),
+        "repeat": (
+            f"-{w['penalty_repeat']:g} every repeat_no_result same-action ticks with no result"
+            " (0 this tick unless the streak landed)"
+        ),
+        "targeting": targeting_why,
         "pet": (
             f"+{w['reward_pet_fed']:g} x {d_pet_fed} feed(s), "
             f"+{w['reward_pet_plays']:g} x {d_pet_plays} play(s)"

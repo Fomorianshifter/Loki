@@ -130,13 +130,13 @@ class SnapshotTests(_BrainTestCase):
             self.assertIn(key, snap)
         self.assertEqual(snap["updates"], 0)
         self.assertEqual(snap["lr"], 0.05)
-        self.assertEqual(snap["gamma"], 0.9)
+        self.assertEqual(snap["gamma"], 0.97)
         self.assertEqual(snap["epsilon"], 0.2)
         self.assertEqual(snap["moves"], list(MOVES))
         self.assertEqual(snap["acted"], 0)
         self.assertIsNone(snap["last_act"])
         self.assertIn(snap["best"], MOVES)
-        self.assertEqual(len(snap["actors"]), 4)
+        self.assertEqual(len(snap["actors"]), 3)
         self.assertEqual(len(snap["probs"]), N_MOVES)
         for index, actor in enumerate(snap["actors"]):
             self.assertEqual(actor["id"], "a%d" % index)
@@ -189,9 +189,15 @@ class SnapshotTests(_BrainTestCase):
         self.assertEqual(len({a["name"] for a in eight.state["actors"]}), 8)
 
     def test_epsilon_spread_across_actors(self):
+        # default 3 bots spread 0.5x..1.0x of epsilon
         plugin = self._plugin(epsilon=0.2)
         eps = [actor["epsilon"] for actor in plugin.state["actors"]]
-        self.assertEqual(eps, [0.1, 0.1333, 0.1667, 0.2])
+        self.assertEqual(eps, [0.1, 0.15, 0.2])
+        four = self._plugin(actors=4, epsilon=0.2)
+        self.assertEqual(
+            [actor["epsilon"] for actor in four.state["actors"]],
+            [0.1, 0.1333, 0.1667, 0.2],
+        )
         self.assertLess(eps[0], eps[-1])
         single = self._plugin(actors=1, epsilon=0.2)
         self.assertEqual(single.state["actors"][0]["epsilon"], 0.2)
@@ -392,7 +398,7 @@ class SignalPlumbingTests(_BrainTestCase):
         self.assertIn("companion_brain", shared)
         snap = shared["companion_brain"]
         self.assertEqual(snap["updates"], 0)
-        self.assertEqual(len(snap["actors"]), 4)
+        self.assertEqual(len(snap["actors"]), 3)
         self.assertIs(snap, plugin.state)
 
     def test_drain_reads_reward_breakdown(self):
@@ -929,8 +935,8 @@ class DisabledAndLoaderTests(_BrainTestCase):
     def test_default_config_matches_config_toml_defaults(self):
         plugin = CompanionBrainPlugin({"state_path": self._state_path()})
         self.assertEqual(plugin.lr, 0.05)
-        self.assertEqual(plugin.gamma, 0.9)
-        self.assertEqual(plugin.actor_count, 4)
+        self.assertEqual(plugin.gamma, 0.97)
+        self.assertEqual(plugin.actor_count, 3)
         self.assertEqual(plugin.epsilon, 0.2)
         self.assertEqual(plugin.reward_scale, 1.0)
         self.assertTrue(plugin.act)

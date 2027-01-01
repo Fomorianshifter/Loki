@@ -27,24 +27,32 @@ Configuration (`[plugins.ai_brain]` in config.toml) — all optional:
     decision_interval = 3.0      # seconds between decisions (0 = every tick)
     state_path        = "~/.local/share/loki/a2c_state.json"
     save_every_steps  = 25
-    gamma             = 0.95
+    gamma             = 0.97
     actor_lr          = 0.05
     critic_lr         = 0.10
     temperature       = 1.0
     entropy_beta      = 0.01
     epsilon           = 0.0      # random exploration probability
     reward_clip       = 10.0
-    # Reward weights (per tick terms are summed, then clamped to +/- reward_clip):
+    # Reward weights (per tick terms are summed, then clamped to +/- reward_clip).
+    # Scale: the single capture (reward_crack 3.0) is 1.00; the dense rows are
+    # the 0.10 / 0.05 / 0.02 / -0.02 / -0.05 ratios times 3.0 so one capture
+    # always outweighs a run of small rewards.
     reward_crack             = 3.0   # per newly cracked credential (once ever)
     reward_engine_up         = 0.5   # per engine that comes up
     reward_engine_running    = 0.05  # per running engine, every tick
-    reward_new_ap            = 1.2   # per newly discovered AP
-    reward_new_client        = 0.6   # per newly seen client
+    reward_new_ap            = 0.3   # per newly discovered AP
+    reward_new_client        = 0.15  # per newly seen client
     penalty_new_error        = 0.25  # per new engine error
     reward_error_recovery    = 0.15  # per error cleared
-    penalty_passive          = 0.05  # passive action (idle/cooldown)
-    penalty_passive_streak   = 0.03  # extra on two passive actions in a row
+    penalty_passive          = 0.15  # idle with no result
+    penalty_passive_streak   = 0.15  # extra on two passive actions in a row
     penalty_http_error       = 0.08  # when last_http_status >= 400
+    reward_focus_ap          = 0.15  # focus_ap while bettercap sees clients
+    reward_hop_ap            = 0.06  # channel_hop while bettercap sees APs
+    penalty_hop_empty        = 0.06  # channel_hop with no APs seen (bettercap source)
+    penalty_repeat           = 0.15  # same action repeated with no result ...
+    repeat_no_result         = 5     # ... this many times in a row
     reward_pet_fed           = 0.5   # per new shared_state["pet"]["fed"] increment
     reward_pet_plays         = 0.1   # per new shared_state["pet"]["plays"] increment
     reward_companion         = 0.3   # per new shared_state["companion"]["useful"] increment
@@ -125,29 +133,37 @@ class A2CBrainPlugin(Plugin):
         "engines_running",
         "discovery",
         "errors",
+        "targeting",
         "passive",
+        "repeat",
         "metasploit_actions",
         "pet",
         "companion",
         "floor",
     )
-    # Defaults match the original hard-coded reward; all are overridable from
-    # [plugins.ai_brain] in config.toml so tuning needs no code edit.
+    # Tuned defaults: the capture (reward_crack 3.0) is the 1.00 anchor and the
+    # dense rows are the 0.10 / 0.05 / 0.02 / -0.02 / -0.05 ratios times 3.0.
+    # All are overridable from [plugins.ai_brain] in config.toml.
     DEFAULT_REWARD_WEIGHTS = {
         "reward_crack": 3.0,
         "reward_engine_up": 0.5,
         "reward_engine_running": 0.05,
-        "reward_new_ap": 1.2,
-        "reward_new_client": 0.6,
+        "reward_new_ap": 0.3,
+        "reward_new_client": 0.15,
         "penalty_new_error": 0.25,
         "reward_error_recovery": 0.15,
-        "penalty_passive": 0.05,
-        "penalty_passive_streak": 0.03,
+        "penalty_passive": 0.15,
+        "penalty_passive_streak": 0.15,
         "penalty_http_error": 0.08,
+        "reward_focus_ap": 0.15,
+        "reward_hop_ap": 0.06,
+        "penalty_hop_empty": 0.06,
+        "penalty_repeat": 0.15,
         "reward_pet_fed": 0.5,
         "reward_pet_plays": 0.1,
         "reward_companion": 0.3,
     }
+    DEFAULT_REPEAT_NO_RESULT = 5
     DEFAULT_SEEN_CRACKS_LIMIT = 1024
     DEFAULT_METASPLOIT_WEIGHTS = {"reward_success": 1.0, "reward_queued": 0.25}
     METASPLOIT_AUTO_MODULES = ("plugins.metasploit_auto", "metasploit_auto")
@@ -202,7 +218,7 @@ class A2CBrainPlugin(Plugin):
         self.deterministic = _bool("deterministic", False)
         self.model_name = str(cfg.get("model", "local-a2c"))
 
-        self.gamma = min(max(_float("gamma", 0.95), 0.0), 0.9999)
+        self.gamma = min(max(_float("gamma", 0.97), 0.0), 0.9999)
         self.actor_lr = max(_float("actor_lr", 0.05), 0.0)
         self.critic_lr = max(_float("critic_lr", 0.10), 0.0)
         self.temperature = max(_float("temperature", 1.0), 0.05)
@@ -213,6 +229,9 @@ class A2CBrainPlugin(Plugin):
             setattr(self, weight_key, _float(weight_key, weight_default))
         self.seen_cracks_limit = max(
             1, _int("seen_cracks_limit", self.DEFAULT_SEEN_CRACKS_LIMIT)
+        )
+        self.repeat_no_result = max(
+            1, _int("repeat_no_result", self.DEFAULT_REPEAT_NO_RESULT)
         )
         self.metasploit_auto_cfg = self._load_metasploit_auto_config(cfg)
         self.metasploit_auto_enabled = self._truthy(
@@ -276,6 +295,7 @@ class A2CBrainPlugin(Plugin):
 
         self._prev_action_name = "idle"
         self._prev_prev_action_name = "idle"
+        self._repeat_streak = 0
         self._ui = None
         self._overlay = None
         self._chip_color = (120, 255, 170)
@@ -787,8 +807,21 @@ class A2CBrainPlugin(Plugin):
             and not terms["companion"]
         ):
             terms.pop("companion", None)
-        if action_name in self.PASSIVE_ACTIONS:
+        # Idle pays the passive penalty; cooldown is the free backoff (0.00).
+        if action_name == "idle":
             terms["passive"] -= self.penalty_passive
+        # Targeting: only when Bettercap publishes AP/client counts. The
+        # capture_engines fallback has no AP feed, so no dead penalties there.
+        if current_metrics.get("source") == "bettercap":
+            ap_count = max(0, int(current_metrics.get("ap_count", 0) or 0))
+            client_count = max(0, int(current_metrics.get("client_count", 0) or 0))
+            if action_name == "focus_ap" and client_count > 0:
+                terms["targeting"] += self.reward_focus_ap
+            elif action_name == "channel_hop":
+                if ap_count > 0:
+                    terms["targeting"] += self.reward_hop_ap
+                else:
+                    terms["targeting"] -= self.penalty_hop_empty
         return {name: round(value, 6) for name, value in terms.items()}
 
     def _compute_reward(self, previous_metrics, current_metrics, action_name):
@@ -824,6 +857,24 @@ class A2CBrainPlugin(Plugin):
             )
         msf_reward, msf_detail = self._drain_metasploit_actions(shared_state)
         terms["metasploit_actions"] = round(msf_reward, 6)
+
+        # Repeated same action with no result: every repeat_no_result ticks in
+        # a row that keep the same action and pay nothing else, the repeat
+        # term takes -penalty_repeat and its counter restarts.
+        has_result = any(
+            abs(terms.get(name, 0.0)) > 1e-9
+            for name in (
+                "cracks", "engines_up", "discovery", "errors", "targeting",
+                "metasploit_actions", "pet", "companion",
+            )
+        )
+        if action_name == previous_action and not has_result:
+            self._repeat_streak += 1
+            if self._repeat_streak >= self.repeat_no_result:
+                terms["repeat"] = round(-self.penalty_repeat, 6)
+                self._repeat_streak = 0
+        else:
+            self._repeat_streak = 0
 
         running = max(0, self._safe_int(current_metrics.get("running_count", 0)))
         healthy = running > 0

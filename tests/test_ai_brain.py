@@ -262,13 +262,17 @@ class A2CBrainPluginTests(unittest.TestCase):
             prev = {"ap_count": 1, "client_count": 0, "error_count": 0, "http_status": 200}
             cur = {"ap_count": 3, "client_count": 2, "error_count": 0, "http_status": 200}
             good = plugin._compute_reward(prev, cur, "scan")
-            self.assertAlmostEqual(good, 1.2 * 2 + 0.6 * 2)
+            self.assertAlmostEqual(good, 0.3 * 2 + 0.15 * 2)
 
             bad_prev = {"ap_count": 1, "client_count": 0, "error_count": 0, "http_status": 200}
             bad_cur = {"ap_count": 1, "client_count": 0, "error_count": 4, "http_status": 500}
+            # cooldown is the free backoff: errors + HTTP only
             bad = plugin._compute_reward(bad_prev, bad_cur, "cooldown")
             self.assertLess(bad, 0.0)
-            self.assertAlmostEqual(bad, -0.25 * 4 - 0.05 - 0.08)
+            self.assertAlmostEqual(bad, -0.25 * 4 - 0.08)
+            # idle adds the passive penalty
+            idle_bad = plugin._compute_reward(bad_prev, bad_cur, "idle")
+            self.assertAlmostEqual(idle_bad, -0.25 * 4 - 0.15 - 0.08)
 
             recovered = plugin._compute_reward(bad_cur, prev, "scan")
             self.assertAlmostEqual(recovered, 0.15 * 4)
@@ -665,8 +669,8 @@ class RewardConfigAndBreakdownTests(unittest.TestCase):
                 prev, cur, "idle", "idle", {}
             )
             self.assertAlmostEqual(breakdown["terms"]["engines_running"], 0.05)
-            self.assertAlmostEqual(breakdown["terms"]["passive"], -0.08)
-            self.assertAlmostEqual(breakdown["terms"]["floor"], 0.08)
+            self.assertAlmostEqual(breakdown["terms"]["passive"], -0.30)
+            self.assertAlmostEqual(breakdown["terms"]["floor"], 0.30)
             self.assertAlmostEqual(reward, 0.05)
             self.assertGreater(reward, 0.0)
             self.assertEqual(breakdown["reason"], "healthy_floor")
@@ -686,7 +690,7 @@ class RewardConfigAndBreakdownTests(unittest.TestCase):
                 dead, dead, "idle", "idle", {}
             )
             self.assertAlmostEqual(breakdown["terms"]["floor"], 0.0)
-            self.assertAlmostEqual(reward, -0.08)
+            self.assertAlmostEqual(reward, -0.30)
             self.assertFalse(breakdown["healthy"])
 
             # Through on_tick: one running engine + passive policy stays > 0.
@@ -1295,10 +1299,10 @@ class LivePiTelemetryTests(unittest.TestCase):
             plugin.on_tick(_live_pi_state())
             plugin.on_tick(_live_pi_state())
             breakdown = plugin.state["reward_breakdown"]
-            # 2 * 0.05 drip - 0.05 passive - 0.03 streak = 0.02 -> floored to 0.10.
+            # 2 * 0.05 drip - 0.15 passive - 0.15 streak = -0.20 -> floored to 0.10.
             self.assertAlmostEqual(breakdown["terms"]["engines_running"], 0.10)
-            self.assertAlmostEqual(breakdown["terms"]["passive"], -0.08)
-            self.assertAlmostEqual(breakdown["terms"]["floor"], 0.08)
+            self.assertAlmostEqual(breakdown["terms"]["passive"], -0.30)
+            self.assertAlmostEqual(breakdown["terms"]["floor"], 0.30)
             self.assertAlmostEqual(plugin.state["last_reward"], 0.10, places=4)
             self.assertEqual(breakdown["reason"], "healthy_floor")
             self.assertGreater(plugin.state["last_reward"], 0.0)
@@ -1431,9 +1435,9 @@ class CompanionRewardTests(unittest.TestCase):
             plugin.on_tick(self._state(2, alien))
             plugin.on_tick(self._state(2, alien))
             breakdown = plugin.state["reward_breakdown"]
-            # idle+idle: 0.10 drip - 0.08 passive = 0.02 -> floored to 0.10.
-            self.assertAlmostEqual(breakdown["terms"]["passive"], -0.08)
-            self.assertAlmostEqual(breakdown["terms"]["floor"], 0.08)
+            # idle+idle: 0.10 drip - 0.30 passive = -0.20 -> floored to 0.10.
+            self.assertAlmostEqual(breakdown["terms"]["passive"], -0.30)
+            self.assertAlmostEqual(breakdown["terms"]["floor"], 0.30)
             self.assertAlmostEqual(plugin.state["last_reward"], 0.10, places=4)
             self.assertEqual(breakdown["reason"], "healthy_floor")
 
@@ -1485,8 +1489,8 @@ class CompanionRewardTests(unittest.TestCase):
         cb = data["plugins"]["companion_brain"]
         self.assertEqual(cb["enabled"], True)
         self.assertEqual(cb["lr"], 0.05)
-        self.assertEqual(cb["gamma"], 0.9)
-        self.assertEqual(cb["actors"], 4)
+        self.assertEqual(cb["gamma"], 0.97)
+        self.assertEqual(cb["actors"], 3)
         self.assertEqual(cb["epsilon"], 0.2)
         self.assertEqual(cb["reward_scale"], 1.0)
 
@@ -1671,6 +1675,157 @@ class RewardSignalAndCompanionBrainTests(unittest.TestCase):
                 plugin.on_tick(_capture_state(1))
                 self.assertEqual(len(calls), 1)
                 plugin.on_stop()
+
+
+class TuningChartTests(unittest.TestCase):
+    """The tuned A2C defaults: capture 3.0 = 1.00 anchor, dense rows x 3.0."""
+
+    def test_default_weights_follow_the_capture_anchor_table(self):
+        w = A2CBrainPlugin.DEFAULT_REWARD_WEIGHTS
+        # 0.10 / 0.05 / 0.05 / 0.02 / -0.02 / -0.05 / -0.05 ratios x 3.0
+        self.assertAlmostEqual(w["reward_crack"], 3.0)
+        self.assertAlmostEqual(w["reward_new_ap"], 0.3)
+        self.assertAlmostEqual(w["reward_new_client"], 0.15)
+        self.assertAlmostEqual(w["reward_focus_ap"], 0.15)
+        self.assertAlmostEqual(w["reward_hop_ap"], 0.06)
+        self.assertAlmostEqual(w["penalty_hop_empty"], 0.06)
+        self.assertAlmostEqual(w["penalty_passive"], 0.15)
+        self.assertAlmostEqual(w["penalty_repeat"], 0.15)
+        self.assertAlmostEqual(w["penalty_passive_streak"], 0.15)
+        self.assertEqual(A2CBrainPlugin.DEFAULT_REPEAT_NO_RESULT, 5)
+        # one capture outweighs a busy dense tick (new AP + client + focus + drip)
+        dense_tick = (
+            w["reward_new_ap"] + w["reward_new_client"] + w["reward_focus_ap"]
+            + w["reward_engine_running"] * 15
+        )
+        self.assertLess(dense_tick, w["reward_crack"])
+
+    def test_learning_defaults_keep_the_chart_targets(self):
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(td)
+            self.assertAlmostEqual(plugin.gamma, 0.97)
+            self.assertAlmostEqual(plugin.actor_lr, 0.05)
+            self.assertAlmostEqual(plugin.critic_lr, 0.10)
+            self.assertAlmostEqual(plugin.entropy_beta, 0.01)
+            self.assertAlmostEqual(plugin.advantage_clip, 5.0)
+            self.assertEqual(plugin.repeat_no_result, 5)
+            self.assertIs(_make_plugin(td, learning=True).learning, True)
+            self.assertIs(_make_plugin(td, deterministic=False).deterministic, False)
+
+    def test_stock_config_and_example_share_the_tuned_defaults(self):
+        import tomllib
+
+        for name in ("config.toml", "config.example.toml"):
+            data = tomllib.loads((ROOT / name).read_text(encoding="utf-8"))
+            brain = data["plugins"]["ai_brain"]
+            self.assertIs(brain["enabled"], True, name)
+            self.assertIs(brain["learning"], True, name)
+            self.assertIs(brain["deterministic"], False, name)
+            self.assertAlmostEqual(brain["gamma"], 0.97, msg=name)
+            self.assertAlmostEqual(brain["entropy_beta"], 0.01, msg=name)
+            self.assertEqual(brain["repeat_no_result"], 5, name)
+            for key, default in A2CBrainPlugin.DEFAULT_REWARD_WEIGHTS.items():
+                self.assertIn(key, brain, f"{name}: {key}")
+                self.assertAlmostEqual(float(brain[key]), default, msg=f"{name}: {key}")
+            cb = data["plugins"]["companion_brain"]
+            self.assertAlmostEqual(cb["gamma"], 0.97, msg=name)
+            self.assertEqual(cb["actors"], 3, name)
+
+    def test_idle_pays_passive_and_cooldown_is_free(self):
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(td)
+            prev = {"ap_count": 0, "client_count": 0, "error_count": 0, "http_status": 200}
+            cur = dict(prev)
+            self.assertAlmostEqual(
+                plugin._reward_terms(prev, cur, "idle")["passive"], -0.15
+            )
+            self.assertAlmostEqual(
+                plugin._reward_terms(prev, cur, "cooldown")["passive"], 0.0
+            )
+            self.assertAlmostEqual(
+                plugin._reward_terms(prev, cur, "scan")["passive"], 0.0
+            )
+
+    def test_bettercap_targeting_rewards(self):
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(td)
+            base = {"ap_count": 3, "client_count": 2, "error_count": 0,
+                    "http_status": 200, "source": "bettercap"}
+            self.assertAlmostEqual(
+                plugin._reward_terms(base, base, "focus_ap")["targeting"], 0.15
+            )
+            self.assertAlmostEqual(
+                plugin._reward_terms(base, base, "channel_hop")["targeting"], 0.06
+            )
+            empty = dict(base, ap_count=0, client_count=0)
+            self.assertEqual(
+                plugin._reward_terms(empty, empty, "focus_ap")["targeting"], 0.0
+            )
+            self.assertAlmostEqual(
+                plugin._reward_terms(empty, empty, "channel_hop")["targeting"], -0.06
+            )
+            self.assertEqual(
+                plugin._reward_terms(base, base, "scan")["targeting"], 0.0
+            )
+            # capture_engines source has no AP feed: no targeting rewards or penalties
+            no_feed = dict(base, source="capture_engines")
+            self.assertEqual(
+                plugin._reward_terms(no_feed, no_feed, "focus_ap")["targeting"], 0.0
+            )
+            self.assertEqual(
+                plugin._reward_terms(no_feed, no_feed, "channel_hop")["targeting"], 0.0
+            )
+
+    def test_repeat_no_result_penalty_fires_every_repeat_no_result_ticks(self):
+        with tempfile.TemporaryDirectory() as td:
+            prev = {"ap_count": 0, "client_count": 0, "error_count": 0,
+                    "http_status": 200, "running_count": 0, "delta_cracks": 0}
+            cur = dict(prev)
+            plugin = _make_plugin(td)
+            paid = [
+                plugin._score_transition(prev, cur, "scan", "scan", {})[1]["terms"]["repeat"]
+                for _ in range(10)
+            ]
+            self.assertEqual(paid[:4], [0.0, 0.0, 0.0, 0.0])
+            self.assertAlmostEqual(paid[4], -0.15)
+            self.assertEqual(paid[5:9], [0.0, 0.0, 0.0, 0.0])
+            self.assertAlmostEqual(paid[9], -0.15)
+
+            # a result resets the streak
+            again = _make_plugin(td)
+            for _ in range(3):
+                again._score_transition(prev, cur, "scan", "scan", {})
+            cracked = dict(cur, delta_cracks=1)
+            _, breakdown = again._score_transition(prev, cracked, "scan", "scan", {})
+            self.assertEqual(breakdown["terms"]["repeat"], 0.0)
+            self.assertAlmostEqual(breakdown["terms"]["cracks"], 3.0)
+            for _ in range(4):
+                _, breakdown = again._score_transition(prev, cur, "scan", "scan", {})
+                self.assertEqual(breakdown["terms"]["repeat"], 0.0)
+            _, breakdown = again._score_transition(prev, cur, "scan", "scan", {})
+            self.assertAlmostEqual(breakdown["terms"]["repeat"], -0.15)
+
+            # a different action resets the streak too
+            other = _make_plugin(td)
+            for _ in range(4):
+                other._score_transition(prev, cur, "scan", "scan", {})
+            _, breakdown = other._score_transition(prev, cur, "scan", "focus_ap", {})
+            self.assertEqual(breakdown["terms"]["repeat"], 0.0)
+            _, breakdown = other._score_transition(prev, cur, "focus_ap", "focus_ap", {})
+            self.assertEqual(breakdown["terms"]["repeat"], 0.0)
+
+    def test_repeat_no_result_is_config_driven(self):
+        with tempfile.TemporaryDirectory() as td:
+            plugin = _make_plugin(td, repeat_no_result=3, penalty_repeat=0.5)
+            prev = {"ap_count": 0, "client_count": 0, "error_count": 0,
+                    "http_status": 200, "running_count": 0, "delta_cracks": 0}
+            cur = dict(prev)
+            terms = [
+                plugin._score_transition(prev, cur, "focus_ap", "focus_ap", {})[1]["terms"]["repeat"]
+                for _ in range(3)
+            ]
+            self.assertEqual(terms[:2], [0.0, 0.0])
+            self.assertAlmostEqual(terms[2], -0.5)
 
 
 if __name__ == "__main__":

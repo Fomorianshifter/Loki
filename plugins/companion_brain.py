@@ -59,8 +59,8 @@ Config ([plugins.companion_brain], every key optional):
 
     enabled        = true
     lr             = 0.05      # shared policy step size
-    gamma          = 0.9       # discount for the critic
-    actors         = 4         # little bots (1..8)
+    gamma          = 0.97      # discount for the critic
+    actors         = 3         # little bots (1..8); 2-3 keeps the Pi's RAM in check
     epsilon        = 0.2       # exploration; bots get 0.5x .. 1.0x of it
     reward_scale   = 1.0       # multiply the AI brain reward
     temperature    = 1.0       # softmax temperature of the policy
@@ -151,8 +151,8 @@ ACTOR_SPECIALTIES = (
 
 DEFAULTS = {
     "lr": 0.05,
-    "gamma": 0.9,
-    "actors": 4,
+    "gamma": 0.97,
+    "actors": 3,
     "epsilon": 0.2,
     "reward_scale": 1.0,
     "temperature": 1.0,
