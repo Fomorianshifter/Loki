@@ -104,7 +104,7 @@ Copy-paste block (from the repo root):
     python3 tools/repo_audit.py --history    # nothing secret ever landed in a commit
     python3 tools/repo_audit.py --include-ignored   # optional: see the local state on disk
     python3 -m unittest discover -s tests    # full suite green (see note below if slow)
-    python3 tools/engine_ids.py --check      # engine manifest in sync (15 engines)
+    python3 tools/engine_ids.py --check      # engine manifest in sync (16 engines)
     python3 tools/selfcheck.py -q            # config/reward sanity (when present)
     python3 tools/preflight.py --json --no-report | head -20
     bash -n tools/*.sh scripts/*.sh          # shell syntax

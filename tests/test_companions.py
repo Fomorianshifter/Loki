@@ -184,7 +184,7 @@ class DiscoveryAndConfigTests(unittest.TestCase):
             frame = _tick(plugin, root, {"themes": {"active": "forest"}}, clock)
             self.assertEqual(frame["companion"]["id"], "volt")
             self.assertEqual(frame["companion"]["theme"], "cyber")
-            frame = _tick(plugin, root, {"themes": {"active": "rick_and_morty"}}, clock)
+            frame = _tick(plugin, root, {"themes": {"active": "mick_and_rorty"}}, clock)
             self.assertEqual(frame["companion"]["id"], "volt")
 
     def test_xp_weights_from_config(self):
@@ -203,7 +203,7 @@ class DiscoveryAndConfigTests(unittest.TestCase):
 
 class CatalogTests(unittest.TestCase):
     def test_every_theme_has_a_name_role_and_full_voice(self):
-        self.assertEqual(set(COMPANIONS), {"lair", "rick_and_morty", "adventure_land", "cyber", "space", "forest"})
+        self.assertEqual(set(COMPANIONS), {"lair", "mick_and_rorty", "quest_land", "cyber", "space", "forest"})
         ids, names = set(), set()
         for theme, spec in COMPANIONS.items():
             self.assertEqual(spec["theme"], theme)
@@ -238,10 +238,10 @@ class CatalogTests(unittest.TestCase):
             self.assertTrue(spec["voice"].get("crack"))
 
     def test_aliases_and_companion_names_resolve(self):
-        self.assertEqual(normalize_theme_key("rick"), "rick_and_morty")
-        self.assertEqual(normalize_theme_key("Rick and Morty"), "rick_and_morty")
-        self.assertEqual(normalize_theme_key("adventure_time"), "adventure_land")
-        self.assertEqual(normalize_theme_key("finn"), "adventure_land")
+        self.assertEqual(normalize_theme_key("mick"), "mick_and_rorty")
+        self.assertEqual(normalize_theme_key("Mick and Rorty"), "mick_and_rorty")
+        self.assertEqual(normalize_theme_key("quest_time"), "quest_land")
+        self.assertEqual(normalize_theme_key("fenn"), "quest_land")
         self.assertEqual(normalize_theme_key("cyberpunk"), "cyber")
         self.assertEqual(normalize_theme_key("volt"), "cyber")
         self.assertEqual(normalize_theme_key("galaxy"), "space")
@@ -286,8 +286,8 @@ class CatalogTests(unittest.TestCase):
 
     def test_theme_labels(self):
         self.assertEqual(theme_label("lair"), "Lair")
-        self.assertEqual(theme_label("rick"), "Rick and Morty")
-        self.assertEqual(theme_label("adventure_land"), "Adventure Land")
+        self.assertEqual(theme_label("mick"), "Mick and Rorty")
+        self.assertEqual(theme_label("quest_land"), "Quest Land")
         self.assertEqual(theme_label("cyber"), "Cyber")
         self.assertEqual(theme_label("space"), "Space")
         self.assertEqual(theme_label("forest"), "Forest")
@@ -338,16 +338,16 @@ class PublishContractTests(unittest.TestCase):
     def test_follows_active_theme_and_switches_companion(self):
         with tempfile.TemporaryDirectory() as td:
             plugin, root, clock = _armed(td)
-            frame = _tick(plugin, root, {"themes": {"active": "rick_and_morty", "label": "Rick and Morty"}}, clock)
-            self.assertEqual(frame["companion"]["id"], "rick")
-            self.assertEqual(frame["companion"]["theme"], "rick_and_morty")
-            self.assertEqual(frame["companion"]["name"], "Rick")
+            frame = _tick(plugin, root, {"themes": {"active": "mick_and_rorty", "label": "Mick and Rorty"}}, clock)
+            self.assertEqual(frame["companion"]["id"], "mick")
+            self.assertEqual(frame["companion"]["theme"], "mick_and_rorty")
+            self.assertEqual(frame["companion"]["name"], "Mick")
             self.assertEqual(frame["companion"]["role"], "Lab Chief")
             self.assertEqual(frame["companion"]["voice"], "boot")
             clock.advance(10)
-            frame = _tick(plugin, root, {"themes": {"active": "adventure_land"}}, clock)
-            self.assertEqual(frame["companion"]["id"], "finn")
-            self.assertEqual(frame["companion"]["name"], "Finn")
+            frame = _tick(plugin, root, {"themes": {"active": "quest_land"}}, clock)
+            self.assertEqual(frame["companion"]["id"], "fenn")
+            self.assertEqual(frame["companion"]["name"], "Fenn")
             clock.advance(10)
             frame = _tick(plugin, root, {"themes": {"active": "cyber"}}, clock)
             self.assertEqual(frame["companion"]["id"], "volt")
@@ -1105,7 +1105,7 @@ class IntegrationTests(unittest.TestCase):
     def test_long_journey_keeps_counters_monotonic_and_snapshot_json_safe(self):
         with tempfile.TemporaryDirectory() as td:
             plugin, root, clock = _armed(td, xp_per_level=10)
-            themes = ["lair", "rick_and_morty", "adventure_land", "cyber", "space", "forest"]
+            themes = ["lair", "mick_and_rorty", "quest_land", "cyber", "space", "forest"]
             cracks = []
             engines = {"kismet": _engine("running"), "bettercap": _engine("degraded", standin=True, state="DEGR")}
             queue = []

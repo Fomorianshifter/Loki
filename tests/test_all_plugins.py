@@ -788,7 +788,7 @@ class ToolsSnapshotTests(unittest.TestCase):
                          "source": "capture_engines", "learning": True},
             "krawl": {"online": False, "last_error": "connection refused"},
             "loki_animation": {"stage": "adult", "level": 4, "mood": "happy"},
-            "themes": {"active": "rick_and_morty", "available": ["lair", "rick_and_morty"]},
+            "themes": {"active": "mick_and_rorty", "available": ["lair", "mick_and_rorty"]},
         }
 
     def test_tools_snapshot_lists_all_15_engines_and_6_plugins_with_reason_and_fix(self):

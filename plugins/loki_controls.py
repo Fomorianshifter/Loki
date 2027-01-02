@@ -68,6 +68,8 @@ import time
 from collections import deque
 from pathlib import Path
 
+from loki_coerce import truthy as _shared_truthy
+
 logger = logging.getLogger("loki.controls")
 
 try:
@@ -160,17 +162,7 @@ def _clean_text(value, limit=46):
 
 
 def _truthy(value, default=False):
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        return bool(value)
-    if isinstance(value, str):
-        text = value.strip().lower()
-        if text in ("1", "true", "yes", "on"):
-            return True
-        if text in ("0", "false", "no", "off", ""):
-            return False
-    return default
+    return _shared_truthy(value, default)
 
 
 def _bounded_float(value, default, low, high):

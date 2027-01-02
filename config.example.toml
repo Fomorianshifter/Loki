@@ -336,7 +336,7 @@ mock = false
 # clone_dir = "/opt/loki/h4x-tools"
 # clone_discovery = true
 
-# On-device A2C A2C brain (plugins/a2c_brain.py): observes Bettercap telemetry
+# On-device A2C brain (plugins/a2c_brain.py): observes Bettercap telemetry
 # (or capture_engines as a fallback), picks an action and learns from the
 # reward. State (weights + paid crack keys) is persisted to state_path
 # between runs. Every tick the reward terms below are summed, a healthy
@@ -465,18 +465,18 @@ state_path = "~/.local/share/loki/pet_state.json"
 max_queue = 64
 journal_size = 8
 
-# Screen themes (themes.py): lair, rick_and_morty, adventure_land, cyber,
+# Screen themes (themes.py): lair, mick_and_rorty, quest_land, cyber,
 # space, forest. Switch live from the dashboard selector or
 # `python3 -m themes --set NAME`; saved choice beats `active`.
 [plugins.themes]
 enabled = true
-active = "rick_and_morty"
+active = "mick_and_rorty"
 rotate = 0
 state_path = "~/.local/share/loki/theme.txt"
 
 # Theme companions (plugins/companions.py): each theme's character has a name,
-# a role and a status voice - lair Ember (Hoard Keeper), rick_and_morty Rick
-# (Lab Chief), adventure_land Finn (Quest Scout), cyber Volt (Grid Engineer),
+# a role and a status voice - lair Ember (Hoard Keeper), mick_and_rorty Mick
+# (Lab Chief), quest_land Fenn (Quest Scout), cyber Volt (Grid Engineer),
 # space Cosmo (Sky Scout), forest Hoot (Night Watch). The companion follows the
 # active theme unless `theme` pins one (theme key or companion name, e.g.
 # "cyber" / "volt"); it narrates cracks, handshakes, engines, Krawl hits,

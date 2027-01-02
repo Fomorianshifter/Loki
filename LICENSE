@@ -1,7 +1,7 @@
 MIT License
 
-Copyright (c) 2026 Fomorianshifter
-Loki — created by Nicholas Allen James Lane ("Beau", GitHub Beaucephus710)
+Copyright (c) 2026-2027 Fomorianshifter
+Loki — created by Fomorianshifter (GitHub: https://github.com/Fomorianshifter)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -48,6 +48,11 @@ a system, a network or a frequency you are not authorized to use.
 - **You assume the liability.** From the moment you clone an engine, run an
   installer, arm a BadUSB payload or point a radio at a network, you are
   responsible for what happens next.
+- **Credit stays.** Loki is © 2026-2027 Fomorianshifter. If you fork, copy
+  or ship a modified version, keep this LICENSE and NOTICE.md, credit
+  Fomorianshifter with a link to https://github.com/Fomorianshifter/Loki, and
+  do not present Loki or its dragon art as your own. The MIT licence covers
+  the code; the Loki name and the art stay with the creator.
 - **No warranty.** The MIT warranty disclaimer above is the whole of it.
   See [NOTICE.md](NOTICE.md), [docs/LEGAL.md](docs/LEGAL.md) and
   [docs/CASELAW.md](docs/CASELAW.md) for the full notice, the

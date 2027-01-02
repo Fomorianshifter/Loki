@@ -165,15 +165,15 @@ class SceneCompanionPureTests(unittest.TestCase):
         self.assertEqual(comp["brain"]["updates"], 12)
         self.assertEqual(comp["brain"]["actor"], "a1")  # top-weight fallback
         self.assertEqual(len(comp["actors"]), 2)
-        self.assertEqual(comp["theme"], "rick_and_morty")
+        self.assertEqual(comp["theme"], "mick_and_rorty")
 
         # No name in companion -> theme label from shared_state["themes"].
         comp2 = scene_companion(_shared(companion={"theme": "cyber"}))
-        self.assertEqual(comp2["name"], "Rick And Morty")
+        self.assertEqual(comp2["name"], "Mick And Rorty")
 
         # companion_brain alone still yields a companion (fallback name).
         comp3 = scene_companion(_shared(companion_brain={"updates": 3, "actors": _actors(1)}))
-        self.assertEqual(comp3["name"], "Rick And Morty")
+        self.assertEqual(comp3["name"], "Mick And Rorty")
         self.assertEqual(comp3["brain"]["updates"], 3)
 
     def test_scene_brain_text_and_actor_summary(self):

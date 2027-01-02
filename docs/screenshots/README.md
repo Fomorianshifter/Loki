@@ -35,8 +35,8 @@ of 10.0.0.42, CPU 47.2 C / 12 %, RAM 41 % (190 / 460 MB), an adult Loki
 | Theme | Companion | Shot |
 |---|---|---|
 | Lair | Ember - Hoard Keeper | [themes/lair.png](themes/lair.png) |
-| Rick and Morty | Rick - Lab Chief | [themes/rick-and-morty.png](themes/rick-and-morty.png) |
-| Adventure Land | Finn - Quest Scout | [themes/adventure-land.png](themes/adventure-land.png) |
+| Mick and Rorty | Mick - Lab Chief | [themes/mick-and-rorty.png](themes/mick-and-rorty.png) |
+| Quest Land | Fenn - Quest Scout | [themes/quest-land.png](themes/quest-land.png) |
 | Cyber | Volt - Grid Engineer | [themes/cyber.png](themes/cyber.png) |
 | Space | Cosmo - Sky Scout | [themes/space.png](themes/space.png) |
 | Forest | Hoot - Night Watch | [themes/forest.png](themes/forest.png) |
@@ -53,8 +53,8 @@ mark the companion brain's bots (the top-weight bot is bigger).
 | Companion | Theme | Shot |
 |---|---|---|
 | Ember | Lair | [companions/ember.png](companions/ember.png) |
-| Rick | Rick and Morty | [companions/rick.png](companions/rick.png) |
-| Finn | Adventure Land | [companions/finn.png](companions/finn.png) |
+| Mick | Mick and Rorty | [companions/mick.png](companions/mick.png) |
+| Fenn | Quest Land | [companions/fenn.png](companions/fenn.png) |
 | Volt | Cyber | [companions/volt.png](companions/volt.png) |
 | Cosmo | Space | [companions/cosmo.png](companions/cosmo.png) |
 | Hoot | Forest | [companions/hoot.png](companions/hoot.png) |
@@ -127,9 +127,9 @@ Notes for reading the shots:
 | `pages/tools.png` | tools page - 13 plugin tiles + roster of 15 engines and 12 plugins |
 | `pages/krawl.png` | krawl page - attacker map, 5 entries, counts |
 | `themes/overview.png` | 2x3 grid of the six theme scenes |
-| `themes/<theme>.png` | scene page per theme (lair, rick-and-morty, adventure-land, cyber, space, forest) |
+| `themes/<theme>.png` | scene page per theme (lair, mick-and-rorty, quest-land, cyber, space, forest) |
 | `companions/overview.png` | 2x3 grid of the six companion crack shots |
-| `companions/<name>.png` | ember, rick, finn, volt, cosmo, hoot - fresh crack quip + roar |
+| `companions/<name>.png` | ember, mick, fenn, volt, cosmo, hoot - fresh crack quip + roar |
 | `extras/cracked-access-point.png` | cracked-AP card: SSID CafeNet, password latte |
 | `extras/feed-reaction.png` | FEED tap: eat reaction, "Nom nom!", toast |
 | `extras/play-reaction.png` | PLAY tap: hop + ball reaction, "Wheee!", toast |

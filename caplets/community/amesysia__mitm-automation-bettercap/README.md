@@ -63,7 +63,7 @@ I added sites such as LinkedIn, X, and YouTube.
 
 I typed `hstshijack`, pressed Tab to let Bettercap auto-complete the caplet path, then hit Enter. But there was a problem: It gave me an error saying “net.recon already running”. I turned `net.recon` off and tried again. It worked, but I still wanted to understand why that error happened in the first place.
 
-I tried searching Google for answers, but apparently, no one else had experienced my specific problem. Someone in a forum comment suggested upgrading Bettercap, so I tried to upgrade the package, only to find out it was already on the newest version. Eventually, Google’s AI suggested that I configure the hstshijack.cap file and turn the `net.recon on` line into a comment line.
+I tried searching Google for answers, but apparently, no one else had experienced my specific problem. Someone in a forum comment suggested upgrading Bettercap, so I tried to upgrade the package, only to find out it was already on the newest version. Eventually, a web search suggested that I configure the hstshijack.cap file and turn the `net.recon on` line into a comment line.
 
 It worked, but typing the exact same configurations over and over again while troubleshooting gave me an idea. If caplets are scripts meant to prevent typing the same lines repeatedly, why not write my own custom caplet?
 

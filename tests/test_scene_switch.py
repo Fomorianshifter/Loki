@@ -140,7 +140,7 @@ SHARED = {
         "credentials_captured": 2,
         "total_attacks": 5,
     },
-    "themes": {"active": "rick_and_morty", "label": "Rick And Morty"},
+    "themes": {"active": "mick_and_rorty", "label": "Mick And Rorty"},
     "loki_animation": {
         "stage": "adult",
         "level": 3,
@@ -312,7 +312,7 @@ class SceneSwitchTests(unittest.TestCase):
         ui.set_background(_theme_background())
         ui.register_renderer("loki_animation", _dragon_renderer(), priority=10)
         ui.set_shared_state(SHARED)
-        ui.set_chip("theme", "THEME rick_and_morty", color=(255, 0, 0))
+        ui.set_chip("theme", "THEME mick_and_rorty", color=(255, 0, 0))
 
         expected = [
             (0.0, "scene"),
@@ -798,7 +798,7 @@ class StatsAndToolsPageTests(unittest.TestCase):
         shared["pet"] = {"fed": 3, "plays": 1, "mood": "happy", "level": 1}
         _, ui = _make_ui(width=480, height=320, scene="theme", pages=["brain"], start_page="brain")
         ui.set_shared_state(shared)
-        ui.set_chip("theme", "THEME rick_and_morty")
+        ui.set_chip("theme", "THEME mick_and_rorty")
         ui.set_chip("a2c", "A2C L scan 64%")
         ui.render(now=1.0, force=True)
         lines = ui.page_lines("brain")
@@ -816,7 +816,7 @@ class StatsAndToolsPageTests(unittest.TestCase):
         self.assertIn("PET fed 3 · plays 1 · happy · L1", text)
         self.assertIn("KRAWL RUN online", text)
         self.assertIn("ENGINES 5 run 4 fb 3 opt 1 hw / 13", text)
-        self.assertIn("CHIPS THEME rick_and_morty | A2C L scan 64%", text)
+        self.assertIn("CHIPS THEME mick_and_rorty | A2C L scan 64%", text)
         self.assertNotIn("missing", text.lower())
         self.assertNotIn("unconfigured", text.lower())
 
@@ -875,7 +875,7 @@ class StatsAndToolsPageTests(unittest.TestCase):
         display, ui = _make_ui(width=480, height=320, scene="theme", rotate_seconds=0)
         ui.set_background(_theme_background())
         ui.set_shared_state(SHARED)
-        ui.set_chip("theme", "THEME rick_and_morty", color=(255, 0, 0))
+        ui.set_chip("theme", "THEME mick_and_rorty", color=(255, 0, 0))
         for page in ("scene", "brain", "tools", "krawl"):
             ui.set_page(page)
             self.assertTrue(ui.render(now=1.0 + len(page), force=True))
@@ -1568,7 +1568,7 @@ class ToolsTilesAndHelpersTests(unittest.TestCase):
         self.assertEqual(by_id["capture_engines"]["lines"], ["5/13 run · 4 fb 3 opt 1 hw", "crack Cafe: latte"])
         self.assertEqual(by_id["a2c_brain"]["lines"], ["scan 64% · 27 steps", "src capture"])
         self.assertEqual(by_id["krawl_honeypot"]["lines"], ["online · 1 hits", "2 creds captured"])
-        self.assertEqual(by_id["themes"]["lines"], ["Rick And Morty", "rick_and_morty"])
+        self.assertEqual(by_id["themes"]["lines"], ["Mick And Rorty", "mick_and_rorty"])
         self.assertEqual(by_id["loki_animation"]["lines"][0], "adult · L3 · happy")
         self.assertEqual(by_id["pet_actions"]["lines"], ["fed 3 · plays 1", "happy"])
         for expected in (
@@ -1583,7 +1583,7 @@ class ToolsTilesAndHelpersTests(unittest.TestCase):
             "ENGINES: 5/13 run · 4 fb 3 opt 1 hw crack Cafe: latte",
             "A2C BRAIN: scan 64% · 27 steps src capture",
             "KRAWL: online · 1 hits 2 creds captured",
-            "THEME: Rick And Morty rick_and_morty",
+            "THEME: Mick And Rorty mick_and_rorty",
             "LOKI: adult · L3 · happy XP 0",
             "PET ACTIONS: fed 3 · plays 1 happy",
         ):

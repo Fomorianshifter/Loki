@@ -45,17 +45,17 @@ Republished every tick into `frame_state` (so `main.py`'s stale-key cleanup neve
   ],
   "live": {
     "doing": "scanning wlan1",
-    "engines_running": 5, "engines_total": 14,
+    "engines_running": 5, "engines_total": 16,
     "reward": 3.85, "cracks": 2,
     "ip": "10.0.0.42", "temp": 47.2,
-    "last_event": {"id": "scan:1798749186990:7", "text": "scan: 5/15 engines",
+    "last_event": {"id": "scan:1798749186990:7", "text": "scan: 5/16 engines",
                    "ok": true, "ts": 1798749186.99, "action": "scan", "source": "screen"},
     "action": "scan", "degraded": 2, "heal_pending": false, "iface": "wlan1", "queue": 0
   },
   "queue_len": 0,
-  "history": [{"ok": true, "id": "scan", "label": "Scan", "message": "scan: 5/15 engines",
+  "history": [{"ok": true, "id": "scan", "label": "Scan", "message": "scan: 5/16 engines",
                "ts": 1798749186.99, "source": "screen"}],
-  "last_result": {"ok": true, "id": "scan", "label": "Scan", "message": "scan: 5/15 engines",
+  "last_result": {"ok": true, "id": "scan", "label": "Scan", "message": "scan: 5/16 engines",
                   "ts": 1798749186.99, "source": "screen"},
   "executed": 1, "dropped": 0, "ignored": 0
 }
@@ -99,7 +99,7 @@ Republished every tick into `frame_state` (so `main.py`'s stale-key cleanup neve
 
 ```python
 result = shared_state["control_action"]("scan", source="screen")
-# {'ok': True, 'id': 'scan', 'label': 'Scan', 'message': 'scan: 5/15 engines',
+# {'ok': True, 'id': 'scan', 'label': 'Scan', 'message': 'scan: 5/16 engines',
 #  'ts': 1798749186.99, 'source': 'screen'}
 ```
 

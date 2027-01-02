@@ -38,6 +38,11 @@ import sys
 import time
 from pathlib import Path
 
+_COERCE_ROOT = str(Path(__file__).resolve().parent.parent)
+if _COERCE_ROOT not in sys.path:
+    sys.path.insert(0, _COERCE_ROOT)
+from loki_coerce import table as _table
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TOOLS_DIR = Path(__file__).resolve().parent
 DEFAULT_CONFIG = REPO_ROOT / "config.toml"
@@ -265,15 +270,6 @@ def default_report_path() -> Path:
         return Path(override).expanduser()
     state_dir = os.environ.get("LOKI_STATE_DIR") or "~/.local/share/loki"
     return Path(state_dir).expanduser() / "preflight.json"
-
-
-def _table(data, *keys):
-    node = data
-    for key in keys:
-        if not isinstance(node, dict):
-            return {}
-        node = node.get(key)
-    return node if isinstance(node, dict) else {}
 
 
 def _apply_local_overlay(data: dict, cfg_path: Path) -> dict:

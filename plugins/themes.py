@@ -1,16 +1,16 @@
 """Screen theme plugin for Loki.
 
-Paints a cartoon backdrop (lair, rick_and_morty, adventure_land, cyber, space,
+Paints a cartoon backdrop (lair, mick_and_rorty, quest_land, cyber, space,
 forest - see themes.THEMES) as the shared screen background, under whatever
 renderer composites on top. Switch live from the dashboard selector, from the
 config editor (`[plugins.themes] active`), or from the CLI:
 
     python3 -m themes --list
-    python3 -m themes --set rick_and_morty
+    python3 -m themes --set mick_and_rorty
 
 Config (`[plugins.themes]`):
     enabled      true
-    active       "rick_and_morty"   # any name in themes.THEMES (or an alias)
+    active       "mick_and_rorty"   # any name in themes.THEMES (or an alias)
     rotate       0                  # optional: seconds between themes; 0 = stay put
     seed         0                  # optional: shifts star/particle scatter
     state_path   "~/.local/share/loki/theme.txt"

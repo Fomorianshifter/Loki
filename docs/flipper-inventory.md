@@ -50,7 +50,7 @@ Notes
 | Host serial CLI | `tools/marauder_cli.py` | `marauder --port <port> --command <cmd>`: opens the serial port (pyserial or a raw handle), sends `scanall` / `sniffbeacon` / ..., streams board output; `--list`; Windows COM ports from SERIALCOMM, POSIX `/dev/ttyUSB*` + `/dev/ttyACM*`; exit 2 when no port opens. | kept |
 | Installer | `tools/install_capture_engines.sh` | Writes the `marauder` wrapper around `tools/marauder_cli.py` and clones the ESP32Marauder firmware repo (skipped in `--auto`). Comment: the repo's `Release Bins/` carries the `.bin` for the Flipper Zero devboard. | kept |
 | Preflight | `tools/preflight.py` | `esp32` hardware check (`/dev/ttyUSB0` or configured port) and the `marauder` engine row / install hint ("flash ESP32 Marauder firmware on the Flipper devboard"). | kept |
-| Engine manifest | `tools/engine_ids.txt` | `marauder	marauder	daemon	hardware` row (15-engine manifest). | kept |
+| Engine manifest | `tools/engine_ids.txt` | `marauder	marauder	daemon	hardware` row (16-engine manifest). | kept |
 | Web fallback text | `web_ui.py` | "ESP32 Marauder board not attached (Flipper Zero WiFi devboard on /dev/ttyUSB0)..." reason for the marauder slot. | kept |
 | UI text | `templates/index.html`, `templates/loki_stats.js` | HW tag legend ("ESP32 board (Flipper devboard...)") and the marauder stats fallback reason. | kept |
 | Config | `config.example.toml` (`[plugins.capture_engines.engines.marauder]`) | `port = "/dev/ttyUSB0"`, `command = "scanall"`. | kept |

@@ -228,7 +228,7 @@ class GeneratorTests(unittest.TestCase):
         self.assertEqual(len(cs.THEMES), 6)
         self.assertEqual(len(set(t[0] for t in cs.THEMES)), 6)
         self.assertEqual(set(cs.COMPANION_CRACKS), set(t[0] for t in cs.THEMES))
-        self.assertEqual(set(cs.COMPANION_SLUGS.values()), {"ember", "rick", "finn", "volt", "cosmo", "hoot"})
+        self.assertEqual(set(cs.COMPANION_SLUGS.values()), {"ember", "mick", "fenn", "volt", "cosmo", "hoot"})
         # every theme has its own crack target, no SSID is reused
         ssids = [pair[0] for pair in cs.COMPANION_CRACKS.values()] + [s for s, _p in cs.SCENARIO_CRACKS]
         self.assertEqual(len(ssids), len(set(ssids)))
@@ -357,12 +357,12 @@ class DemoScenarioTests(unittest.TestCase):
 
     def test_scene_and_theme_frames_differ_per_theme(self):
         signatures = set()
-        for slug in ("lair", "rick-and-morty", "adventure-land", "cyber", "space", "forest"):
+        for slug in ("lair", "mick-and-rorty", "quest-land", "cyber", "space", "forest"):
             frame = self.frames["themes/" + slug]
             signatures.add(frame.convert("RGB").tobytes())
         self.assertEqual(len(signatures), 6)
         # companion shots are distinct frames from the theme shots
-        for slug in ("ember", "rick", "finn", "volt", "cosmo", "hoot"):
+        for slug in ("ember", "mick", "fenn", "volt", "cosmo", "hoot"):
             self.assertNotEqual(
                 self.frames["companions/" + slug].tobytes(),
                 self.frames["companions/overview"].tobytes(),

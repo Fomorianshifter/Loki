@@ -15,13 +15,13 @@ Code: `plugins/companions.py` (plugin `companions`, auto-discovered by
 | Theme | Companion | Role | Voice | Colour (accent) |
 | --- | --- | --- | --- | --- |
 | `lair` | **Ember** | Hoard Keeper | cave bat who counts every cracked password in the dragon's hoard; greedy, cosy, "ooh, shiny!" | `(255, 170, 72)` |
-| `rick_and_morty` | **Rick** | Lab Chief | mad scientist who reads the potfile like a lab report; sardonic, "that's science, Morty" | `(120, 240, 128)` |
-| `adventure_land` | **Finn** | Quest Scout | hero who turns reward ticks and cracks into quest progress; upbeat | `(92, 168, 236)` |
+| `mick_and_rorty` | **Mick** | Lab Chief | mad scientist who reads the potfile like a lab report; sardonic, "that's science, Rorty" | `(120, 240, 128)` |
+| `quest_land` | **Fenn** | Quest Scout | hero who turns reward ticks and cracks into quest progress; upbeat | `(92, 168, 236)` |
 | `cyber` | **Volt** | Grid Engineer | neon-grid bot who keeps the capture engines powered and honest; clipped, technical | `(96, 236, 255)` |
 | `space` | **Cosmo** | Sky Scout | saucer alien who watches attackers and airwaves; wide-eyed, "greetings, Earthling" | `(132, 230, 130)` |
 | `forest` | **Hoot** | Night Watch | owl on the branch who calls out every handshake in the dark; calm, owlish | `(250, 220, 110)` |
 
-Theme aliases resolve too (`rick`, `adventure_time`, `cyberpunk`,
+Theme aliases resolve too (`mick`, `quest_time`, `cyberpunk`,
 `galaxy`/`alien`, `woods`/`nature`, `dragon`/`cave`), as do companion ids
 and names (`ember`, `volt`, `cosmo`, ...). Unknown values fall back to
 `lair` (Ember) and log a warning.

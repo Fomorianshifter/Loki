@@ -1,6 +1,6 @@
 # NOTICE
 
-Loki — created by Nicholas Allen James Lane ("Beau", GitHub Beaucephus710).
+Loki — created by Fomorianshifter (GitHub: https://github.com/Fomorianshifter).
 
 This repository is a dragon game plus optional tooling, provided "as is", without warranty of any kind (MIT License, see LICENSE).
 
@@ -14,6 +14,7 @@ It ships no API keys, no captured handshakes and no third-party tools. Anyone wh
 - **Passive first.** The default posture is listen, capture a handshake and crack it offline. The Krawl honeypot is a server you run; it only logs visitors who connect to it.
 - **Radio and interception rules still apply.** Jamming, unauthorized radio transmission and intercepting communications you are not a party to can be illegal on their own (47 U.S.C. §§ 301, 333; 18 U.S.C. § 2511). See docs/LEGAL.md section 12.
 - **No warranty.** The MIT disclaimer applies; the risk is assumed by whoever runs the tools.
+- **Credit and forks.** Loki is © 2026-2027 Fomorianshifter (MIT, see LICENSE). Fork it, learn from it, improve it — but keep LICENSE and this NOTICE, keep the credit "Loki by Fomorianshifter" with a link to https://github.com/Fomorianshifter/Loki, and don't pass the project or the dragon art off as your own.
 
 Loki is an independent project, not affiliated with or endorsed by Flipper Devices Inc., Raspberry Pi Ltd, or the maintainers of any third-party tool named here.
 

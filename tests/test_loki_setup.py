@@ -1473,7 +1473,8 @@ class KrawlDockerChainTests(unittest.TestCase):
         env_text = env_file.read_text(encoding="utf-8")
         self.assertIn("KRAWL_DASHBOARD_SECRET_PATH=/loki-test-secret", env_text)
         self.assertIn("KRAWL_DASHBOARD_PASSWORD=testpass123", env_text)
-        self.assertNotIn("KRAWL_AI_ENABLED", env_text)
+        env_keys = {line.split("=", 1)[0].strip() for line in env_text.splitlines() if "=" in line and not line.lstrip().startswith("#")}
+        self.assertEqual(env_keys, {"CONFIG_LOCATION", "KRAWL_DASHBOARD_SECRET_PATH", "KRAWL_DASHBOARD_PASSWORD", "KRAWL_MODE", "KRAWL_PORT", "KRAWL_METRICS_ENABLED"})
         self.assertIn("KRAWL_METRICS_ENABLED=true", env_text)
         config_text = (self.repo / "config.toml").read_text(encoding="utf-8")
         self.assertIn('dashboard_secret_path = "loki-test-secret"', config_text)

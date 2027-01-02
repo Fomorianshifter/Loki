@@ -6,7 +6,7 @@ lives in a finished scene instead of a black frame. Everything is drawn with
 Pillow primitives - no image assets to ship.
 
 Every theme has a **companion** (the pet figure that lives in the scene):
-Ember the cave bat (lair), Rick (rick_and_morty), Finn (adventure_land), Volt
+Ember the cave bat (lair), Mick (mick_and_rorty), Fenn (quest_land), Volt
 the neon-grid robot (cyber), Cosmo the saucer alien (space) and Hoot the owl
 (forest). `THEME_COMPANIONS` / `theme_companion()` publish where each one
 stands — anchor + bounding box in the 480x320 design space — so nameplates,
@@ -30,7 +30,7 @@ Used by plugins/themes.py and the CLI::
 
     from themes import THEMES, normalize_theme, render_theme, resolve_theme
 
-    img = render_theme("rick_and_morty", 480, 320, frame=0)
+    img = render_theme("mick_and_rorty", 480, 320, frame=0)
 
 `frame` advances the idle animations (breathing, blinking, portal swirl,
 fire flicker, drifting clouds, twinkling stars) and `seed` shifts the
@@ -509,8 +509,8 @@ def _paint_lair(c: Canvas) -> None:
     _caption(c, "LOKI")
 
 
-def _draw_rick(draw: ImageDraw.ImageDraw, x: int, base: int, scale: float = 1.0, frame: int = 0) -> None:
-    """Rick the Lab Chief: lab coat, spiky blue hair, unibrow, live portal gadget."""
+def _draw_mick(draw: ImageDraw.ImageDraw, x: int, base: int, scale: float = 1.0, frame: int = 0) -> None:
+    """Mick the Lab Chief: lab coat, spiky blue hair, unibrow, live portal gadget."""
     u = scale
     base += _bob(frame, 118.0, 1.6, 0.3)
     cx = x + int(17 * u)
@@ -615,7 +615,7 @@ def _draw_rick(draw: ImageDraw.ImageDraw, x: int, base: int, scale: float = 1.0,
     draw.line((x + int(33 * u), base - int(88 * u), x + int(33 * u), base - int(30 * u)), fill=rim, width=1)
 
 
-def _draw_morty(draw: ImageDraw.ImageDraw, x: int, base: int, scale: float = 1.0, frame: int = 0) -> None:
+def _draw_rorty(draw: ImageDraw.ImageDraw, x: int, base: int, scale: float = 1.0, frame: int = 0) -> None:
     """Short sidekick: yellow tee, brown hair, big eyes looking up at the portal."""
     u = scale
     base += _bob(frame, 136.0, 1.2, 1.4)
@@ -657,8 +657,8 @@ def _draw_morty(draw: ImageDraw.ImageDraw, x: int, base: int, scale: float = 1.0
 
 
 @_theme(
-    "rick_and_morty",
-    label="Rick and Morty",
+    "mick_and_rorty",
+    label="Mick and Rorty",
     palette=Palette(
         sky_top=(12, 26, 56),
         sky_bottom=(36, 82, 100),
@@ -668,9 +668,9 @@ def _draw_morty(draw: ImageDraw.ImageDraw, x: int, base: int, scale: float = 1.0
         ink=(10, 14, 26),
         light=(240, 250, 240),
     ),
-    aliases=("rick", "rickmorty", "rickandmorty"),
+    aliases=("mick", "rorty", "mickrorty", "mickandrorty", "rick", "morty", "rickmorty", "rickandmorty", "rick_and_morty"),
 )
-def _paint_rick_and_morty(c: Canvas) -> None:
+def _paint_mick_and_rorty(c: Canvas) -> None:
     p = c.palette
     draw = c.draw
     f = c.frame
@@ -695,7 +695,7 @@ def _paint_rick_and_morty(c: Canvas) -> None:
                  fill=_mix(p.ground, p.light, 0.13))
     draw.line((118, ground_y, 106, SCENE_H), fill=_mix(p.ground, p.light, 0.28), width=1)
     draw.line((178, ground_y, 238, SCENE_H), fill=_mix(p.ground, p.light, 0.28), width=1)
-    # Rick's garage on the left: slatted door, window, LAB sign with LED, roof antenna
+    # Mick's garage on the left: slatted door, window, LAB sign with LED, roof antenna
     gx0, gx1, gtop = 8, 140, 148
     wall = _mix(p.ground, p.light, 0.24)
     wall_edge = _mix(p.ground, p.light, 0.5)
@@ -758,16 +758,16 @@ def _paint_rick_and_morty(c: Canvas) -> None:
     # portal light spilling onto the ground
     draw.ellipse((pcx - 66, ground_y - 6, pcx + 66, ground_y + 12),
                  fill=_mix(p.ground, p.accent, 0.24 + 0.06 * _pulse(f, 80.0)))
-    # the boys: Rick on the left stage, Morty in front of the portal
+    # the boys: Mick on the left stage, Rorty in front of the portal
     _ground_shadow(draw, 76, ground_y + 6, 34, 7, _shade(p.ground, 0.6))
-    _draw_rick(draw, 30, ground_y + 10, 1.24, f)
+    _draw_mick(draw, 30, ground_y + 10, 1.24, f)
     _ground_shadow(draw, 352, ground_y + 1, 24, 5, _shade(p.ground, 0.6))
-    _draw_morty(draw, 336, ground_y, 1.22, f)
+    _draw_rorty(draw, 336, ground_y, 1.22, f)
     _caption(c, "WUBBA LUBBA DUB DUB")
 
 
 def _draw_hero(draw: ImageDraw.ImageDraw, x: int, base: int, scale: float = 1.0, frame: int = 0) -> None:
-    """Finn the Quest Scout: white bear hat, blue shirt, green backpack, waving."""
+    """Fenn the Quest Scout: white bear hat, blue shirt, green backpack, waving."""
     u = scale
     base += _bob(frame, 124.0, 1.4, 0.2)
     skin = (246, 214, 190)
@@ -840,7 +840,7 @@ def _draw_hero(draw: ImageDraw.ImageDraw, x: int, base: int, scale: float = 1.0,
 
 
 def _draw_dog(draw: ImageDraw.ImageDraw, x: int, base: int, scale: float = 1.0, frame: int = 0) -> None:
-    """Jake the dog: stretchy yellow buddy with a wagging tail and flopping ears."""
+    """Fenn the dog: stretchy yellow buddy with a wagging tail and flopping ears."""
     u = scale
     base += _bob(frame, 72.0, 1.5, 0.9)
     body = (250, 210, 80)
@@ -881,8 +881,8 @@ def _draw_dog(draw: ImageDraw.ImageDraw, x: int, base: int, scale: float = 1.0, 
 
 
 @_theme(
-    "adventure_land",
-    label="Adventure Land",
+    "quest_land",
+    label="Quest Land",
     palette=Palette(
         sky_top=(70, 156, 236),
         sky_bottom=(250, 224, 184),
@@ -892,9 +892,9 @@ def _draw_dog(draw: ImageDraw.ImageDraw, x: int, base: int, scale: float = 1.0, 
         ink=(34, 30, 62),
         light=(255, 252, 242),
     ),
-    aliases=("adventure", "adventureland", "adventure_time", "adventuretime", "candy"),
+    aliases=("adventure", "questland", "quest_time", "questtime", "candy", "fenn", "adventure_land", "adventureland", "adventure_time", "adventuretime", "finn", "jake"),
 )
-def _paint_adventure_land(c: Canvas) -> None:
+def _paint_quest_land(c: Canvas) -> None:
     p = c.palette
     draw = c.draw
     f = c.frame
@@ -992,7 +992,7 @@ def _paint_adventure_land(c: Canvas) -> None:
         draw.ellipse((fx_ - 2 - flap, fy_ - 2, fx_ - 1, fy_ + 2), fill=col)
         draw.ellipse((fx_ + 1, fy_ - 2, fx_ + 2 + flap, fy_ + 2), fill=col)
         draw.line((fx_, fy_ - 1, fx_, fy_ + 2), fill=_mix(p.ink, p.accent, 0.3), width=1)
-    # Finn on the left stage, Jake on the right
+    # Fenn on the left stage, Fenn on the right
     _ground_shadow(draw, 68, 262, 26, 5, _mix(p.ground, p.ink, 0.32))
     _draw_hero(draw, 34, 262, 1.22, f)
     _ground_shadow(draw, 356, 252, 30, 6, _mix(p.ground, p.ink, 0.32))
@@ -1481,9 +1481,9 @@ def _paint_forest(c: Canvas) -> None:
 THEME_COMPANIONS: dict[str, CompanionSpot] = {
     "lair": CompanionSpot("ember", "Ember", "the Hoard Keeper", "cave bat",
                           (64, 160), (18, 112, 110, 206)),
-    "rick_and_morty": CompanionSpot("rick", "Rick", "the Lab Chief", "scientist",
+    "mick_and_rorty": CompanionSpot("mick", "Mick", "the Lab Chief", "scientist",
                                     (74, 176), (12, 92, 116, 262)),
-    "adventure_land": CompanionSpot("finn", "Finn", "the Quest Scout", "hero",
+    "quest_land": CompanionSpot("fenn", "Fenn", "the Quest Scout", "hero",
                                     (68, 206), (22, 136, 116, 264)),
     "cyber": CompanionSpot("volt", "Volt", "the Grid Engineer", "neon-grid robot",
                            (66, 180), (28, 116, 104, 256)),

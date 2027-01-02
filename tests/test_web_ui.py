@@ -278,14 +278,14 @@ class TestConfigWebUI(unittest.TestCase):
     def test_status_snapshot_includes_themes_and_system_fields(self):
         ui = ConfigWebUI("config.toml")
         ui.shared_state["themes"] = {
-            "active": "rick_and_morty",
-            "label": "Rick And Morty",
-            "available": ["lair", "rick_and_morty"],
+            "active": "mick_and_rorty",
+            "label": "Mick And Rorty",
+            "available": ["lair", "mick_and_rorty"],
         }
         ui.shared_state["system"] = {"cpu_temp": 48.5, "cpu_load": 12.0, "ram": "100 / 4000 MB", "ram_pct": 2.5}
         snapshot = ui._status_snapshot()
-        self.assertEqual(snapshot["themes"]["active"], "rick_and_morty")
-        self.assertEqual(snapshot["themes"]["available"], ["lair", "rick_and_morty"])
+        self.assertEqual(snapshot["themes"]["active"], "mick_and_rorty")
+        self.assertEqual(snapshot["themes"]["available"], ["lair", "mick_and_rorty"])
         self.assertEqual(snapshot["cpu_temp"], 48.5)
         self.assertEqual(snapshot["ram_pct"], 2.5)
         self.assertIn("xp_next", snapshot)

@@ -73,9 +73,9 @@ class ThemeRenderTests(unittest.TestCase):
             self.assertNotEqual(first, later, name)
 
     def test_resolves_aliases_and_falls_back_to_lair(self):
-        self.assertEqual(themes.resolve_theme("rick"), "rick_and_morty")
-        self.assertEqual(themes.resolve_theme("Rick-And-Morty"), "rick_and_morty")
-        self.assertEqual(themes.resolve_theme("adventure time"), "adventure_land")
+        self.assertEqual(themes.resolve_theme("mick"), "mick_and_rorty")
+        self.assertEqual(themes.resolve_theme("Mick-And-Rorty"), "mick_and_rorty")
+        self.assertEqual(themes.resolve_theme("adventure time"), "quest_land")
         self.assertEqual(themes.resolve_theme("synthwave"), "cyber")
         self.assertEqual(themes.resolve_theme("not-a-theme"), "lair")
         self.assertIsNone(themes.normalize_theme("not-a-theme"))
@@ -83,9 +83,9 @@ class ThemeRenderTests(unittest.TestCase):
                          themes.render_theme("lair", 32, 32).getpixel((0, 0)))
 
     def test_label_is_title_cased(self):
-        self.assertEqual(themes.theme_label("adventure_land"), "Adventure Land")
-        self.assertEqual(themes.theme_label("rick_and_morty"), "Rick and Morty")
-        self.assertEqual(themes.theme_label("rick"), "Rick and Morty")
+        self.assertEqual(themes.theme_label("quest_land"), "Quest Land")
+        self.assertEqual(themes.theme_label("mick_and_rorty"), "Mick and Rorty")
+        self.assertEqual(themes.theme_label("mick"), "Mick and Rorty")
 
     def test_every_registered_theme_paints_a_complete_frame_with_no_leftovers(self):
         for name in themes.THEMES:
@@ -131,7 +131,7 @@ class ThemeRenderTests(unittest.TestCase):
 
     def test_registry_metadata_and_palettes_are_consistent(self):
         self.assertEqual(themes.THEMES,
-                         ("lair", "rick_and_morty", "adventure_land", "cyber", "space", "forest"))
+                         ("lair", "mick_and_rorty", "quest_land", "cyber", "space", "forest"))
         seen_aliases = set()
         for name in themes.THEMES:
             entry = themes._REGISTRY[name]
@@ -203,8 +203,8 @@ class CompanionArtTests(unittest.TestCase):
 
     EXPECTED_COMPANIONS = {
         "lair": ("ember", "Ember"),
-        "rick_and_morty": ("rick", "Rick"),
-        "adventure_land": ("finn", "Finn"),
+        "mick_and_rorty": ("mick", "Mick"),
+        "quest_land": ("fenn", "Fenn"),
         "cyber": ("volt", "Volt"),
         "space": ("cosmo", "Cosmo"),
         "forest": ("hoot", "Hoot"),
@@ -239,8 +239,8 @@ class CompanionArtTests(unittest.TestCase):
             self.assertEqual(spot["name"], cname)
 
     def test_theme_companion_resolves_aliases_and_returns_a_copy(self):
-        self.assertEqual(themes.theme_companion("rick"), themes.theme_companion("rick_and_morty"))
-        self.assertEqual(themes.theme_companion("adventure time")["id"], "finn")
+        self.assertEqual(themes.theme_companion("mick"), themes.theme_companion("mick_and_rorty"))
+        self.assertEqual(themes.theme_companion("adventure time")["id"], "fenn")
         self.assertEqual(themes.theme_companion("synthwave")["id"], "volt")
         self.assertIsNone(themes.theme_companion("not-a-theme"))
         self.assertIsNone(themes.theme_companion(None))
@@ -382,18 +382,18 @@ class ThemeSelectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             state = str(Path(directory) / "theme.txt")
             self.assertIsNone(themes.read_selected(state))
-            self.assertEqual(themes.save_selected("Adventure Land", state), "adventure_land")
-            self.assertEqual(themes.read_selected(state), "adventure_land")
+            self.assertEqual(themes.save_selected("Quest Land", state), "quest_land")
+            self.assertEqual(themes.read_selected(state), "quest_land")
             self.assertIsNone(themes.save_selected("nope", state))
-            self.assertEqual(themes.read_selected(state), "adventure_land")
+            self.assertEqual(themes.read_selected(state), "quest_land")
 
     def test_cli_list_set_and_show(self):
         with tempfile.TemporaryDirectory() as directory:
             state = str(Path(directory) / "theme.txt")
             self.assertEqual(themes._cli(["--set", "cyber", "--state", state]), 0)
             self.assertEqual(themes.read_selected(state), "cyber")
-            self.assertEqual(themes._cli(["rick", "--state", state]), 0)
-            self.assertEqual(themes.read_selected(state), "rick_and_morty")
+            self.assertEqual(themes._cli(["mick", "--state", state]), 0)
+            self.assertEqual(themes.read_selected(state), "mick_and_rorty")
             self.assertEqual(themes._cli(["--set", "nope", "--state", state]), 1)
             self.assertEqual(themes._cli(["--list", "--state", state]), 0)
 
@@ -420,9 +420,9 @@ class ThemeSelectionTests(unittest.TestCase):
             self.assertEqual(shown.getvalue().strip(), themes.DEFAULT_THEME)
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
-                self.assertEqual(themes._cli(["Adventure Time", "--state", state]), 0)
-            self.assertEqual(themes.read_selected(state), "adventure_land")
-            self.assertIn("adventure_land", out.getvalue())
+                self.assertEqual(themes._cli(["Quest Time", "--state", state]), 0)
+            self.assertEqual(themes.read_selected(state), "quest_land")
+            self.assertIn("quest_land", out.getvalue())
 
     def test_cli_unknown_theme_fails_loudly_with_valid_list(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -456,7 +456,7 @@ class ThemeSelectionTests(unittest.TestCase):
             saved_line = [line for line in lines if line.startswith("*")][0]
             self.assertIn("forest", saved_line)
             joined = "\n".join(lines)
-            self.assertIn("Rick and Morty", joined)
+            self.assertIn("Mick and Rorty", joined)
             self.assertIn("aliases: synthwave", joined)
 
     def test_cli_without_arguments_prints_help_and_returns_2(self):
@@ -529,12 +529,12 @@ class ThemesPluginTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             plugin = self._plugin(directory)
             plugin.on_start(_FakeLoki())
-            self.assertEqual(plugin.switch("adventure land"), "adventure_land")
-            self.assertEqual(plugin.active, "adventure_land")
-            self.assertEqual(themes.read_selected(plugin.state_path), "adventure_land")
+            self.assertEqual(plugin.switch("adventure land"), "quest_land")
+            self.assertEqual(plugin.active, "quest_land")
+            self.assertEqual(themes.read_selected(plugin.state_path), "quest_land")
             with self.assertLogs("loki.themes", level="WARNING"):
                 self.assertIsNone(plugin.switch("nope"))
-            self.assertEqual(plugin.active, "adventure_land")
+            self.assertEqual(plugin.active, "quest_land")
 
     def test_switch_unknown_sets_error_with_valid_list(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -548,7 +548,7 @@ class ThemesPluginTests(unittest.TestCase):
             self.assertIn("spaceship", logs.output[0])
             self.assertIsNone(plugin.switch(""))
             self.assertIsNone(plugin.switch(None))
-            self.assertEqual(plugin.switch("rick"), "rick_and_morty")
+            self.assertEqual(plugin.switch("mick"), "mick_and_rorty")
             self.assertIsNone(plugin.last_error)
 
     def test_switch_persist_false_does_not_write_state(self):
@@ -571,8 +571,8 @@ class ThemesPluginTests(unittest.TestCase):
 
     def test_config_active_accepts_aliases_and_spacing(self):
         with tempfile.TemporaryDirectory() as directory:
-            self.assertEqual(self._plugin(directory, active="Adventure Time").active, "adventure_land")
-            self.assertEqual(self._plugin(directory, active="Rick-And-Morty").active, "rick_and_morty")
+            self.assertEqual(self._plugin(directory, active="Quest Time").active, "quest_land")
+            self.assertEqual(self._plugin(directory, active="Mick-And-Rorty").active, "mick_and_rorty")
 
     def test_unknown_config_active_warns_with_valid_list_and_uses_default(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -591,7 +591,7 @@ class ThemesPluginTests(unittest.TestCase):
             self.assertEqual(state["active"], "cyber")
             self.assertEqual(state["label"], "Cyber")
             self.assertEqual(state["default"], themes.DEFAULT_THEME)
-            self.assertIn("rick_and_morty", state["available"])
+            self.assertIn("mick_and_rorty", state["available"])
             self.assertEqual(len(state["available"]), len(themes.THEMES))
             self.assertEqual(plugin.available, themes.THEMES)
 
@@ -637,11 +637,11 @@ class ThemesPluginTests(unittest.TestCase):
             plugin.on_tick({})
             expected = themes.render_theme("cyber", 480, 320, frame=1, seed=7)
             self.assertEqual(loki.ui.background(480, 320).tobytes(), expected.tobytes())
-            plugin.switch("adventure_land")
-            expected = themes.render_theme("adventure_land", 480, 320, frame=1, seed=7)
+            plugin.switch("quest_land")
+            expected = themes.render_theme("quest_land", 480, 320, frame=1, seed=7)
             self.assertEqual(loki.ui.background(480, 320).tobytes(), expected.tobytes())
             self.assertNotEqual(loki.ui.background(480, 320).tobytes(),
-                                themes.render_theme("adventure_land", 480, 320, frame=1, seed=0).tobytes())
+                                themes.render_theme("quest_land", 480, 320, frame=1, seed=0).tobytes())
 
     def test_plugin_alias_points_at_the_themes_plugin(self):
         self.assertIs(ThemesPluginAlias, ThemesPlugin)

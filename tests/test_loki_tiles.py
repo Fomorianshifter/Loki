@@ -92,7 +92,7 @@ def _shared(**overrides):
             "honeypot_triggers": 1,
             "credentials_captured": 2,
         },
-        "themes": {"active": "rick_and_morty", "label": "Rick And Morty"},
+        "themes": {"active": "mick_and_rorty", "label": "Mick And Rorty"},
         "loki_animation": {
             "stage": "adult",
             "level": 3,
@@ -277,8 +277,8 @@ class CollectTilesTests(unittest.TestCase):
         self.assertIn("2 creds", krawl["text"])
 
         themes = _tile(tiles, "themes")
-        self.assertEqual(themes["lines"][0], "Rick And Morty")
-        self.assertEqual(themes["lines"][1], "rick_and_morty")
+        self.assertEqual(themes["lines"][0], "Mick And Rorty")
+        self.assertEqual(themes["lines"][1], "mick_and_rorty")
 
         dragon = _tile(tiles, "loki_animation")
         self.assertEqual(dragon["lines"][0], "adult · L3 · happy")
@@ -782,7 +782,7 @@ class ToolsPageRealLokiUiTests(unittest.TestCase):
             ("krawl_honeypot", "KRAWL offline"),
             ("memtemp", "RAM 85%"),
             ("ip", "IP 192.168.1.42"),
-            ("themes", "THEME rick_and_morty"),
+            ("themes", "THEME mick_and_rorty"),
         ):
             ui.set_chip(name, text)
 

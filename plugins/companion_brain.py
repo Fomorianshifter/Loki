@@ -112,6 +112,8 @@ import threading
 import time
 from pathlib import Path
 
+from loki_coerce import as_float as _as_float, as_int as _as_int, clamp as _clamp, truthy as _truthy
+
 try:
     from .base import Plugin
 except Exception:  # running without plugins/base.py (Loki core branch)
@@ -211,46 +213,6 @@ REPLAY_MODULES = ("plugins.experience_replay", "experience_replay")
 
 # ---------------------------------------------------------------------------
 # Small helpers
-
-def _as_float(value, default=0.0):
-    if isinstance(value, bool):
-        return float(default)
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return float(default)
-    return number if math.isfinite(number) else float(default)
-
-
-def _as_int(value, default=0):
-    if isinstance(value, bool):
-        return int(default)
-    try:
-        return int(float(value))
-    except (TypeError, ValueError, OverflowError):
-        return int(default)
-
-
-def _truthy(value, default=True):
-    if isinstance(value, str):
-        text = value.strip().lower()
-        if text in ("1", "true", "yes", "on"):
-            return True
-        if text in ("0", "false", "no", "off", ""):
-            return False
-        return bool(default)
-    if value is None:
-        return bool(default)
-    return bool(value)
-
-
-def _clamp(value, low, high):
-    if value < low:
-        return low
-    if value > high:
-        return high
-    return value
-
 
 def _softmax(logits, temperature):
     """Numerically safe softmax; falls back to uniform on bad input."""

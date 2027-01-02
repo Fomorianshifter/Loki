@@ -78,8 +78,9 @@ class LegalFilesTests(unittest.TestCase):
         text = _read("LICENSE")
         for needle in (
             "MIT License",
-            "Copyright (c) 2026 Fomorianshifter",
-            "Nicholas Allen James Lane",
+            "Copyright (c) 2026-2027 Fomorianshifter",
+            "created by Fomorianshifter (GitHub: https://github.com/Fomorianshifter)",
+            "Credit stays",
             "Permission is hereby granted, free of charge",
             'THE SOFTWARE IS PROVIDED "AS IS"',
             "WITHOUT WARRANTY OF ANY KIND",
@@ -96,7 +97,8 @@ class LegalFilesTests(unittest.TestCase):
     def test_notice_keeps_original_terms_and_adds_points(self):
         text = _read("NOTICE.md")
         for needle in (
-            "Nicholas Allen James Lane",
+            "created by Fomorianshifter (GitHub: https://github.com/Fomorianshifter)",
+            "Credit and forks",
             "provided \"as is\", without warranty of any kind (MIT License, see LICENSE)",
             "The creator is not responsible or liable for any other person's actions",
             "It ships no API keys, no captured handshakes and no third-party tools",
@@ -115,7 +117,10 @@ class LegalFilesTests(unittest.TestCase):
 
     def test_creator_and_licence_agree_across_files(self):
         for rel in ("LICENSE", "NOTICE.md", "docs/LEGAL.md"):
-            self.assertIn("Nicholas Allen James Lane", _read(rel), rel)
+            self.assertIn("Fomorianshifter", _read(rel), rel)
+            self.assertNotIn("Nicholas", _read(rel), rel)
+            self.assertNotIn("Beaucephus710", _read(rel), rel)
+            self.assertNotIn("Beau", _read(rel), rel)
         self.assertIn("MIT License", _read("LICENSE"))
         self.assertIn("MIT License", _read("NOTICE.md"))
         self.assertIn("Fomorianshifter", _read("LICENSE"))

@@ -165,7 +165,7 @@ def _stub_shared_state():
         "themes": {
             "active": "cyber",
             "label": "Cyber",
-            "available": ["lair", "rick_and_morty", "cyber", "space"],
+            "available": ["lair", "mick_and_rorty", "cyber", "space"],
             "scene": "theme",
             "scenes": ["theme", "dragon", "both"],
         },

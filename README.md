@@ -14,7 +14,7 @@ The repo also carries the C hardware layer (HAL modules and drivers for SPI/I2C/
 ## Creator, Liability and Use Disclaimer
 
 > [!IMPORTANT]
-> **Creator: Nicholas Allen James Lane ("Beau", GitHub [Beaucephus710](https://github.com/Beaucephus710)).** Loki is provided **"as is"**, for education and lawful use, with no warranty of any kind. The creator is **not responsible or liable for any third party's actions, installations, modifications, misuse or consequences**. The repo ships the game and optional tooling only: it carries no API keys, no captured handshakes and no third-party tools, and whoever clones, installs or runs those tools or any BadUSB payload does so at their own risk and owns full responsibility for complying with the law in their jurisdiction. Nothing here is legal advice.
+> **Creator: Fomorianshifter (GitHub [Fomorianshifter](https://github.com/Fomorianshifter)).** Loki is provided **"as is"**, for education and lawful use, with no warranty of any kind. The creator is **not responsible or liable for any third party's actions, installations, modifications, misuse or consequences**. The repo ships the game and optional tooling only: it carries no API keys, no captured handshakes and no third-party tools, and whoever clones, installs or runs those tools or any BadUSB payload does so at their own risk and owns full responsibility for complying with the law in their jurisdiction. Nothing here is legal advice.
 
 The detailed notice, with the case-law sources behind each clause, is in [docs/LEGAL.md](docs/LEGAL.md) and the short version is [NOTICE.md](NOTICE.md); the licence is [LICENSE](LICENSE), the case-law notes are [docs/CASELAW.md](docs/CASELAW.md), and the Krawl honeypot guide is [docs/KRAWL.md](docs/KRAWL.md). **Tools are user-installed:** the capture engines, Flipper Zero app and BadUSB payloads are installed by you after cloning (`./loki-setup tools`); use them only on networks and devices you own or have written permission to test — the author is not responsible for anything that happens after install.
 
@@ -29,7 +29,7 @@ Real 480x320 frames of the screen, composited by `LokiUI` from the real plugins 
 | ![scene](docs/screenshots/pages/scene.png) **scene** — theme + dragon + companion + FEED/PLAY + control pills | ![brain](docs/screenshots/pages/brain.png) **brain** — reward breakdown, observation, probs, pet |
 | ![tools](docs/screenshots/pages/tools.png) **tools** — one tile per plugin + engine/plugin roster | ![krawl](docs/screenshots/pages/krawl.png) **krawl** — attacker world map + entries |
 
-Six themes, one companion each — Lair (Ember), Rick and Morty (Rick), Adventure Land (Finn), Cyber (Volt), Space (Cosmo), Forest (Hoot):
+Six themes, one companion each — Lair (Ember), Mick and Rorty (Mick), Quest Land (Fenn), Cyber (Volt), Space (Cosmo), Forest (Hoot):
 
 ![Themes and companions](docs/screenshots/themes/overview.png)
 
@@ -261,7 +261,7 @@ sudo ip link set wlan1 up
   pixiewps (hcxtools was already there); wifite2 and airgeddon cloned to
   `/opt` and linked in `/usr/local/bin`; `qrcode`, `dpkt`, `requests`
   pip-installed; preflight reported 9 ready. That run finished before
-  metasploit and mimikatz joined the roster — with the current 15-engine list
+  metasploit and mimikatz joined the roster — with the current 16-engine list
   a fresh provision installs `msfconsole` too. The next run hit the
   fast path (0 s, "already provisioned") and only re-ran preflight; `--force`
   re-ran apt, git pull and pip in 99 s.
@@ -317,7 +317,7 @@ Every command below runs from the repo root. `python3` = your Python 3.11+; on t
 | Preview without touching state | `python3 -m dragon.demo --status --no-persist` |
 | Any option list | `python3 -m dragon.demo --help` |
 | List themes | `python3 -m themes --list` |
-| Switch theme (saved for next start) | `python3 -m themes --set rick_and_morty` |
+| Switch theme (saved for next start) | `python3 -m themes --set mick_and_rorty` |
 | Show saved theme | `python3 -m themes --show` |
 
 ### Tests and code generation
@@ -389,7 +389,7 @@ Built-in plugins in `plugins/`:
 - `companion_brain.py` — A3C actor bots that try moves and learn from the A2C brain's reward: `actors` little bots (default 3) share one softmax policy over 8 moves (crack, sweep, wake, krawl, strike, feed, play, watch) and a linear critic; the top-weight bot speaks through the theme companion and really acts on its move (feed/play → `pet_action`, sweep/wake/strike/crack → `control_action`). Publishes `shared_state["companion_brain"]` and `/api/status["companion_brain"]` (see `docs/companions.md` and Companion A3C brain below).
 - `capture_engines.py` — supervises and auto-starts the 16 capture engines.
 - `themes.py` — paints the scene behind the dragon (see Themes below).
-- `companions.py` — theme companions: every theme's character is a pet with a name, a role and a status voice (`lair` Ember · Hoard Keeper, `rick_and_morty` Rick · Lab Chief, `adventure_land` Finn · Quest Scout, `cyber` Volt · Grid Engineer, `space` Cosmo · Sky Scout, `forest` Hoot · Night Watch). It follows the active theme (or `[plugins.companions] theme`), narrates cracks, handshakes, engines, Krawl hits, FEED / PLAY and control events, shows on the scene nameplate and the `COMPANIONS` tools tile, and publishes `shared_state["companion"]` / `shared_state["companions"]`; its `useful` count pays the A2C brain `reward_companion` (+0.3 per increment). Full guide: `docs/companions.md`.
+- `companions.py` — theme companions: every theme's character is a pet with a name, a role and a status voice (`lair` Ember · Hoard Keeper, `mick_and_rorty` Mick · Lab Chief, `quest_land` Fenn · Quest Scout, `cyber` Volt · Grid Engineer, `space` Cosmo · Sky Scout, `forest` Hoot · Night Watch). It follows the active theme (or `[plugins.companions] theme`), narrates cracks, handshakes, engines, Krawl hits, FEED / PLAY and control events, shows on the scene nameplate and the `COMPANIONS` tools tile, and publishes `shared_state["companion"]` / `shared_state["companions"]`; its `useful` count pays the A2C brain `reward_companion` (+0.3 per increment). Full guide: `docs/companions.md`.
 - `krawl_honeypot.py` — polls a Krawl web honeypot's metrics, alerts the dragon on new triggers and feeds the Krawl attacker map.
 - `pet_actions.py` — owns FEED / PLAY for every front door: the scene-page touch buttons (`LokiUI.press_scene_button`), the dashboard Feed/Play buttons and any `POST /api/interact` with `kind` `feed`/`play`, and `POST /api/pet/feed` / `POST /api/pet/play`. All of them call the published `shared_state["pet_action"]("feed"|"play")`, which applies the action synchronously and returns `{ok, action, ts, source, xp_gained, message, fed, plays, pet}`; the HTTP endpoints reply with that same object (falling back to queueing `{"action", "ts"}` into `shared_state["pet_actions"]` only when no plugin hook is published, e.g. plugin disabled). The plugin drains `shared_state["pet_actions"]` (`{"action": "feed"|"play", "ts", "source"}` entries) on every tick, relays each action once through the dragon's `interact_handler` / `loki_animation` plugin when running (its own state persists), else a local model with the same numbers: FEED = hunger −25, mood +4, XP +1; PLAY = energy −10, mood +6, XP +2. It publishes `shared_state["pet"]`: monotonic `fed` / `plays` / `actions` counters, `mood` (`happy` / `content` / `sleepy` / `grumpy`), `mood_score` 0–100 (mirrors the dragon's numeric `mood_score` from `loki_animation.state` while attached — including time decay — instead of adding its own delta), `xp`, `xp_next`, `level` 0–3, `stage` (`egg` / `hatchling` / `juvenile` / `adult`), `title`, `hunger` 0–100 (0 = full), `energy` 0–100, `last_action`, `last_message`, `last_ts`, `updated`, `driver` (`dragon` / `local`), `queue`, `dropped`, `ignored` and `journal` (last 8 `{action, ts, source, xp_gained}`). Enabled by default; the shipped `[plugins.pet_actions]` table in `config.toml` carries `enabled = true`, `persist = true`, `state_path = "~/.local/share/loki/pet_state.json"`, `max_queue = 64`, `journal_size = 8` (every key optional). Companion hand-off: after each applied action it calls `shared_state["companion_action"](action, result)` when that is callable (a hook that raises, returns `False`, or answers `{"ok": False}` falls back), otherwise it appends `{"action", "ts", "source"}` to the bounded `shared_state["companion_actions"]` list (newest `max_queue` entries kept, republished every frame) — never both — and copies `shared_state["companion"]["name"]` into `shared_state["pet"]["companion"]` when present. Animation hint: an applied action also puts `shared_state["pet"]["anim"]` = `"eat"` (feed) or `"play"` (play) into the snapshots for one tick (cleared after the tick publishes, not persisted) and `shared_state["pet"]["anim_until"]` = the action `ts` + 1.6 s (feed) / +1.2 s (play) as a longer epoch deadline the dragon may read for its reaction.
 - `badusb.py` — BadUSB Ducky Script runner behind a safety switch, with its own `/badusb` page (see BadUSB below).
@@ -479,7 +479,7 @@ The tools page and chips never print `missing` or `unconfigured`: states map to 
 | `pixel_format` | `"RGB565"` | Panel pixel format for the framebuffer. |
 
 On top of the page:
-- **Plugin dock** (top-right, `[plugins.display] dock = true`): one chip per plugin — `A2C L scan 64% r+0.12`, `CAP 12 run 1 opt`, `KRAWL online ...`, `THEME rick_and_morty`, and `PW SSID: pass` when a crack exists. Geometry: chips are 14 px tall, right-aligned to `width - 4` (at most `width // 2 - 4` wide, ellipsized to fit), start at y = 4 and stack downward with a 2 px gap. They are measured against the real font, so they stay clear of the dragon HUD (top-left) and each other, and list pages start their rows below the dock (`4 + visible * 16 + 2`). Plugin code calls `ui.set_chip(name, text, color)` / `ui.remove_chip(name)`.
+- **Plugin dock** (top-right, `[plugins.display] dock = true`): one chip per plugin — `A2C L scan 64% r+0.12`, `CAP 12 run 1 opt`, `KRAWL online ...`, `THEME mick_and_rorty`, and `PW SSID: pass` when a crack exists. Geometry: chips are 14 px tall, right-aligned to `width - 4` (at most `width // 2 - 4` wide, ellipsized to fit), start at y = 4 and stack downward with a 2 px gap. They are measured against the real font, so they stay clear of the dragon HUD (top-left) and each other, and list pages start their rows below the dock (`4 + visible * 16 + 2`). Plugin code calls `ui.set_chip(name, text, color)` / `ui.remove_chip(name)`.
 - **Page indicator + direction arrows** (bottom strip above the status bar): `◀ 1/4 scene ▶` — triangle at x 4–12, centred `n/N page` label, triangle at `width - 13`…`width - 5`, colour `(150, 180, 220)`; the vertex lists are `LokiUI.state["page_arrows"]["left"]` / `["right"]`.
 - **Scene buttons** (scene page, bottom-left): rounded **FEED** and **PLAY** buttons — 64 px wide on screens ≥ 320 px (54 px below), 22 px tall, 6 px gap, starting at x = 6 and sitting 4 px above the page strip/status bar — with their hit rects in `LokiUI.state["buttons"]`; a press runs the action and shows a toast for 2.5 s (`LokiUI.state["pet_action"]` keeps the last result).
 - **Tools tile grid** (tools page, `loki_tiles.render_tiles()`): fixed order display-password (`PASSWORD`), memtemp (`MEMTEMP`), network (`IP`), capture_engines (`ENGINES`), a2c_brain (`A2C BRAIN`), krawl_honeypot (`KRAWL`), themes (`THEME`), loki_animation (`LOKI`), badusb (`BADUSB`: `ARMED 43s` / `SAFE · HID|sim` / `RUN <name> 12/40`, library size or `queue N`; tapping it opens the payload browser overlay), flipper (`FLIPPER`: link + battery + newest event; tag `RUN` when connected, `FB` for mock/standby, `OPT` when disabled; tapping it opens the Flipper controls overlay — SCAN, SUBGHZ, NFC, IR, RFID, FEED, PLAY, SYNC and X — state in `LokiUI.state["flipper"]`, last result in `ui.state["last_flipper_action"]`), h4x-tools (`H4X-TOOLS`: build / tool count / deps / last action; `RUN`/`FB`/`OPT`; `shared_state["h4x_tools"]`), then one tile per extra enabled plugin (e.g. `pet_actions` with `fed N · plays M`, `metasploit_auto`). Each tile is `{id, title, tag, color, lines, text, x, y, w, h, col, row, cols, rows, page}`; the rendered list is `LokiUI.state["tiles"]` and `tile_at(x, y)` hit-tests it. Layout: 4 px margin/gap, 2 columns up to 8 tiles, else 3 (4 when rows would drop under 26 px), inside the space above the page strip + status bar; when the top-right chip dock is up the grid starts at the top (y = 4) and is inset on the right by `LokiUI._dock_width(chips)` (`render_tiles()`/`layout_tiles()` take `right=`), falling back to starting below the whole dock strip only when the dock cannot be measured. On the stock 480x320 boot (6 chips, 11 fixed tiles + `pet_actions` = 12 tiles) that is 3 columns x 4 rows (~109x51 px each). Tile data reads `shared_state["display-password"]` (`active`, `waiting`, `ssid`, `passwd`, `line`, `cracked`), `shared_state["memtemp"]` (`cpu_temp`, `cpu_load`, `ram`, `ram_pct`), `shared_state["system"]` (`ip`, `ips`, `hostname`), `shared_state["capture_engines"]`, `shared_state["a2c_brain"]`, `shared_state["krawl_honeypot"]`, `shared_state["themes"]`, `shared_state["loki_animation"]`, `shared_state["badusb"]`, `shared_state["flipper"]` / `shared_state["flipper_events"]` and `shared_state["pet"]`.
@@ -497,8 +497,8 @@ When the dock is active the dragon skips its own top-right plugin box (`[plugins
 | Theme | Scene |
 |-------|-------|
 | `lair` | Dark cave with embers (default fallback) |
-| `rick_and_morty` | Garage + green portal swirl + Rick and Morty |
-| `adventure_land` | Candy hills, castle, hero in bear hat + yellow dog |
+| `mick_and_rorty` | Garage + green portal swirl + Mick and Rorty |
+| `quest_land` | Candy hills, castle, hero in bear hat + yellow dog |
 | `cyber` | Neon sun, skyline, perspective grid + robot |
 | `space` | Ringed planet, moon, saucer + green alien |
 | `forest` | Pines, campfire + owl |
@@ -510,18 +510,18 @@ pins one; full guide in `docs/companions.md`):
 | Theme | Companion | Role | Voice |
 |-------|-----------|------|-------|
 | `lair` | Ember | Hoard Keeper | cave bat who counts every cracked password in the dragon's hoard |
-| `rick_and_morty` | Rick | Lab Chief | mad scientist who reads the potfile like a lab report |
-| `adventure_land` | Finn | Quest Scout | hero who turns reward ticks and cracks into quest progress |
+| `mick_and_rorty` | Mick | Lab Chief | mad scientist who reads the potfile like a lab report |
+| `quest_land` | Fenn | Quest Scout | hero who turns reward ticks and cracks into quest progress |
 | `cyber` | Volt | Grid Engineer | neon-grid bot who keeps the capture engines powered and honest |
 | `space` | Cosmo | Sky Scout | saucer alien who watches attackers and airwaves |
 | `forest` | Hoot | Night Watch | owl who calls out every handshake in the dark |
 
 Switch any of these ways:
 - **Dashboard**: the **Theme** dropdown on `http://127.0.0.1:8082` switches live (POST `/api/theme`, form field `name`).
-- **Settings editor**: `[plugins.themes] active = "adventure_land"` on `/config` (applies on restart).
-- **CLI**: `python3 -m themes --set adventure_land` (saved to `state_path`, wins over config `active`).
+- **Settings editor**: `[plugins.themes] active = "quest_land"` on `/config` (applies on restart).
+- **CLI**: `python3 -m themes --set quest_land` (saved to `state_path`, wins over config `active`).
 
-Config (`[plugins.themes]`): `enabled`, `active`, `rotate = 0` (seconds between auto-rotations; 0 = stay), `state_path = "~/.local/share/loki/theme.txt"`. Aliases work too: `rick`, `adventure time`, `synthwave`, `woods`.
+Config (`[plugins.themes]`): `enabled`, `active`, `rotate = 0` (seconds between auto-rotations; 0 = stay), `state_path = "~/.local/share/loki/theme.txt"`. Aliases work too: `mick`, `adventure time`, `synthwave`, `woods`.
 
 ## Web UI
 

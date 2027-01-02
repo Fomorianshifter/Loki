@@ -896,10 +896,10 @@ class PetActionsCompanionTests(unittest.TestCase):
             root = _start_with_root(plugin)
             self.assertNotIn("companion", root["pet"])
 
-            root["companion"] = {"name": "Rick", "theme": "rick_and_morty"}
+            root["companion"] = {"name": "Mick", "theme": "mick_and_rorty"}
             frame = _tick(plugin, root)
-            self.assertEqual(frame["pet"]["companion"], "Rick")
-            self.assertEqual(root["pet"]["companion"], "Rick")
+            self.assertEqual(frame["pet"]["companion"], "Mick")
+            self.assertEqual(root["pet"]["companion"], "Mick")
 
             queue = root["companion_actions"]
             root["pet_action"]("play", ts=4.0)
@@ -910,9 +910,9 @@ class PetActionsCompanionTests(unittest.TestCase):
             self.assertEqual(len(frame["companion_actions"]), 1)
 
             # The companion block may arrive in the frame before pet_actions ticks.
-            frame = {"companion": {"name": "Morty"}}
+            frame = {"companion": {"name": "Rorty"}}
             plugin.on_tick(frame)
-            self.assertEqual(frame["pet"]["companion"], "Morty")
+            self.assertEqual(frame["pet"]["companion"], "Rorty")
 
             # A companion block without a usable name leaves the key off.
             frame2 = {}

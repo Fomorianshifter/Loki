@@ -1,12 +1,12 @@
 """Theme companions for Loki: every theme's character is a pet with a job.
 
-Six screen themes (lair, rick_and_morty, adventure_land, cyber, space,
+Six screen themes (lair, mick_and_rorty, quest_land, cyber, space,
 forest - themes.THEMES) each have one companion with a name, a role and a
 status voice:
 
     lair           Ember  Hoard Keeper   cave bat who counts cracked passwords
-    rick_and_morty Rick   Lab Chief      mad scientist who reads the potfile
-    adventure_land Finn   Quest Scout    hero who tracks the loot + quests
+    mick_and_rorty Mick   Lab Chief      mad scientist who reads the potfile
+    quest_land Fenn   Quest Scout    hero who tracks the loot + quests
     cyber          Volt   Grid Engineer  neon-grid bot who watches the engines
     space          Cosmo  Sky Scout      saucer alien who watches the airwaves
     forest         Hoot   Night Watch    owl who calls out handshakes in the dark
@@ -74,6 +74,8 @@ import threading
 import time
 from pathlib import Path
 
+from loki_coerce import as_float as _shared_as_float, as_int as _shared_as_int, truthy as _shared_truthy
+
 logger = logging.getLogger("loki.companions")
 
 try:
@@ -122,8 +124,8 @@ VOICE_KEYS: tuple[str, ...] = (
 
 THEME_LABELS: dict[str, str] = {
     "lair": "Lair",
-    "rick_and_morty": "Rick and Morty",
-    "adventure_land": "Adventure Land",
+    "mick_and_rorty": "Mick and Rorty",
+    "quest_land": "Quest Land",
     "cyber": "Cyber",
     "space": "Space",
     "forest": "Forest",
@@ -131,11 +133,17 @@ THEME_LABELS: dict[str, str] = {
 
 _THEME_ALIASES: dict[str, str] = {
     "default": "lair", "dragon": "lair", "cave": "lair", "ember": "lair",
-    "rick": "rick_and_morty", "morty": "rick_and_morty",
-    "rickmorty": "rick_and_morty", "rickandmorty": "rick_and_morty",
-    "adventure": "adventure_land", "adventureland": "adventure_land",
-    "adventure_time": "adventure_land", "adventuretime": "adventure_land",
-    "candy": "adventure_land", "finn": "adventure_land", "jake": "adventure_land",
+    "mick": "mick_and_rorty", "rorty": "mick_and_rorty",
+    "mickrorty": "mick_and_rorty", "mickandrorty": "mick_and_rorty",
+    "rick": "mick_and_rorty", "morty": "mick_and_rorty",
+    "rickmorty": "mick_and_rorty", "rickandmorty": "mick_and_rorty",
+    "rick_and_morty": "mick_and_rorty",
+    "adventure": "quest_land", "questland": "quest_land",
+    "quest_time": "quest_land", "questtime": "quest_land",
+    "candy": "quest_land", "fenn": "quest_land",
+    "adventure_land": "quest_land", "adventureland": "quest_land",
+    "adventure_time": "quest_land", "adventuretime": "quest_land",
+    "jake": "quest_land", "finn": "quest_land",
     "synthwave": "cyber", "neon": "cyber", "cyberpunk": "cyber",
     "volt": "cyber", "robot": "cyber",
     "galaxy": "space", "alien": "space", "cosmo": "space",
@@ -225,25 +233,25 @@ COMPANIONS: dict[str, dict] = {
             ),
         },
     },
-    "rick_and_morty": {
-        "theme": "rick_and_morty",
-        "id": "rick",
-        "name": "Rick",
+    "mick_and_rorty": {
+        "theme": "mick_and_rorty",
+        "id": "mick",
+        "name": "Mick",
         "role": "Lab Chief",
         "tagline": "Mad scientist who reads the potfile like a lab report.",
         "color": (120, 240, 128),
         "voice": {
             "boot": (
-                "Rick's in the lab. Burp. Let's science.",
+                "Mick's in the lab. Burp. Let's science.",
                 "Lab Chief online. Somebody hand me a beaker.",
             ),
             "idle": (
                 "Nothing's blowing up. Suspicious.",
-                "The lab's idle, Morty. Go run a scan.",
+                "The lab's idle, Rorty. Go run a scan.",
                 "Zero anomalies. I hate it.",
             ),
             "doing": (
-                "{doing} — yeah, I'm watching it, Morty.",
+                "{doing} — yeah, I'm watching it, Rorty.",
                 "Lab log: {doing}. Try to keep up.",
             ),
             "status_running": (
@@ -251,7 +259,7 @@ COMPANIONS: dict[str, dict] = {
                 "{running} of {total} engines alive. Science marches on.",
             ),
             "status_degraded": (
-                "{degraded} stand-ins, {running}/{total} real. That's the budget, Morty.",
+                "{degraded} stand-ins, {running}/{total} real. That's the budget, Rorty.",
                 "{running}/{total} live and {degraded} stand-ins — fix it on the tools page.",
             ),
             "status_cracks": (
@@ -259,7 +267,7 @@ COMPANIONS: dict[str, dict] = {
                 "Potfile holds {cracks} passwords. You're welcome.",
             ),
             "crack": (
-                "Boom! {ssid}: {passwd}. That's what science looks like, Morty! ({count})",
+                "Boom! {ssid}: {passwd}. That's what science looks like, Rorty! ({count})",
                 "{ssid} cracked — password's {passwd}. {count} total. You're welcome.",
             ),
             "handshake": (
@@ -275,15 +283,15 @@ COMPANIONS: dict[str, dict] = {
                 "Great, {engine} died. {running}/{total} still running.",
             ),
             "discovery": (
-                "{new} new signals — the spectrum's doing stuff, Morty.",
+                "{new} new signals — the spectrum's doing stuff, Rorty.",
                 "Sensors picked up {new} new thing(s). Probably harmless.",
             ),
             "krawl": (
-                "{hits} Krawl hits, {creds} creds. Probably C-137. Probably.",
+                "{hits} Krawl hits, {creds} creds. Probably C-138. Probably.",
                 "{hits} visitors on the honeypot, {creds} creds saved.",
             ),
             "feed": (
-                "You're feeding the bat? Sure, Morty, whatever.",
+                "You're feeding the bat? Sure, Rorty, whatever.",
                 "Snack acquired. BURP.",
             ),
             "play": (
@@ -291,7 +299,7 @@ COMPANIONS: dict[str, dict] = {
                 "Fine, one game. Then we science.",
             ),
             "interact": (
-                "Rick raises one eyebrow at you over the beaker.",
+                "Mick raises one eyebrow at you over the beaker.",
             ),
             "level": (
                 "Level {level}. I'm a genius, obviously.",
@@ -307,26 +315,26 @@ COMPANIONS: dict[str, dict] = {
             ),
         },
     },
-    "adventure_land": {
-        "theme": "adventure_land",
-        "id": "finn",
-        "name": "Finn",
+    "quest_land": {
+        "theme": "quest_land",
+        "id": "fenn",
+        "name": "Fenn",
         "role": "Quest Scout",
         "tagline": "Hero who turns every reward tick and crack into quest progress.",
         "color": (92, 168, 236),
         "voice": {
             "boot": (
-                "Finn the Quest Scout, ready for adventure!",
-                "Backpack on! Finn's here — let's go!",
+                "Fenn the Quest Scout, ready for adventure!",
+                "Backpack on! Fenn's here — let's go!",
             ),
             "idle": (
-                "All quiet in Adventure Land... who wants a quest?",
-                "No monsters, no captures. Jake's napping anyway.",
+                "All quiet in Quest Land... who wants a quest?",
+                "No monsters, no captures. Fenn's napping anyway.",
                 "Quest log's empty. Time to explore!",
             ),
             "doing": (
                 "{doing} — adventure's on the move!",
-                "Finn's on it: {doing}!",
+                "Fenn's on it: {doing}!",
             ),
             "status_running": (
                 "{running}/{total} engines on the quest!",
@@ -341,7 +349,7 @@ COMPANIONS: dict[str, dict] = {
                 "Loot check: {cracks} cracked passwords!",
             ),
             "crack": (
-                "Jake! We cracked {ssid} — the password is {passwd}! ({count})",
+                "Fenn! We cracked {ssid} — the password is {passwd}! ({count})",
                 "Quest complete: {ssid}: {passwd}! {count} in the bag.",
             ),
             "handshake": (
@@ -365,26 +373,26 @@ COMPANIONS: dict[str, dict] = {
                 "Honeypot caught {hits} visitors and {creds} creds — nice!",
             ),
             "feed": (
-                "Nom nom! Thanks for the snack — Adventure Time!",
-                "Finn's hunger is full — math!",
+                "Nom nom! Thanks for the snack — Quest Time!",
+                "Fenn's hunger is full — math!",
             ),
             "play": (
                 "Yeah! Play time with Loki!",
                 "Adventure! Best day ever!",
             ),
             "interact": (
-                "Finn throws a fist bump your way!",
+                "Fenn throws a fist bump your way!",
             ),
             "level": (
-                "Level {level}! Finn leveled up!",
+                "Level {level}! Fenn leveled up!",
                 "Level {level} — new quest unlocked!",
             ),
             "control": (
                 "Whoa, {text}! Cool!",
-                "Finn heard: {text}!",
+                "Fenn heard: {text}!",
             ),
             "brain": (
-                "Finn's plan: {suggestion}",
+                "Fenn's plan: {suggestion}",
                 "{suggestion} — let's do it!",
             ),
         },
@@ -642,41 +650,15 @@ COMPANIONS: dict[str, dict] = {
 # Small helpers
 
 def _as_bool(value, default: bool) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        return bool(value)
-    if isinstance(value, str):
-        text = value.strip().lower()
-        if text in ("1", "true", "yes", "on"):
-            return True
-        if text in ("0", "false", "no", "off", ""):
-            return False
-    return default
+    return _shared_truthy(value, default)
 
 
 def _as_int(value, default: int) -> int:
-    if isinstance(value, bool):
-        return default
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        try:
-            return int(float(value))
-        except (TypeError, ValueError):
-            return default
+    return _shared_as_int(value, default)
 
 
 def _as_float(value, default: float) -> float:
-    if isinstance(value, bool):
-        return default
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return default
-    if not math.isfinite(number):
-        return default
-    return number
+    return _shared_as_float(value, default)
 
 
 def _clamp(value: float, low: float = 0.0, high: float = 100.0) -> float:

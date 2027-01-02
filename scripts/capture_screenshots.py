@@ -104,8 +104,8 @@ HERO_CRACK = ("CafeNet", "latte")
 #: one extra crack per companion, so each companion shot has a fresh quip.
 COMPANION_CRACKS = {
     "lair": ("DragonHoard", "firefly"),
-    "rick_and_morty": ("GarageLab", "wubbalubba"),
-    "adventure_land": ("Treehouse", "swordfish"),
+    "mick_and_rorty": ("GarageLab", "labrats"),
+    "quest_land": ("Treehouse", "swordfish"),
     "cyber": ("SynthWave", "neon42"),
     "space": ("Mothership", "stardust"),
     "forest": ("MossyOak", "hoot-hoot"),
@@ -114,13 +114,13 @@ COMPANION_CRACKS = {
 #: theme key -> (companion name, role, file slug)
 THEMES = [
     ("lair", "Ember", "Hoard Keeper", "lair"),
-    ("rick_and_morty", "Rick", "Lab Chief", "rick-and-morty"),
-    ("adventure_land", "Finn", "Quest Scout", "adventure-land"),
+    ("mick_and_rorty", "Mick", "Lab Chief", "mick-and-rorty"),
+    ("quest_land", "Fenn", "Quest Scout", "quest-land"),
     ("cyber", "Volt", "Grid Engineer", "cyber"),
     ("space", "Cosmo", "Sky Scout", "space"),
     ("forest", "Hoot", "Night Watch", "forest"),
 ]
-COMPANION_SLUGS = {"Ember": "ember", "Rick": "rick", "Finn": "finn", "Volt": "volt", "Cosmo": "cosmo", "Hoot": "hoot"}
+COMPANION_SLUGS = {"Ember": "ember", "Mick": "mick", "Fenn": "fenn", "Volt": "volt", "Cosmo": "cosmo", "Hoot": "hoot"}
 
 #: Krawl attackers shown on the KRAWL page (ip, city, country, lat, lon,
 #: requests, age seconds, category, local).
@@ -362,7 +362,7 @@ class Studio:
             "rotate_seconds": 0,
         })
         plugins_cfg.setdefault("themes", {}).update({
-            "active": "rick_and_morty",
+            "active": "mick_and_rorty",
             "rotate": 0,
             "state_path": str(self.tmp / "loki" / "theme.txt"),
         })
@@ -997,7 +997,7 @@ def build_frames(studio):
             shots["themes/" + slug] = s.render("scene", frame_no=60 + index * 7)
 
     # -- EXTRAS: the cracked-AP card as it interrupts the scene page.
-    s.switch_theme("rick_and_morty")
+    s.switch_theme("mick_and_rorty")
     s.tick()
     s.pick_display_crack(HERO_CRACK[0])
     s.tick()

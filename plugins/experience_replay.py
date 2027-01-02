@@ -52,6 +52,8 @@ import time
 from collections import deque
 from pathlib import Path
 
+from loki_coerce import as_float as _as_float, as_int as _as_int, clamp as _clamp, truthy as _as_bool
+
 logger = logging.getLogger("loki.plugins.experience_replay")
 
 CHECKPOINT_VERSION = 1
@@ -68,46 +70,6 @@ DEFAULTS = {
     "rollout_window": 20,
     "restore_drop_pct": 0.35,
 }
-
-
-def _as_float(value, default=0.0):
-    if isinstance(value, bool):
-        return float(default)
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return float(default)
-    return number if math.isfinite(number) else float(default)
-
-
-def _as_int(value, default=0):
-    if isinstance(value, bool):
-        return int(default)
-    try:
-        return int(float(value))
-    except (TypeError, ValueError, OverflowError):
-        return int(default)
-
-
-def _clamp(value, low, high):
-    if value < low:
-        return low
-    if value > high:
-        return high
-    return value
-
-
-def _as_bool(value, default=True):
-    if isinstance(value, str):
-        text = value.strip().lower()
-        if text in ("1", "true", "yes", "on"):
-            return True
-        if text in ("0", "false", "no", "off", ""):
-            return False
-        return bool(default)
-    if value is None:
-        return bool(default)
-    return bool(value)
 
 
 def default_replay_path():

@@ -1,6 +1,6 @@
 # Creator, liability and use disclaimer
 
-**Creator:** Nicholas Allen James Lane ("Beau", GitHub [Beaucephus710](https://github.com/Beaucephus710)).
+**Creator:** Fomorianshifter (GitHub [Fomorianshifter](https://github.com/Fomorianshifter)).
 **What this is:** Loki is a dragon game and dashboard for a Raspberry Pi with a small TFT, published as a game with optional add-on tooling. The repository ships the game, the plugins, the docs and a library of optional payloads. It does not ship API keys, captured handshakes or working installs of the third-party tools; anyone who wants those clones and configures them from their own terminal, on their own hardware, under their own accounts.
 
 **The short version:** everything here is provided "as is", for education and lawful use. The creator is not responsible or liable for any other person's actions, installations, modifications, misuse or consequences. If you run an installer, a payload, a capture engine or a script from this repo, you do so at your own risk, and you are responsible for knowing and obeying the law where you are. Nothing in this file is legal advice.
@@ -134,6 +134,6 @@ Every authority in this page is listed with its year, court and one-line holding
 
 ## 14. The notice in one paragraph
 
-Loki and everything in this repository are provided "as is", without warranty of any kind. The creator, Nicholas Allen James Lane ("Beau"), is not responsible or liable for any third party's actions, installations, modifications, misuse or consequences. Third parties choose for themselves whether to install the optional tools and whether to use any payload or engine lawfully; that choice, and the responsibility for it, is theirs alone.
+Loki and everything in this repository are provided "as is", without warranty of any kind. The creator, Fomorianshifter, is not responsible or liable for any third party's actions, installations, modifications, misuse or consequences. Third parties choose for themselves whether to install the optional tools and whether to use any payload or engine lawfully; that choice, and the responsibility for it, is theirs alone.
 
 Case-law quick reference (authority, year, court, holding, and how Loki stays on the safe side): [docs/CASELAW.md](CASELAW.md).

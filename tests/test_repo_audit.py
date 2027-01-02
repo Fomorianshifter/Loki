@@ -629,7 +629,7 @@ TRACE_BUILDERS = {
 }
 
 
-class AiTracesTests(unittest.TestCase):
+class ProvenanceTraceTests(unittest.TestCase):
     def _audit_text(self, text, rel="docs/notes.md"):
         with tempfile.TemporaryDirectory() as tmp:
             _base_tree(tmp)
