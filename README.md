@@ -1,6 +1,9 @@
 # Loki
 
-Loki is a dragon companion for a **Raspberry Pi** with a **3.5" ILI9486 480x320 TFT** display and a **Waveshare RS485 CAN HAT**. A Python runtime loads plugins, grows Loki from an egg through hatchling, juvenile, and adult stages, draws the dragon on the display, and serves a local web dashboard. Wi-Fi capture plugins add a Pwnagotchi-style stack: a cracked-password card, an A2C "A2C brain", and an auto-started supervisor for 16 capture engines (bettercap, kismet, wifite2, airgeddon, airodump, metasploit, mimikatz, marauder, gps, hcxtools, hashcat, wpa-sec, onlinehashcrack, wigle, webgpsmap, h4x_tools).
+> [!WARNING]
+> **For legal auditing of your own devices. DO NOT USE ON SOMEONE'S NETWORK WITHOUT PERMISSION.**
+
+Loki is a dragon companion for a **Raspberry Pi** with a **3.5" ILI9486 480x320 TFT** display. A Python runtime loads plugins, grows Loki from an egg through hatchling, juvenile, and adult stages, draws the dragon on the display, and serves a local web dashboard. Wi-Fi capture plugins add a Pwnagotchi-style stack: a cracked-password card, an A2C "A2C brain", and an auto-started supervisor for 16 capture engines (bettercap, kismet, wifite2, airgeddon, airodump, metasploit, mimikatz, marauder, gps, hcxtools, hashcat, wpa-sec, onlinehashcrack, wigle, webgpsmap, h4x_tools).
 
 The repo also carries the C hardware layer (HAL modules and drivers for SPI/I2C/UART/GPIO, TFT, SD card, flash, EEPROM, RS-485/CAN, Flipper Zero UART) and its build scripts.
 
