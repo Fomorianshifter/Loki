@@ -29,5 +29,8 @@ jobs:
       - name: Audit the release tree and commit history
         run: python3 tools/repo_audit.py --history
 
+      - name: Create config.toml from the example
+        run: cp config.example.toml config.toml
+
       - name: Repo audit tests
         run: python3 -m unittest tests.test_repo_audit -v
