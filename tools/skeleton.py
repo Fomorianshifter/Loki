@@ -239,6 +239,7 @@ SHIP_GROUPS = (
             ".github/**",
             ".githooks/**",
             ".vscode/**",
+            ".mailmap",
             "*.md",
             "Doxyfile",
             "*.kicad_pcb",

@@ -1,0 +1,10 @@
+# Keep the public commit authors on the GitHub noreply address.
+# Maps every address used before the 2027-01-02 rewrite to the canonical one.
+Fomorianshifter <151472879+Fomorianshifter@users.noreply.github.com> <nlane713@gmail.com>
+Fomorianshifter <151472879+Fomorianshifter@users.noreply.github.com> <nlane713@users.noreply.github.com>
+Fomorianshifter <151472879+Fomorianshifter@users.noreply.github.com> <fomorianshifter@proton.me>
+Fomorianshifter <151472879+Fomorianshifter@users.noreply.github.com> <stoopidelectrician@proton.me>
+Fomorianshifter <151472879+Fomorianshifter@users.noreply.github.com> <you@example.com>
+Beau <151472879+Fomorianshifter@users.noreply.github.com> <nlane713@gmail.com>
+Beau <151472879+Fomorianshifter@users.noreply.github.com> <fomorianshifter@proton.me>
+Beau <151472879+Fomorianshifter@users.noreply.github.com> <stoopidelectrician@proton.me>
