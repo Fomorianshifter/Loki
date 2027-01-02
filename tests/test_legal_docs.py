@@ -74,16 +74,26 @@ class LegalFilesTests(unittest.TestCase):
             self.assertTrue(text.endswith("\n"), rel + " must end with a newline")
             self.assertNotIn("\r", text, rel + " should use plain LF line endings")
 
-    def test_license_is_mit_with_creator_and_scope(self):
+    def test_license_is_pure_mit_with_creator(self):
         text = _read("LICENSE")
         for needle in (
             "MIT License",
             "Copyright (c) 2026-2027 Fomorianshifter",
             "created by Fomorianshifter (GitHub: https://github.com/Fomorianshifter)",
-            "Credit stays",
             "Permission is hereby granted, free of charge",
             'THE SOFTWARE IS PROVIDED "AS IS"',
             "WITHOUT WARRANTY OF ANY KIND",
+        ):
+            self.assertIn(needle, text)
+        # keep LICENSE to the plain MIT text so GitHub's licence detector
+        # reports "MIT" instead of "Other" (extra clauses live in NOTICE.md)
+        for extra in ("Credit stays", "Authorized use only", "docs/LEGAL.md"):
+            self.assertNotIn(extra, text)
+
+    def test_license_scope_lives_in_notice(self):
+        text = _read("NOTICE.md")
+        for needle in (
+            "Credit stays",
             "Authorized use only",
             "Third-party tools are not shipped",
             "No keys, no captured data",

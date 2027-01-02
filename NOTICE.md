@@ -18,6 +18,42 @@ It ships no API keys, no captured handshakes and no third-party tools. Anyone wh
 
 Loki is an independent project, not affiliated with or endorsed by Flipper Devices Inc., Raspberry Pi Ltd, or the maintainers of any third-party tool named here.
 
+## Licence scope — what the MIT licence covers and what it does not
+
+This licence covers the files in this repository: Loki's own source, plugins,
+documentation, payload scripts and images. It is a copyright and warranty
+notice, nothing more. It is not legal advice and it is not permission to touch
+a system, a network or a frequency you are not authorized to use.
+
+- **Authorized use only.** Loki is a dragon game plus optional security
+  tooling for your own hardware and for networks you own or have written
+  permission to test. Reading and running the code does not authorize access
+  to anyone else's computer, network or radio spectrum.
+- **Third-party tools are not shipped.** The capture engines, radio tools and
+  utilities Loki can look for and launch (bettercap, kismet, wifite2,
+  airgeddon, airodump-ng, metasploit, mimikatz, marauder, hcxtools, hashcat
+  and the rest), the Flipper Zero firmware and every other third-party
+  project are separate works under their own licences. None of them is
+  included here; the repository only checks for them and starts them once
+  you install them yourself. Their licences, and their lawful use, are your
+  responsibility.
+- **No keys, no captured data.** The repository ships no API keys, no
+  handshakes and no saved state. Anything you capture, crack or store after
+  you install tools is created by you, on your hardware, at your own risk.
+- **You assume the liability.** From the moment you clone an engine, run an
+  installer, arm a BadUSB payload or point a radio at a network, you are
+  responsible for what happens next.
+- **Credit stays.** Loki is © 2026-2027 Fomorianshifter. If you fork, copy
+  or ship a modified version, keep this LICENSE and NOTICE.md, credit
+  Fomorianshifter with a link to https://github.com/Fomorianshifter/Loki, and
+  do not present Loki or its dragon art as your own. The MIT licence covers
+  the code; the Loki name and the art stay with the creator.
+- **No warranty.** The MIT warranty disclaimer above is the whole of it.
+  See [NOTICE.md](NOTICE.md), [docs/LEGAL.md](docs/LEGAL.md) and
+  [docs/CASELAW.md](docs/CASELAW.md) for the full notice, the
+  passive-first and honeypot notes, the radio and interception rules, and
+  the case law behind them.
+
 Read the full notice and its sources: [docs/LEGAL.md](docs/LEGAL.md)
 Case-law quick reference (authority, year, court, holding): [docs/CASELAW.md](docs/CASELAW.md)
 Licence: [LICENSE](LICENSE)
