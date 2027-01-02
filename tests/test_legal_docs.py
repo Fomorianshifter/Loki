@@ -79,7 +79,6 @@ class LegalFilesTests(unittest.TestCase):
         for needle in (
             "MIT License",
             "Copyright (c) 2026-2027 Fomorianshifter",
-            "created by Fomorianshifter (GitHub: https://github.com/Fomorianshifter)",
             "Permission is hereby granted, free of charge",
             'THE SOFTWARE IS PROVIDED "AS IS"',
             "WITHOUT WARRANTY OF ANY KIND",
@@ -93,6 +92,7 @@ class LegalFilesTests(unittest.TestCase):
     def test_license_scope_lives_in_notice(self):
         text = _read("NOTICE.md")
         for needle in (
+            "created by Fomorianshifter (GitHub: https://github.com/Fomorianshifter)",
             "Credit stays",
             "Authorized use only",
             "Third-party tools are not shipped",
