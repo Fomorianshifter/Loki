@@ -71,6 +71,7 @@ SHIP_GROUPS = (
             "loki_config.py",
             "loki_recovery.py",
             "loki_control_api.py",
+            "loki_coerce.py",
             "web_ui.py",
             "loki-setup",
             "loki.service",

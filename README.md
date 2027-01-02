@@ -777,4 +777,4 @@ Loki/
 
 ## License
 
-MIT. See [`LICENSE`](LICENSE).
+MIT. See [`LICENSE`](LICENSE). Scope, liability and credit terms are in [`NOTICE.md`](NOTICE.md).
